@@ -1,4 +1,4 @@
-# Re-engram v2.2 — extraction structurée zone_ref / no_lot / reglement_number
+# Re-engram legacy OBSOLÈTE — extraction structurée zone_ref / no_lot / reglement_number
 # Package de délégation pour `claude:immo_subagents`
 
 > **Statut : DÉLÉGATION PRÊTE.**
@@ -35,7 +35,7 @@ Justification :
 
 ---
 
-## 2. Champs v2.2 — définitions et règles d'extraction
+## 2. Champs legacy OBSOLÈTE — définitions et règles d'extraction
 
 ### 2.1 `zone_ref` — code de zone officiel
 
@@ -129,7 +129,7 @@ Ne jamais déduire un code de zone depuis une description textuelle
 
 ---
 
-**OBJET : RE-ENGRAM v2.2 — extraction structurée zone_ref / no_lot / reglement_number (villes M–Z)**
+**OBJET : RE-ENGRAM LEGACY OBSOLÈTE — extraction structurée zone_ref / no_lot / reglement_number (villes M–Z)**
 
 Bonjour `claude:immo_subagents`,
 
@@ -138,11 +138,11 @@ et peupler les champs `zone_ref`, `no_lot` et `reglement_number` sur chaque nœu
 Signal et DesignationEvent. Ces champs alimentent le mapper géo (résolution ~70–85 %
 vs ~30 % avec regex post-hoc).
 
-**Ontologie de référence :** `radar/ontology/ontology-profile.yaml` v2.2 (branche
-`feat/ontology-v2.2-extraction`). Tu dois lire ce profil avant de lancer engram.
+**Ontologie de référence :** `radar/ontology/ontology-profile.yaml` legacy OBSOLÈTE (branche
+`feat/ontology-legacy OBSOLÈTE-extraction`). Tu dois lire ce profil avant de lancer engram.
 La `ontology_version` de sortie doit être `"2.2"`.
 
-**Contrat de sortie :** `radar/ontology/.engramput-contract.md` §9 (champs v2.2).
+**Contrat de sortie :** `radar/ontology/.engramput-contract.md` §9 (champs legacy OBSOLÈTE).
 
 **Directive d'extraction :**
 
@@ -282,7 +282,7 @@ WHERE type IN ('Signal','DesignationEvent')
 -- → 0
 
 -- 6.4 Taux de résolution attendu (après mapper)
--- (à lancer après le re-run du mapper une fois les graphes v2.2 projetés)
+-- (à lancer après le re-run du mapper une fois les graphes legacy OBSOLÈTE projetés)
 SELECT
   COUNT(*) FILTER (WHERE target_type = 'Zone') AS resolus_zone,
   COUNT(*) AS total_tentatives,
@@ -297,7 +297,7 @@ WHERE provenance LIKE 'structured_%';
 
 ## 7. Estimation d'impact — taux de résolution
 
-### 7.1 Situation actuelle (avant v2.2)
+### 7.1 Situation actuelle (avant legacy OBSOLÈTE)
 
 | Champ structuré | Remplissage sur 7 781 nœuds Signal/DesignationEvent |
 |---|---|
@@ -307,7 +307,7 @@ WHERE provenance LIKE 'structured_%';
 
 Le mapper est 100 % dépendant du regex sur texte libre → taux de résolution ~30 %.
 
-### 7.2 Après v2.2 (honnêteté sur l'estimation)
+### 7.2 Après legacy OBSOLÈTE (honnêteté sur l'estimation)
 
 **Hypothèse de couverture engram :**
 
@@ -316,7 +316,7 @@ dossiers de rezonage/dérogation. Les numéros de lot sont mentionnés dans ~30�
 (surtout dérogations mineures, subdivisions). Les numéros de règlement sont présents
 dans ~50–70 % (pipeline rezonage, avis de motion).
 
-**Taux de résolution mapper estimé après v2.2 :**
+**Taux de résolution mapper estimé après legacy OBSOLÈTE :**
 
 | Dimension | Taux estimé | Condition |
 |-----------|-------------|-----------|
@@ -326,7 +326,7 @@ dans ~50–70 % (pipeline rezonage, avis de motion).
 | **Résolution globale (zone)** | **~70–85 %** | Pour les ~15–250 villes avec couche vectorielle disponible |
 | Résolution globale toutes villes | **< 30 %** | Villes sans couche vectorielle (~850 villes PDF/JMap) |
 
-**Conclusion :** v2.2 permettra au mapper de passer de ~30 % à ~70–85 % de résolution
+**Conclusion :** legacy OBSOLÈTE permettra au mapper de passer de ~30 % à ~70–85 % de résolution
 pour les villes avec couche géo vectorielle. La limite principale reste la disponibilité
 des couches géo, pas la qualité de l'extraction.
 
@@ -334,8 +334,8 @@ des couches géo, pas la qualité de l'extraction.
 
 ## 8. Références
 
-- Profil ontologie v2.2 : `radar/ontology/ontology-profile.yaml`
-- Contrat de sortie v2.2 : `radar/ontology/.engramput-contract.md` §9
+- Profil ontologie legacy OBSOLÈTE : `radar/ontology/ontology-profile.yaml`
+- Contrat de sortie legacy OBSOLÈTE : `radar/ontology/.engramput-contract.md` §9
 - Directive re-engram : `radar/ontology/reengram-directive.md`
 - Mapper géo : `api/src/services/geo/extract-refs.ts` + `api/src/services/geo/resolve-refs.ts`
 - Cadrage geo-intégration : `docs/spec/cadrage-geo-integration-mapper.md` §2.5
