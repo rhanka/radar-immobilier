@@ -84,7 +84,7 @@ if ! node "$ENGRAM_TO_EXTRACTION" "$WORK_DIR/latest.old.json" "$CITY" "$local_ex
 fi
 
 # ── 4. Build profile (non-LLM) ────────────────────────────────────────────────
-if ! "$ENGRAM_CLI" profile build "$WORK_DIR" --config "$local_engram_yaml" --out-dir "$WORK_DIR/.engram" --all >> "$LOG" 2>&1; then
+if ! "$ENGRAM_CLI" profile build "$WORK_DIR" --config "$local_engram_yaml" --out-dir ".engram" --all >> "$LOG" 2>&1; then
   echo "[worker] $CITY: build_failed" >&2
   exit 1
 fi
