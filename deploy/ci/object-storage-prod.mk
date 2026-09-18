@@ -7,6 +7,7 @@ object-storage-migration-test: ## Run the hermetic object-storage migration cont
 
 .PHONY: object-storage-bindings-test
 object-storage-bindings-test: ## Verify released bindings and reject retired storage entrypoints
+	@bash deploy/ci/docs-zero-writer-bindings.test.sh
 	@bash -n tools/engram-v23/preflight.sh tools/engram-v23/gate.sh \
 	  tools/engram-v23/runner.sh tools/engram-v23/runner-llm-desc-validation.sh \
 	  tools/grounding/stage-candidate.sh tools/grounding/gate-grounding.sh \
