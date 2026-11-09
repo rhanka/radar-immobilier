@@ -7,9 +7,9 @@
 import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 
-const DIR = "/home/antoinefa/src/radar-immobilier-bench/tmp/bench-wonder";
-const engram = await import(
-  `${DIR}/sandbox/node_modules/@sentropic/engram/dist/index.js`);
+const DIR = process.env.BENCH_DIR ?? new URL("..", import.meta.url).pathname.replace(/\/$/, "");
+const engram = await import("@sentropic/engram").catch(() => import(
+  `${DIR}/sandbox/node_modules/@sentropic/engram/dist/index.js`));
 const { buildProfileChunkPrompt, loadOntologyProfile, registryRecordsToExtraction,
   validateExtraction, validateProfileExtraction } = engram;
 
