@@ -1,10 +1,10 @@
 import { createServer } from "node:http";
 
 import {
-  createEngramMesh,
-  meshTextJsonClient,
-  type EngramMesh,
-} from "@sentropic/engram/llm-mesh";
+  createRefreshRoutedMesh as createEngramMesh,
+  refreshTextJsonClient as meshTextJsonClient,
+  type RefreshRoutedMesh as EngramMesh,
+} from "./refresh-routed-mesh.js";
 import {
   CloudCodeRuntimeClient,
   CodexRuntimeClient,
