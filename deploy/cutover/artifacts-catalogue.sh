@@ -396,7 +396,8 @@ cmd_map_check() {
 # and prove it reads back. s5cmd only (the engine's existing UPLOAD_IMAGE, no
 # new image); --s5cmd injects the binary (tests stub it). Read-back compares
 # the object count and the generation id. The engine supplies the preprod
-# recovery bucket from deploy/cutover/config.json; obvious prod names refuse.
+# recovery bucket from deploy/cutover/config.json; prod and non-preprod bucket
+# names refuse.
 cmd_archive() {
   local in_dir="" bucket="" prefix="" endpoint="" s5cmd_bin="s5cmd"
   while [[ $# -gt 0 ]]; do
@@ -412,6 +413,7 @@ cmd_archive() {
   [[ -n "$in_dir" && -n "$bucket" && -n "$prefix" && -n "$endpoint" ]] \
     || catalogue_fail 'archive: --in-dir, --bucket, --prefix and --endpoint-url are required'
   catalogue_refuse_prod "$bucket"
+  [[ "$bucket" == *-preprod ]] || catalogue_fail "archive: refusing non-preprod bucket '$bucket'"
   catalogue_refuse_prod "$prefix"
   cmd_manifest_check --in-dir "$in_dir" >/dev/null
   local generation dest local_count remote_count remote_generation
