@@ -48,6 +48,7 @@ function assertCatalogueImport(f, expectedDb) {
   assert.equal(env(blobs, 'DST_BUCKET').value, 'radar-immobilier-artifacts-preprod');
   assert.equal(env(blobs, 'DST_SCOPE').value, 'radar-immobilier-preprod');
   assert.ok(env(blobs, 'FORBIDDEN_DST_BUCKETS').value.split(',').includes('radar-immobilier-artifacts'), 'prod bucket is a forbidden destination');
+  assert.ok(env(blobs, 'FORBIDDEN_DST_BUCKETS').value.split(',').includes('radar-immobilier-cd-backup'), 'prod recovery bucket is a forbidden destination');
   assert.equal(env(blobs, 'AWS_ACCESS_KEY_ID').valueFrom.secretKeyRef.name, 'radar-artifacts-restore-copy');
   assert.equal(script(blobs).trimEnd(), blobsScript.trimEnd(), 'embedded blob script is byte-identical');
   const db = env(c, 'PGDATABASE');

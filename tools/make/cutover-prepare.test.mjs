@@ -148,10 +148,10 @@ test('production prepares a recovery backup, migrates under lock, and cutover ch
     assert.equal(steps.filter(s => s === 'backup').length, 1);
     assert.ok(steps.indexOf('probe') >= 0 && steps.indexOf('probe') < steps.indexOf('backup'));
     const backup = f.state().objects.find(o => o.kind === 'Job' && o.metadata.name.endsWith('-backup'));
-    assert.ok(JSON.stringify(backup.spec).includes('s3://sentropic-pgbackup/db-backups/cutover-prod-'));
+    assert.ok(JSON.stringify(backup.spec).includes('s3://radar-immobilier-cd-backup/db-backups/cutover-prod-'));
     const prepareRun = JSON.parse(object(f, 'radar-prepared-db').data.record).run;
     assert.equal(JSON.parse(object(f, 'radar-cutover-receipt').data.receipt).recoveryReference,
-      `s3://sentropic-pgbackup/db-backups/cutover-prod-${prepareRun}.sql.gz`);
+      `s3://radar-immobilier-cd-backup/db-backups/cutover-prod-${prepareRun}.sql.gz`);
     assert.equal(steps.filter(s => s === 'ddl').length, 1, 'prod prepare applies the release DDL exactly once');
     assert.ok(steps.indexOf('backup') < steps.indexOf('ddl'), 'DDL runs after the recovery backup');
     assert.ok(steps.indexOf('ddl') < steps.indexOf('destination'), 'DDL runs before the destination verification');
