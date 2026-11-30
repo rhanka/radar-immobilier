@@ -221,3 +221,20 @@ valid):
 - le CD ou la bascule propage vers 4 ;
 - vérifier le backup ou le restore suivant ;
 - seulement alors, supprimer l'ancienne s3Credential OVH.
+
+## CD pre-release and cutover recovery backups
+
+Pre-release DB backups (`deploy/ci/run-db-backup.sh` in `build-push-images.yml`),
+cutover recovery backups (`deploy/cutover/config.json` `recoveryBucket`), and
+preprod artifact catalogue archives (`deploy/cutover/artifacts-catalogue.sh archive`)
+use dedicated OVH BHS buckets (`https://s3.bhs.io.cloud.ovh.net`, region `bhs`,
+versioning enabled, prefixes `db-backups/` and `catalogue/`):
+
+| environment | bucket | in-cluster Secret (namespace) | GitHub variables / secrets |
+| --- | --- | --- | --- |
+| preprod | `radar-immobilier-cd-backup-preprod` | `radar-backup-s3-credentials` (`radar-immobilier-preprod`) | repository vars `BACKUP_S3_BUCKET`, `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`; secrets `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY` |
+| prod | `radar-immobilier-cd-backup` | `radar-backup-s3-credentials` (`radar-immobilier`) | environment `production` overrides (if set) for `BACKUP_S3_*` |
+
+These dedicated buckets replace the legacy shared Sentropic pgbackup buckets.
+In-cluster Secrets and GitHub variables/secrets are managed outside git by the
+k8s lane and conductor; no secret value is committed.
