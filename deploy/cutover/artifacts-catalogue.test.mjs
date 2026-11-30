@@ -159,7 +159,7 @@ function makeArchiveFixture() {
 
 const archiveArgs = (dir, stubDir, extra = {}) => ([
   'archive', '--in-dir', dir,
-  '--bucket', 'sentropic-pgbackup-preprod', '--prefix', 'catalogue',
+  '--bucket', 'radar-immobilier-cd-backup-preprod', '--prefix', 'catalogue',
   '--endpoint-url', 'https://s3.bhs.io.cloud.ovh.net', '--s5cmd', path.join(stubDir, 's5cmd'),
   ...Object.entries(extra).flatMap(([k, v]) => [`--${k}`, v]),
 ]);
@@ -168,10 +168,10 @@ test('archive uploads a sealed export and proves the read-back', () => {
   const { dir, stubDir, log, baseEnv } = makeArchiveFixture();
   const ok = run(archiveArgs(dir, stubDir), baseEnv);
   assert.equal(ok.status, 0, ok.stderr);
-  assert.match(ok.stderr, /archived generation g to s3:\/\/sentropic-pgbackup-preprod\/catalogue\/g\//);
+  assert.match(ok.stderr, /archived generation g to s3:\/\/radar-immobilier-cd-backup-preprod\/catalogue\/g\//);
   const calls = fs.readFileSync(log, 'utf8');
   assert.match(calls, /--endpoint-url https:\/\/s3\.bhs\.io\.cloud\.ovh\.net.*sync/);
-  assert.match(calls, /op=upload dest=s3:\/\/sentropic-pgbackup-preprod\/catalogue\/g\//);
+  assert.match(calls, /op=upload dest=s3:\/\/radar-immobilier-cd-backup-preprod\/catalogue\/g\//);
 });
 
 test('archive refuses an unsealed export before touching s5cmd', () => {
@@ -205,8 +205,10 @@ test('archive refuses upload failures, count drift and generation drift', () => 
 
 test('archive refuses prod buckets and missing arguments', () => {
   const { dir, stubDir, log, baseEnv } = makeArchiveFixture();
-  const prod = run(archiveArgs(dir, stubDir, { bucket: 'x-prod-x' }), baseEnv);
-  assert.notEqual(prod.status, 0, 'prod bucket must be refused');
+  for (const bucket of ['x-prod-x', 'radar-immobilier-cd-backup']) {
+    const prod = run(archiveArgs(dir, stubDir, { bucket }), baseEnv);
+    assert.notEqual(prod.status, 0, `prod bucket ${bucket} must be refused`);
+  }
   assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /op=upload/);
   const missing = run(['archive', '--in-dir', dir, '--bucket', 'b'], { PATH: `${stubDir}:${BASE_PATH}` });
   assert.notEqual(missing.status, 0, 'missing arguments must be refused');
