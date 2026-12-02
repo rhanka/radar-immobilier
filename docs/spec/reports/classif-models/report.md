@@ -1,4 +1,4 @@
-# Benchmarks B et C — comparatif modèles (`gemini-4-hydrogen-low`, `gemini-4-neon-low`, `astra-6.2-low`, `CP+ astra-6.2-low`, `fable-5.2-low`)
+# Benchmarks B et C — comparatif modèles (`gemini-4-hydrogen-low`, `gemini-4-neon-low`, `astra-6.2-low`, `CP+ astra-6.2-low`, `fable-5.2-low`, `glm-5.3-flash-low`, `deepseek-4.1-flash-low`)
 
 ## Verdicts en tête
 
@@ -31,6 +31,16 @@
   - **B** : 92/100 acceptés, F1 strict **0,278** (P 24,41 %, R 32,40 %, 457/676 manqués), 48,34 min actifs.
   - **C** : P 75,40 % / 78,45 %, 0 invalide, mais **3/94 manqués P ∪ S** en aveugle (rappel 96,81 %, **D4 échoué**), 33,57 min.
 
+### GLM 5.3 Flash low (`glm-5.3-flash-low`, siège Vibe)
+
+- **Sur B, écarté en primaire et en repli.** Seulement **24/100** réponses validées. F1 strict **0,092**, derrière Fable 5.2 low (0,338), Astra 6.2 low (0,363), Flash 3.8 low en repli (0,368), CP+ (0,498) et CP prod (0,507).
+- **Sur C, écarté en primaire et en repli au seuil D4.** En mise au point, **26/95** P ∪ S manqués et 43 invalides. Astra 6.2 low a manqué 1/95 et Fable 5.2 low 0/95. Précision GLM 71,13 %, entre Astra 6.2 low (68,12 %) et Fable 5.2 low (73,64 %). C aveugle `blocked`.
+
+### DeepSeek 4.1 Flash low (`deepseek-4.1-flash-low`, siège Vibe)
+
+- **Sur B, écarté en primaire et en repli.** **58/100** réponses validées. F1 strict **0,195**, derrière Fable 5.2 low (0,338), Astra 6.2 low (0,363), Flash 3.8 low en repli (0,368), CP+ (0,498) et CP prod (0,507).
+- **Sur C, écarté en primaire et en repli au seuil D4.** En mise au point, **21/95** P ∪ S manqués et 54 invalides. La précision de 75,51 % dépasse celle d'Astra 6.2 low (68,12 %) et de Fable 5.2 low (73,64 %). Le rappel est de 77,89 %, contre 98,95 % et 100,00 %. C aveugle `blocked`.
+
 ---
 
 ## 1. Benchmark B — détection PV (oracle 676, protocole gelé v11/v12)
@@ -61,6 +71,12 @@ Protocole figé : 100 PV du manifeste `v101b` (50 mise au point = 372 actes, 50 
 | Total (100 PV, 676) | **Gemini 4 Neon low (agy)** | **92/100** | **457/676** | **32,40 %** | **[28,98 % ; 36,02 %]** | **24,41 %** | **0,278** | **8** | **48,34 min actifs** | **114 (100 PV)** | **3 771 530** | `missing source` |
 | Mise au point (50 PV, 372) | Gemini 4 Neon low (agy) | 46/50 | 230/372 | 38,17 % | [33,38 % ; 43,21 %] | 27,10 % | 0,317 | 4 | — | 50 | — | `missing source` |
 | Aveugle (50 PV, 304) | Gemini 4 Neon low (agy) | 46/50 | 227/304 | 25,33 % | [20,77 % ; 30,50 %] | 20,64 % | 0,227 | 4 | — | 50 | — | `missing source` |
+| Total (100 PV, 676) | **DeepSeek 4.1 Flash low (Vibe)** | **58/100** | **562/676** | **16,86 %** | **[14,23 % ; 19,87 %]** | **22,98 %** | **0,195** | **42** | **19,72 min** | **100** | **3 644 106** | **2,06416 USD** |
+| Mise au point (50 PV, 372) | DeepSeek 4.1 Flash low (Vibe) | 27/50 | 315/372 | 15,32 % | [12,02 % ; 19,34 %] | 20,21 % | 0,174 | 23 | — | 50 | 1 828 973 | 1,08810 USD |
+| Aveugle (50 PV, 304) | DeepSeek 4.1 Flash low (Vibe) | 31/50 | 247/304 | 18,75 % | [14,76 % ; 23,52 %] | 26,64 % | 0,220 | 19 | — | 50 | 1 815 133 | 0,97606 USD |
+| Total (100 PV, 676) | **GLM 5.3 Flash low (Vibe)** | **24/100** | **637/676** | **5,77 %** | **[4,25 % ; 7,79 %]** | **22,41 %** | **0,092** | **76** | **8,68 min** | **100** | **2 984 791** | **0,61864 USD** |
+| Mise au point (50 PV, 372) | GLM 5.3 Flash low (Vibe) | 11/50 | 354/372 | 4,84 % | [3,08 % ; 7,52 %] | 19,57 % | 0,078 | 39 | — | 50 | 1 463 406 | 0,30289 USD |
+| Aveugle (50 PV, 304) | GLM 5.3 Flash low (Vibe) | 13/50 | 283/304 | 6,91 % | [4,56 % ; 10,33 %] | 25,61 % | 0,109 | 37 | — | 50 | 1 521 385 | 0,31575 USD |
 
 Notes B :
 - **CP+ (`Astra 6.2 low` → `Gemini 3.8 Flash low`)** : sorties Astra 6.2 low réutilisées depuis le cache (0 ré-extraction). Prompt vérifié identique octet par octet (`SHA-256 cf015e57c6e1cd1404efc7e22ddb014da0e4851aba9befea9ef39cae46094b68`) entre `api/src/services/graph/refresh-verification-prompt.ts:2-14` et `harness/cp-prompt-filtre.md:4-16` ; même logique `actsOf`/`filterUserMessage`/`applyDecisions` (`harness/precision-cascade.mjs:48-116` = `api/src/services/graph/refresh-verification.ts:88-204`). 1 285 actes jugés, **541 retirés** (`-538 FP`, **1 seul TP perdu**), `unknownIds: 0`, `keptNoValidDecision: 37`, `supportedUngrounded: 7`, `fallbackUnchanged: 1`. Vérificateur Flash : 103 appels (100 `code 0`), 7,20 min (`p50 14,7 s`, `p90 27,6 s`), 2 530 961 jetons. Autres métriques : F1 large `0,486` ; tolérant étape F1 `0,657` (`R 70,12 %`, `P 61,80 %`) ; souple `0,502` ; F1 4 docs humains `0,686`. Agrégats : `cp-astra-6.2-flash-bench-b-aggregates.json`.
@@ -68,12 +84,16 @@ Notes B :
 - **Fable 5.2 low** : **100/100 acceptés** (`J=0, V=0, Pr=0, T=0`), **0 événement d'outil**. Concurrence 10, 19,84 min (`p50 72,3 s`, `p90 158,6 s`), 103 appels journalisés (103/103 `code 0` ; 3 appels en vol repris après correction du statut `allowed_warning` à 25 % hebdo), **3 661 482 jetons** retenus (`2 555 496` entrée dont `65 789` cache, `1 105 986` sortie ; `3 770 827` sur les 103 appels dont `153 163` réflexion), quota hebdo Claude `18 % -> 25 %`, 0 refus. Autres métriques : F1 large `0,331` ; tolérant étape F1 `0,395` (`+40`) ; souple F1 `0,418` (`+56`) ; F1 4 docs humains `0,559`. Agrégats : `fable-5.2-bench-b-aggregates.json`.
 - **Hydrogen low** : 96/100 acceptés (`J=0, V=2, Pr=0, T=2`, 2 collisions MCP AGY au démarrage, 0 événement d'outil sur les 98 appels modèle), 18,67 min (`p50 42,3 s`, `p90 66,6 s`), 3 716 728 jetons. Agrégats : `hydrogen-bench-b-aggregates.json`.
 - **Neon low** : 92/100 acceptés (`J=0, V=1, Pr=0, T=7`, 7 collisions MCP AGY au démarrage, 92/93 appels modèle acceptés), 48,34 min actifs (14 échecs auth transitoires archivés dans `cache-failed-20261120T0257/` puis repris), 3 771 530 jetons. Agrégats : `neon-bench-b-aggregates.json`.
+- **GLM 5.3 Flash low.** 76 invalides (`J=4, V=58, Pr=0, T=14`). Vibe a arrêté 14 appels à la limite d'un tour. Concurrence 10, 86 appels avec code 0, zéro outil. [Agrégats B](glm-5.3-flash-low-bench-b-aggregates.json)
+- **DeepSeek 4.1 Flash low.** 42 invalides (`J=0, V=31, Pr=0, T=11`). Vibe a exporté 7 arrêts à la limite d'un tour et 4 interruptions de flux Mistral (`1110`). Concurrence 10, 89 appels avec code 0, zéro outil. [Agrégats B](deepseek-4.1-flash-low-bench-b-aggregates.json)
 
 ---
 
 ## 2. Benchmark C — classification seule (jeux C, mode B, prompt v2)
 
 Protocole figé : jeux C (252 unités mise au point dont 95 P ∪ S ; 252 unités aveugle dont 94 P ∪ S), mode B (réannotation), prompt v2 SHA-256 `34df2dd7da379699ed8cefcc1dac07010f5618519fbdd7eb9c33d3d77e0ddc50`. D4 exige zéro manqué P ∪ S. Aucune donnée par unité aveugle publiée.
+
+Pour GLM 5.3 Flash low et DeepSeek 4.1 Flash low, le jeu C aveugle est `blocked: blind key not injected`.
 
 | Jeu | Modèle | Manqués P ∪ S | Rappel | Wilson 95 % rappel | Précision | D4 | Invalides | Durée | Appels | Jetons | Coût estimé |
 |---|---|---:|---:|---|---:|---|---:|---:|---:|---:|---|
@@ -83,6 +103,8 @@ Protocole figé : jeux C (252 unités mise au point dont 95 P ∪ S ; 252 unité
 | Mise au point | **Gemini 4 Hydrogen low** | **0/95** | **100,00 %** | **[96,11 % ; 100,00 %]** | **70,90 %** | **réussi** | **1** | ~11 min | 252 | ~4,8 M | `missing source` |
 | Mise au point | **Gemini 4 Neon low** | **0/95** | **100,00 %** | **[96,11 % ; 100,00 %]** | **75,40 %** | **réussi** | **0** | **16,78 min** | **252** | **4 735 833** | `missing source` |
 | Mise au point | Muse Wonder 1.0 low (série 13, P0) | 0/95 | 100,00 % | [96,11 % ; 100,00 %] | 59,01 % | réussi | 0 | `missing source` | 252 | `missing source` | `missing source` |
+| Mise au point | **GLM 5.3 Flash low (Vibe)** | **26/95** | **72,63 %** | **[62,92 % ; 80,59 %]** | **71,13 %** | **échoué** | **43** | **3,30 min** | **252** | **3 835 571** | **0,28302 USD** |
+| Mise au point | **DeepSeek 4.1 Flash low (Vibe)** | **21/95** | **77,89 %** | **[68,56 % ; 85,06 %]** | **75,51 %** | **échoué** | **54** | **4,32 min actives** | **252** | **4 074 155** | **0,40649 USD** |
 | Mise au point | Gemini 3.8 Flash low (v2 B) | `missing source` | — | — | — | — | — | — | — | — | `missing source` |
 | Aveugle | Astra low v2 (baseline) | 0/94 | 100,00 % | [96,07 % ; 100,00 %] | 71,76 % | réussi | 0 | 3,98 min | 252 | `missing source` | `missing source` |
 | Aveugle | **GPT-6.2-Astra low** | **0/94** | **100,00 %** | **[96,07 % ; 100,00 %]** | **76,42 %** | **réussi** | **0** | **3,40 min** | **252** | **4 171 742** | `missing source` |
@@ -91,6 +113,8 @@ Protocole figé : jeux C (252 unités mise au point dont 95 P ∪ S ; 252 unité
 | Aveugle | **Gemini 4 Neon low** | **3/94** | **96,81 %** | **[91,03 % ; 98,91 %]** | **78,45 %** | **échoué** | **0** | **16,79 min** | **252** | **4 787 924** | `missing source` |
 | Aveugle | Muse Wonder 1.0 low (série 13, P0) | 1/94 | 98,94 % | [94,22 % ; 99,81 %] | 62,84 % | échoué | 0 | `missing source` | 252 | `missing source` | `missing source` |
 | Aveugle | Gemini 3.8 Flash low (v2 B) | `missing source` | — | — | — | — | — | — | — | — | `missing source` |
+| Aveugle | GLM 5.3 Flash low (Vibe) | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` |
+| Aveugle | DeepSeek 4.1 Flash low (Vibe) | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` |
 
 Notes C :
 - **Fable 5.2 low** : 504/504 appels `code 0`, **0 événement d'outil**, **0 invalide**, concurrence 10, 0 refus de quota (`25 % -> 34 %` hebdo Claude), **4,40 min** au total (2,21 min mise au point p50 `4,95 s` + 2,19 min aveugle p50 `5,19 s`), **6 624 587 jetons** (6 432 975 entrée, 191 612 sortie dont 125 197 réflexion), coût `missing source`. Agrégats : `fable-5.2-tuning-aggregates.json`, `fable-5.2-blind-aggregates.json`.
@@ -98,6 +122,8 @@ Notes C :
 - **Hydrogen low** : 504 appels (502 code 0, 2 échecs comptés invalides), concurrence 4, ~21 min, **9 604 776 jetons**. Agrégats : `hydrogen-tuning-aggregates.json`, `hydrogen-blind-aggregates.json`.
 - **Neon low** : 504/504 code 0, 0 événement d'outil, 0 invalide, concurrence 4, 33,57 min, **9 523 757 jetons**. Agrégats : `neon-tuning-aggregates.json`, `neon-blind-aggregates.json`.
 - **Muse Wonder 1.0 low** : série 13 existante (prompt P0, comparaison indicative ; quota Muse à 92 % hebdo préservé).
+- **GLM 5.3 Flash low.** 217 appels avec code 0 et 35 arrêts à la limite d'un tour, zéro outil. [Agrégats C mise au point](glm-5.3-flash-low-tuning-aggregates.json)
+- **DeepSeek 4.1 Flash low.** 198 appels avec code 0 et 54 arrêts à la limite d'un tour, zéro outil. Après un faux signal 402 du garde-fou local, la reprise a réutilisé 235 unités en cache et lancé les 17 appels restants. Le score conserve l'appel concerné comme invalide sur la base de l'export Vibe `turn_limit`. Total de 5,51 min écoulées et 252 appels uniques. [Agrégats C mise au point](deepseek-4.1-flash-low-tuning-aggregates.json)
 
 ---
 
@@ -105,11 +131,12 @@ Notes C :
 
 - `tools/classif/run-seat.mjs`, `tools/classif/csets/{seat,run,bench-b,bench-b-score,bench-b-cp,inputs,matching,quota}.mjs` et `tools/classif/csets.mk` couvrent B, B-CP+ et C par `BENCH_MODEL` et `BENCH_CONCURRENCY`.
 - Identifiants vérifiés : `gemini-4-hydrogen-low`, `gemini-4-neon-low`, `gemini-3.8-flash-low` (`agy`), `gpt-6.2-astra` (`astra-6.2-low`, Codex `0.171.0+`), `claude-fable-5-2` (`fable-5.2-low`, `claude -p --output-format stream-json --verbose`, `rate_limit_event` suivi sur chaque appel).
+- Vibe 3.2.0 a exécuté `zai-glm-5-3-flash` et `deepseek-v4-1-flash-1017` en effort `low`, avec une concurrence de 10, un tour maximal et le plafond de 0,50 USD par appel. Les montants sont estimés à partir des exports Vibe et des tarifs publics Mistral. [Tarifs en USD](https://docs.mistral.ai/inference/pricing?currency=usd)
 - Garde de quota : arrêt à 90 % hebdo (`used_percent >= 90` ou statut rejeté) et arrêt immédiat sur `429`/refus quota/auth sans mise en cache, reprise par cache.
 
 ---
 
-## 4. État du calendrier (complet)
+## 4. État du calendrier
 
 | Ordre | Modèle / Route | Siège | Statut | Quota observé |
 |---|---|---|---|---|
@@ -118,3 +145,5 @@ Notes C :
 | 3 | **GPT-6.2-Astra low** | Codex | Terminé (B + C) | Hebdo `2 % -> 14 %` (0 refus) |
 | 4 | **CP+ (`Astra 6.2 low → Flash low`)** | Cache Codex + AGY | Terminé (B) | 0 refus |
 | 5 | **Fable 5.2 low** | Claude | Terminé (B + C) | Hebdo `18 % -> 34 %` (0 refus, reset 26 nov. 17 h 00 Montréal) |
+| 6 | **GLM 5.3 Flash low** | Vibe | B et C mise au point terminés. C aveugle `blocked`. | 0 refus |
+| 7 | **DeepSeek 4.1 Flash low** | Vibe | B et C mise au point terminés. C aveugle `blocked`. | 0 refus |
