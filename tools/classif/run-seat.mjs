@@ -185,10 +185,14 @@ export const ROUTES = {
     parse: parseCodex,
   }])),
   // vibe: per-effort VIBE_HOME (lib/vibe-home.mjs) + classification alias; L0 aliases kept for reference.
+  // Owner 01/12: GLM 5.3 Flash low and DeepSeek 4.1 Flash low evaluated on B and C (effort-low
+  // aliases only, prices left at 0 = cost not computed).
   ...Object.fromEntries([
     ['glm-5.3', 'glm-5-3', 'GLM 5.3', null, 'config (high)'],
     ['mistral-large-4', 'mistral-large-4', 'Mistral Large 4', null, 'config (high)'],
     ...LEVELS.flatMap((lv) => [[`glm-5.3-${lv}`, ALIASES.glm, 'GLM 5.3', lv, lv], [`mistral-large-4-${lv}`, ALIASES.mistral, 'Mistral Large 4', lv, lv]]),
+    ['glm-5.3-flash-low', ALIASES.glmFlash, 'GLM 5.3 Flash', 'low', 'low'],
+    ['deepseek-4.1-flash-low', ALIASES.deepseekFlash, 'DeepSeek 4.1 Flash', 'low', 'low'],
   ].map(([label, alias, family, level, effort]) => [label, {
     family, model: alias, effort, route: `vibe --prompt-file --output json --max-price --output-dir (VIBE_ACTIVE_MODEL=${alias}${level ? `, VIBE_HOME=<classif>/vibe/${level}` : ''}), empty cwd`,
     build: (dir, file) => ({ cmd: 'vibe', args: ['--prompt-file', file, '--output', 'json', '--max-price', '0.50', '--max-turns', '1', '--output-dir', path.join(dir, 'export'), '--trust', '--workdir', dir],

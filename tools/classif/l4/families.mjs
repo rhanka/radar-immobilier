@@ -1,7 +1,7 @@
 // Seat-family parallelism for L4 (dev + blind): routes sharing a seat backend run
 // sequentially (per-seat limit of 2 concurrent calls unchanged), families run in
 // parallel. Grouping is by route prefix: muse (muse-spark-*), claude (opus-*),
-// vibe (mistral-*, glm-*), agy (gemini-*), codex (sol-*, luna-*: one ChatGPT seat backend, so they
+// vibe (mistral-*, glm-*, deepseek-*), agy (gemini-*), codex (sol-*, luna-*: one ChatGPT seat backend, so they
 // run sequentially; sol is the GEPA one), astra (astra-*: its own isolated seats, owner 12/11). Unknown prefixes get their own family
 // so a new route never shares a seat budget with an unrelated backend.
 export const SEAT_FAMILY_ORDER = ['muse', 'claude', 'vibe', 'agy'];
@@ -10,7 +10,7 @@ export const SEAT_FAMILY_ORDER = ['muse', 'claude', 'vibe', 'agy'];
 export function seatFamily(route) {
   if (route.startsWith('muse-')) return 'muse';
   if (route.startsWith('opus-')) return 'claude';
-  if (route.startsWith('mistral-') || route.startsWith('glm-')) return 'vibe';
+  if (route.startsWith('mistral-') || route.startsWith('glm-') || route.startsWith('deepseek-')) return 'vibe';
   if (route.startsWith('gemini-')) return 'agy';
   if (route.startsWith('sol-') || route.startsWith('luna-')) return 'codex';
   if (route.startsWith('astra-')) return 'astra';

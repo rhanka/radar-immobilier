@@ -101,7 +101,18 @@ test('per-effort vibe config drops MCP servers and sets the thinking level', () 
   const c = vibeConfig(base, 'low');
   assert.ok(!c.includes('mcp_servers'));
   assert.ok(c.includes('active_model = ""'));
-  assert.equal((c.match(/thinking = "low"/g) ?? []).length, 2);
+  assert.equal((c.match(/thinking = "low"/g) ?? []).length, 4);
+});
+
+test('vibe config carries the effort-low flash aliases with no invented price', () => {
+  const c = vibeConfig('active_model = "x"\n', 'low');
+  for (const [model, alias] of [['zai-glm-5-3-flash', 'glm-5-3-flash-classif'], ['deepseek-v4-1-flash-1017', 'deepseek-4-1-flash-classif']]) {
+    const block = c.slice(c.indexOf(`name = "${model}"`));
+    assert.ok(block.startsWith(`name = "${model}"`), `${model} alias block present`);
+    assert.ok(block.includes(`alias = "${alias}"`), `${model} alias named`);
+    assert.ok(block.includes('thinking = "low"'), `${model} alias follows the level`);
+    assert.ok(!block.includes('_price'), `${model} price left at 0 (unknown)`);
+  }
 });
 
 test('quota denials are detected with their reset delay', async () => {

@@ -1,9 +1,11 @@
 // Per-effort vibe configurations (L0 open point): one private VIBE_HOME per thinking level under
 // $CLASSIF_HOME/vibe/<level>/, selected per call with the VIBE_HOME environment variable. Each is
 // the user's ~/.vibe/config.toml without its MCP servers, plus classification aliases whose
-// `thinking` is the level: glm-5-3-classif (zai-glm-5-3) and mistral-large-4-classif
-// (mistral-large-4). GLM prices from the vibe catalog ($1.4/M in, $4.4/M out); Mistral Large 4
-// price unknown (left at 0 = cost not computed). Provider keys stay in the system keyring (never copied, never read).
+// `thinking` is the level: glm-5-3-classif (zai-glm-5-3), mistral-large-4-classif
+// (mistral-large-4), glm-5-3-flash-classif (zai-glm-5-3-flash) and deepseek-4-1-flash-classif
+// (deepseek-v4-1-flash-1017). GLM prices from the vibe catalog ($1.4/M in, $4.4/M out); Mistral
+// Large 4 and the two flash models carry no price in ~/.vibe/config.toml (left at 0 = cost not
+// computed). Provider keys stay in the system keyring (never copied, never read).
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
@@ -11,7 +13,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { privateDir, testOnlyEnv } from './paths.mjs';
 
 export const LEVELS = ['low', 'medium', 'high'];
-export const ALIASES = { glm: 'glm-5-3-classif', mistral: 'mistral-large-4-classif' };
+export const ALIASES = { glm: 'glm-5-3-classif', mistral: 'mistral-large-4-classif',
+  glmFlash: 'glm-5-3-flash-classif', deepseekFlash: 'deepseek-4-1-flash-classif' };
 
 export function vibeConfig(base, level) {
   const cut = base.indexOf('\n[[mcp_servers]]');
@@ -34,6 +37,20 @@ name = "mistral-large-4"
 provider = "mistral"
 alias = "${ALIASES.mistral}"
 temperature = 0.7
+thinking = "${level}"
+supports_images = false
+
+[[models]]
+name = "zai-glm-5-3-flash"
+provider = "mistral"
+alias = "${ALIASES.glmFlash}"
+thinking = "${level}"
+supports_images = false
+
+[[models]]
+name = "deepseek-v4-1-flash-1017"
+provider = "mistral"
+alias = "${ALIASES.deepseekFlash}"
 thinking = "${level}"
 supports_images = false
 `;
