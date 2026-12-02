@@ -18,7 +18,7 @@
 - **Sur B (100 PV / oracle 676)** : **non en primaire** ; **meilleure fiabilité de format (100/100 acceptés, 0 invalide)** et net bond sur Opus 5.5 low (+13,2 pts rappel), mais rappel strict **34,91 %** (440/676 manqués, P 32,73 %, F1 **0,338**), loin derrière Astra low (0,424) et CP+ (0,498).
 - **Sur C (classification seule, mode B, prompt v2)** : **excellent profil vitesse/précision avec réserve D4 aveugle (1/94 manqué)**.
   - **Mise au point** : **0/95 manqué**, R **100,00 %**, P **73,64 %** (`+6,26 pts` vs Astra low v2), **D4 réussi**, 0 invalide, **2,21 min**.
-  - **Aveugle** : **1/94 manqué**, R **98,94 %**, **P 78,81 %** (**meilleure précision mesurée**, `+7,05 pts` vs Astra low v2), **D4 échoué**, 0 invalide, **2,19 min** (modèle le plus rapide sur C : **4,40 min** au total).
+  - **Aveugle** : **1/94 manqué**, R **98,94 %**, **P 78,81 %** (`+7,05 pts` vs Astra low v2), **D4 échoué**, 0 invalide, **2,19 min** (modèle le plus rapide sur C : **4,40 min** au total).
 
 ### Gemini 4 Hydrogen low
 - **En primaire (remplacement d'Astra low)** : **non** sur B comme sur C.
@@ -34,12 +34,14 @@
 ### GLM 5.3 Flash low (`glm-5.3-flash-low`, siège Vibe)
 
 - **Sur B, écarté en primaire et en repli.** Seulement **24/100** réponses validées. F1 strict **0,092**, derrière Fable 5.2 low (0,338), Astra 6.2 low (0,363), Flash 3.8 low en repli (0,368), CP+ (0,498) et CP prod (0,507).
-- **Sur C, écarté en primaire et en repli au seuil D4.** En mise au point, **26/95** P ∪ S manqués et 43 invalides. Astra 6.2 low a manqué 1/95 et Fable 5.2 low 0/95. Précision GLM 71,13 %, entre Astra 6.2 low (68,12 %) et Fable 5.2 low (73,64 %). C aveugle `blocked`.
+- **Sur C, écarté en primaire et en repli au seuil D4.** En mise au point, **26/95** P ∪ S manqués et 43 invalides. Astra 6.2 low a manqué 1/95 et Fable 5.2 low 0/95. Précision GLM 71,13 %, entre Astra 6.2 low (68,12 %) et Fable 5.2 low (73,64 %). En aveugle, **30/94** P ∪ S manqués, rappel 68,09 %, précision 82,05 %, 45 invalides et **D4 échoué**.
+  - Le protocole figé limite Vibe à un tour (`--max-turns 1`). Les arrêts `turn_limit` expliquent la majorité des réponses invalides en C (74/88, dont 39/45 en aveugle).
 
 ### DeepSeek 4.1 Flash low (`deepseek-4.1-flash-low`, siège Vibe)
 
 - **Sur B, écarté en primaire et en repli.** **58/100** réponses validées. F1 strict **0,195**, derrière Fable 5.2 low (0,338), Astra 6.2 low (0,363), Flash 3.8 low en repli (0,368), CP+ (0,498) et CP prod (0,507).
-- **Sur C, écarté en primaire et en repli au seuil D4.** En mise au point, **21/95** P ∪ S manqués et 54 invalides. La précision de 75,51 % dépasse celle d'Astra 6.2 low (68,12 %) et de Fable 5.2 low (73,64 %). Le rappel est de 77,89 %, contre 98,95 % et 100,00 %. C aveugle `blocked`.
+- **Sur C, écarté en primaire et en repli au seuil D4.** En mise au point, **21/95** P ∪ S manqués et 54 invalides. La précision de 75,51 % dépasse celle d'Astra 6.2 low (68,12 %) et de Fable 5.2 low (73,64 %). Le rappel est de 77,89 %, contre 98,95 % et 100,00 %. En aveugle, **28/94** P ∪ S manqués, rappel 70,21 %, précision 81,48 %, 67 invalides et **D4 échoué**.
+  - Le protocole figé limite Vibe à un tour (`--max-turns 1`). Les arrêts `turn_limit` expliquent la majorité des réponses invalides en C (120/121, dont 66/67 en aveugle).
 
 ---
 
@@ -93,8 +95,6 @@ Notes B :
 
 Protocole figé : jeux C (252 unités mise au point dont 95 P ∪ S ; 252 unités aveugle dont 94 P ∪ S), mode B (réannotation), prompt v2 SHA-256 `34df2dd7da379699ed8cefcc1dac07010f5618519fbdd7eb9c33d3d77e0ddc50`. D4 exige zéro manqué P ∪ S. Aucune donnée par unité aveugle publiée.
 
-Pour GLM 5.3 Flash low et DeepSeek 4.1 Flash low, le jeu C aveugle est `blocked: blind key not injected`.
-
 | Jeu | Modèle | Manqués P ∪ S | Rappel | Wilson 95 % rappel | Précision | D4 | Invalides | Durée | Appels | Jetons | Coût estimé |
 |---|---|---:|---:|---|---:|---|---:|---:|---:|---:|---|
 | Mise au point | Astra low v2 (baseline) | 0/95 | 100,00 % | [96,11 % ; 100,00 %] | 67,38 % | réussi | 0 | 3,37 min | 252 | `missing source` | `missing source` |
@@ -113,8 +113,8 @@ Pour GLM 5.3 Flash low et DeepSeek 4.1 Flash low, le jeu C aveugle est `blocked:
 | Aveugle | **Gemini 4 Neon low** | **3/94** | **96,81 %** | **[91,03 % ; 98,91 %]** | **78,45 %** | **échoué** | **0** | **16,79 min** | **252** | **4 787 924** | `missing source` |
 | Aveugle | Muse Wonder 1.0 low (série 13, P0) | 1/94 | 98,94 % | [94,22 % ; 99,81 %] | 62,84 % | échoué | 0 | `missing source` | 252 | `missing source` | `missing source` |
 | Aveugle | Gemini 3.8 Flash low (v2 B) | `missing source` | — | — | — | — | — | — | — | — | `missing source` |
-| Aveugle | GLM 5.3 Flash low (Vibe) | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` |
-| Aveugle | DeepSeek 4.1 Flash low (Vibe) | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` | `blocked` |
+| Aveugle | **GLM 5.3 Flash low (Vibe)** | **30/94** | **68,09 %** | **[58,11 % ; 76,64 %]** | **82,05 %** | **échoué** | **45** | **2,96 min** | **252** | **3 813 708** | **0,28477 USD** |
+| Aveugle | **DeepSeek 4.1 Flash low (Vibe)** | **28/94** | **70,21 %** | **[60,32 % ; 78,52 %]** | **81,48 %** | **échoué** | **67** | **9,90 min** | **252** | **4 047 839** | **0,39296 USD** |
 
 Notes C :
 - **Fable 5.2 low** : 504/504 appels `code 0`, **0 événement d'outil**, **0 invalide**, concurrence 10, 0 refus de quota (`25 % -> 34 %` hebdo Claude), **4,40 min** au total (2,21 min mise au point p50 `4,95 s` + 2,19 min aveugle p50 `5,19 s`), **6 624 587 jetons** (6 432 975 entrée, 191 612 sortie dont 125 197 réflexion), coût `missing source`. Agrégats : `fable-5.2-tuning-aggregates.json`, `fable-5.2-blind-aggregates.json`.
@@ -122,8 +122,8 @@ Notes C :
 - **Hydrogen low** : 504 appels (502 code 0, 2 échecs comptés invalides), concurrence 4, ~21 min, **9 604 776 jetons**. Agrégats : `hydrogen-tuning-aggregates.json`, `hydrogen-blind-aggregates.json`.
 - **Neon low** : 504/504 code 0, 0 événement d'outil, 0 invalide, concurrence 4, 33,57 min, **9 523 757 jetons**. Agrégats : `neon-tuning-aggregates.json`, `neon-blind-aggregates.json`.
 - **Muse Wonder 1.0 low** : série 13 existante (prompt P0, comparaison indicative ; quota Muse à 92 % hebdo préservé).
-- **GLM 5.3 Flash low.** 217 appels avec code 0 et 35 arrêts à la limite d'un tour, zéro outil. [Agrégats C mise au point](glm-5.3-flash-low-tuning-aggregates.json)
-- **DeepSeek 4.1 Flash low.** 198 appels avec code 0 et 54 arrêts à la limite d'un tour, zéro outil. Après un faux signal 402 du garde-fou local, la reprise a réutilisé 235 unités en cache et lancé les 17 appels restants. Le score conserve l'appel concerné comme invalide sur la base de l'export Vibe `turn_limit`. Total de 5,51 min écoulées et 252 appels uniques. [Agrégats C mise au point](deepseek-4.1-flash-low-tuning-aggregates.json)
+- **GLM 5.3 Flash low.** 217 appels avec code 0 et 35 arrêts à la limite d'un tour, zéro outil. [Agrégats C mise au point](glm-5.3-flash-low-tuning-aggregates.json) [Agrégats C aveugle](glm-5.3-flash-low-blind-aggregates.json)
+- **DeepSeek 4.1 Flash low.** 198 appels avec code 0 et 54 arrêts à la limite d'un tour, zéro outil. Après un faux signal 402 du garde-fou local, la reprise a réutilisé 235 unités en cache et lancé les 17 appels restants. Le score conserve l'appel concerné comme invalide sur la base de l'export Vibe `turn_limit`. Total de 5,51 min écoulées et 252 appels uniques. [Agrégats C mise au point](deepseek-4.1-flash-low-tuning-aggregates.json) [Agrégats C aveugle](deepseek-4.1-flash-low-blind-aggregates.json)
 
 ---
 
@@ -145,5 +145,5 @@ Notes C :
 | 3 | **GPT-6.2-Astra low** | Codex | Terminé (B + C) | Hebdo `2 % -> 14 %` (0 refus) |
 | 4 | **CP+ (`Astra 6.2 low → Flash low`)** | Cache Codex + AGY | Terminé (B) | 0 refus |
 | 5 | **Fable 5.2 low** | Claude | Terminé (B + C) | Hebdo `18 % -> 34 %` (0 refus, reset 26 nov. 17 h 00 Montréal) |
-| 6 | **GLM 5.3 Flash low** | Vibe | B et C mise au point terminés. C aveugle `blocked`. | 0 refus |
-| 7 | **DeepSeek 4.1 Flash low** | Vibe | B et C mise au point terminés. C aveugle `blocked`. | 0 refus |
+| 6 | **GLM 5.3 Flash low** | Vibe | Terminé (B + C) | 0 refus |
+| 7 | **DeepSeek 4.1 Flash low** | Vibe | Terminé (B + C) | 0 refus |
