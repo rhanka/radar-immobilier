@@ -38,24 +38,24 @@ th,td { text-align:right; padding:.4rem; border-bottom:1px solid var(--line) } t
 <p class="lead">Je recommande la veille A pour rouvrir le Radar en quelques minutes.</p>
 <figure class="diagram" aria-label="Coût mensuel estimé des deux options">
 <div class="origin">Immo + Geo à l’arrêt · CAD HT par mois</div><div class="fork" aria-hidden="true"></div>
-<div class="paths"><div class="path"><div class="branch"><strong>A · Veille</strong><span class="price">≈ 5,40 CAD</span><span>Garder les disques</span></div></div><div class="path"><div class="branch"><strong>B · Hibernation</strong><span class="price">≈ 3,00 CAD</span><span>Restaurer depuis S3</span></div></div></div>
+<div class="paths"><div class="path"><div class="branch"><strong>A · Veille</strong><span class="price">≈ 5,15 CAD</span><span>Garder les disques</span></div></div><div class="path"><div class="branch"><strong>B · Hibernation</strong><span class="price">≈ 1,90 CAD</span><span>Restaurer depuis S3</span></div></div></div>
 <figcaption>Production et préproduction. Le responsable de Geo pilote son propre arrêt selon le même plan.</figcaption>
 </figure>
 <section aria-labelledby="options">
 <table class="costs"><caption id="options">Coût restant par mois après la mise à 0 (CAD HT, estimé)</caption>
 <thead><tr><th scope="col">Poste restant</th><th scope="col">A. Veille (PVC gardés)</th><th scope="col">B. PVC supprimés + sauvegarde S3</th></tr></thead>
 <tbody>
-<tr><th scope="row">Immo — PVC Postgres + checkpoint (prod, préprod)</th><td>1,62</td><td>0</td></tr>
-<tr><th scope="row">Immo — PVC keyring (2 × 1 Gi, gardé par règle)</th><td>inclus ci-dessus</td><td>≈ 0,20</td></tr>
-<tr><th scope="row">Immo — S3 documents prod + préprod (~78 Go)</th><td>0,72</td><td>0,72 (0 si vidés)</td></tr>
-<tr><th scope="row">Immo — S3 sauvegarde (dump + miroir docs, ~40 Go)</th><td>existant, non mesuré</td><td>≈ 0,37</td></tr>
-<tr><th scope="row">Geo — PVC</th><td>1,31</td><td>0</td></tr>
-<tr><th scope="row">Geo — S3 (sentropic-geo, geo-backup, préprod, ~184 Go)</th><td>1,74</td><td>1,74 (≈ 1,40 si préprod vidée)</td></tr>
-<tr class="total"><th scope="row">Total Immo + Geo</th><td>≈ 5,40</td><td>≈ 3,00 (≈ 2,20 en vidant les doublons)</td></tr>
+<tr><th scope="row">PVC Immo (19 Gi) · base et point de reprise sur disque standard (5 + 1 Gi en production, 10 + 1 Gi en préproduction), deux trousseaux haute vitesse (1 Gi chacun)</th><td>≈ 1,05</td><td>≈ 0,20 (trousseaux seuls)</td></tr>
+<tr><th scope="row">PVC Geo</th><td>1,31 (clé du rapport, non vérifiée)</td><td>0</td></tr>
+<tr><th scope="row">S3 Immo · documents de production et de préproduction (~78 Go)</th><td>0,72</td><td>0 (copie dans le miroir de sauvegarde)</td></tr>
+<tr><th scope="row">S3 Immo · sauvegarde de la base et des documents (~40 Go, taille non mesurée)</th><td>≈ 0,37</td><td>≈ 0,37</td></tr>
+<tr><th scope="row">S3 Geo · production <code>sentropic-geo</code> (~137 Go) et sauvegarde <code>geo-backup</code> (~8 Go)</th><td>≈ 1,35</td><td>≈ 1,35</td></tr>
+<tr><th scope="row">S3 Geo · préproduction (~39 Go)</th><td>≈ 0,36</td><td>0</td></tr>
+<tr class="total"><th scope="row">Total Immo + Geo</th><td>≈ 5,15</td><td>≈ 1,90</td></tr>
 <tr><th scope="row">Pour comparer : infra aujourd’hui</th><td>72,27</td><td>72,27</td></tr>
 </tbody></table>
-<p class="recommend"><strong>B économiserait environ 2,40 CAD par mois par rapport à A.</strong> Envisagez B si l’arrêt se prolonge. Avant de supprimer les disques, vérifiez que la sauvegarde permet de tout récupérer. À la reprise, comptez 1 à 2 h pour restaurer le Radar.</p>
-<p class="source">Rapport de coûts du 11 septembre au 14 novembre, § 4.3, et inventaire du 3 décembre. Les PVC sont les disques persistants. Leur coût suit la clé de répartition du rapport. Une estimation selon la taille au tarif Cinder serait probablement plus basse (<code>unverified</code>). Taille réelle du stockage de sauvegarde · <code>missing source</code>.</p>
+<p class="recommend"><strong>B économiserait environ 3,25 CAD par mois par rapport à A.</strong> Envisagez B si l’arrêt se prolonge. Son coût suppose qu’après un essai de restauration réussi, Immo vide ses deux espaces de documents et Geo vide son espace de préproduction. Ces effacements sont irréversibles. À la reprise, comptez 1 à 2 h pour restaurer le Radar.</p>
+<p class="source">Le rapport de coûts du 11 septembre au 14 novembre (§ 4.3) donne un tarif S3 d’environ 0,0093 CAD/Go par mois pour Immo et Geo. La taille réelle de la sauvegarde Immo et l’inventaire des disques Geo restent à confirmer (<code>missing source</code>). Les totaux sont arrondis aux cinq cents.</p>
 <p>La facture des serveurs OVH baisse seulement si l’équipe Kubernetes retire un nœud, soit environ 116 CAD par mois pour un r2-15 (rapport, § 4.4).</p>
 <p>Avec les modèles de langage, le total facturable actuel atteint <strong>175,99 CAD HT par 30 jours</strong> (Immo 138,79 et Geo 37,20). La part attribuée aux modèles, 103,72 CAD, diminue si le développement cesse. Les abonnements par siège restent facturés.</p>
 <p>F1 précise le volet technique de l’option R (« Réversibilité, arrêt ») du dossier Chaperon Immobilier v2, § 3. R prévoyait un transfert ponctuel et environ 10 h de soutien à 150 CAD/h. M couvrait la maintenance minimale, E les évolutions. L’étape D a été livrée.</p>
@@ -86,7 +86,7 @@ th,td { text-align:right; padding:.4rem; border-bottom:1px solid var(--line) } t
 <details><summary>Coût de référence et calcul des montants après gel</summary>
 <table><caption>Production et préproduction, CAD hors taxes par 30 jours. Tous les montants sont estimés. Rapport du 11 septembre au 14 novembre 2026, § 4.3.</caption><thead><tr><th scope="col">Poste</th><th scope="col">Immo</th><th scope="col">Geo</th></tr></thead><tbody>
 <tr><th scope="row">Serveurs</th><td>33,32</td><td>26,77</td></tr><tr><th scope="row">Réseau</th><td>3,76</td><td>3,02</td></tr><tr><th scope="row">Disques</th><td>1,62</td><td>1,31</td></tr><tr><th scope="row">Stockage objet</th><td>0,72</td><td>1,74</td></tr></tbody><tfoot><tr><th scope="row">Total du rapport</th><td>39,43</td><td>32,84</td></tr></tfoot></table>
-<p>Le rapport répartit serveurs, réseau et disques selon les ressources réservées et utilisées. Il attribue le stockage objet par espace. Les postes chiffrés de la veille donnent 2,34 CAD pour Immo et 3,05 CAD pour Geo. Pour B, l’estimation de la sauvegarde Immo applique le coût historique des documents (0,72 CAD pour 78 Go) à une copie d’environ 40 Go.</p></details>
+<p>Le rapport répartit serveurs, réseau et disques selon les ressources réservées et utilisées. Sur environ 8,86 CAD de disques par mois pour le cluster, il attribue 18,32 % à Immo, soit 1,62 CAD. Pour estimer le coût après gel, le calcul utilise les tailles de disques Immo relevées le 3 décembre et les tarifs du catalogue OVH (<code>unverified</code>) d’environ 0,05 CAD/Go par mois en standard et 0,10 en haute vitesse. Pour Geo, la veille conserve l’estimation du rapport. Le stockage objet se calcule par espace.</p></details>
 <details><summary>Retrait éventuel d’un serveur OVH · suivi distinct de F1</summary>
 <p>Un serveur r2-15 coûte environ 116 CAD HT par mois (rapport § 4.4, estimé). Les autres produits réservaient 2 225 millièmes de processeur et en utilisaient 150 (rapport § 4.2). Le catalogue OVH annonce deux processeurs virtuels et 15 Go de mémoire. Après les services système, il resterait 1 700 à 1 900 millièmes de processeur · estimé, capacité réelle <code>unverified</code>.</p>
 <p>Le 3 décembre, le propriétaire a demandé à l’équipe Swarm de réduire les réservations de processeur de Sentropic. L’équipe Kubernetes pourra ensuite vérifier la capacité et décider du retrait du serveur.</p></details>
