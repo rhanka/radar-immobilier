@@ -119,7 +119,8 @@ render_job() {
     mv "$WORK/identity.json" "$WORK/template.json"
   fi
   jq --arg name "$name" --arg ns "$NS" --arg run "$RUN" --argjson deadline "$deadline" \
-    '.metadata.name=$name|.metadata.namespace=$ns|del(.spec.ttlSecondsAfterFinished)|.spec.backoffLimit=0|
+    '.metadata.name=$name|.metadata.namespace=$ns|.spec.ttlSecondsAfterFinished=86400|.spec.backoffLimit=0|
+      .spec.podFailurePolicy={rules:[{action:"FailJob",onExitCodes:{operator:"NotIn",values:[0]}}]}|
       .spec.activeDeadlineSeconds=$deadline|.metadata.labels["sentropic.io/bascule"]=$run|
       .spec.template.metadata.labels["app.kubernetes.io/name"]="radar-immobilier"|
       .spec.template.metadata.labels["sentropic.io/bascule"]=$run|
