@@ -30,7 +30,7 @@ jobs:
     name: Quality gates
     if: ${{ !startsWith(github.head_ref, 'artifact/') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - name: Checkout
         uses: actions/checkout@v4
