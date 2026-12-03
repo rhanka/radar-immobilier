@@ -16,34 +16,48 @@ section,footer { padding-block:1.5rem; border-top:1px solid var(--line) } .diagr
 .origin,.branch,.answer { padding:.8rem 1rem; border:1px solid var(--line); border-radius:.45rem; background:var(--card) }
 .origin { width:fit-content; max-width:100%; margin:auto; font-weight:650 } .fork { width:50%; height:1.3rem; margin:auto; position:relative; border-bottom:1px solid var(--line) }
 .fork::before { content:""; display:block; height:100%; width:50%; border-right:1px solid var(--line) }
-.paths,.options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem } .paths { gap:0 } .path { display:grid; justify-items:stretch; align-content:start; padding-inline:.3rem }
+.paths { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) } .path { display:grid; justify-items:stretch; align-content:start; padding-inline:.3rem }
 .path::before { content:""; height:.8rem; justify-self:center; border-left:1px solid var(--line) } .branch { padding:.6rem .3rem; background:var(--tint); color:var(--accent) } .path:last-child .branch { color:var(--warn); background:var(--warm) }
 .branch strong,.branch span { display:block } .branch span { font-size:.88rem } figcaption { margin-top:.45rem }
-.option { border-top:3px solid var(--accent); padding-top:.65rem } .option:last-child { border-color:var(--warn) } .price { font-size:1.25rem; font-weight:650; margin:.3rem 0 } .price small { font-size:.82rem; font-weight:500 }
+.branch .price { font-size:1.25rem; font-weight:650 }
 .recommend { background:var(--tint); padding:.75rem 1rem; margin-top:1rem; border-left:3px solid var(--accent) } .source { margin-top:.65rem }
 ol { padding-left:1.6rem; margin:.4rem 0 .9rem } li { padding-left:.25rem; margin:.45rem 0 } li::marker { font-weight:bold; color:var(--accent) }
 code { font: .91em ui-monospace,monospace } details { border-block-start:1px solid var(--line); margin-top:1rem; padding-top:.7rem } summary { cursor:pointer; font-weight:650 } summary:focus-visible { outline:2px solid var(--accent); outline-offset:.2rem }
 table { width:100%; border-collapse:collapse; margin:.7rem 0; font-variant-numeric:tabular-nums } caption { text-align:left; font-size:.9rem; color:var(--muted); margin-bottom:.45rem }
 th,td { text-align:right; padding:.4rem; border-bottom:1px solid var(--line) } tr>:first-child { text-align:left } tbody th { font-weight:500 } tfoot { font-weight:bold }
 .risk { margin-top:.65rem } .answer { margin-bottom:1rem; font-size:1.1rem } .answer code { font-weight:bold; white-space:nowrap; color:var(--accent) }
-@media (max-width:38rem) { .options { grid-template-columns:1fr } .lead { margin-top:1.15rem } section,footer { padding-block:1.15rem } }
+.costs caption { font:600 1.35rem/1.25 Georgia,serif; color:var(--ink) }
+.costs tr>:first-child { width:46% } .costs td { vertical-align:top }
+.costs .total { background:var(--tint); color:var(--accent) } .costs .total>* { font-weight:700 }
+@media (max-width:38rem) { .lead { margin-top:1.15rem } section,footer { padding-block:1.15rem } .costs { font-size:.88rem; line-height:1.35 } .costs th,.costs td { padding:.4rem .2rem } .costs tr>:first-child { width:40% } }
 </style>
 </head>
 <body>
 <header><h1>Gel du Radar immobilier</h1><p>Décision F1 · 3 décembre 2026 · Montréal</p></header>
 <main>
-<p class="lead">Choisissez la mise en veille A pour pouvoir rouvrir en quelques minutes, ou l’hibernation B pour libérer les disques après un essai de restauration.</p>
-<p>L’activité a diminué. Le gel arrête le Radar, la collecte et les autres tâches en production et en préproduction. L’équipe Geo peut suivre le même plan séparément.</p>
-<figure class="diagram" aria-label="Deux chemins pour rouvrir le Radar">
-<div class="origin">Radar à l’arrêt</div><div class="fork" aria-hidden="true"></div>
-<div class="paths"><div class="path"><div class="branch"><strong>A · Disques gardés</strong><span>Redémarrer sur place</span></div></div><div class="path"><div class="branch"><strong>B · Disques supprimés</strong><span>Restaurer la copie testée</span></div></div></div>
-<figcaption>Le choix détermine où l’équipe retrouvera les données à la reprise.</figcaption>
+<p class="lead">Je recommande la veille A pour rouvrir le Radar en quelques minutes.</p>
+<figure class="diagram" aria-label="Coût mensuel estimé des deux options">
+<div class="origin">Immo + Geo à l’arrêt · CAD HT par mois</div><div class="fork" aria-hidden="true"></div>
+<div class="paths"><div class="path"><div class="branch"><strong>A · Veille</strong><span class="price">≈ 5,40 CAD</span><span>Garder les disques</span></div></div><div class="path"><div class="branch"><strong>B · Hibernation</strong><span class="price">≈ 3,00 CAD</span><span>Restaurer depuis S3</span></div></div></div>
+<figcaption>Production et préproduction. Le responsable de Geo pilote son propre arrêt selon le même plan.</figcaption>
 </figure>
-<section aria-labelledby="options"><h2 id="options">Les deux options</h2>
-<div class="options"><div class="option"><h3>A · Mise en veille</h3><p class="price">≈ 2,30 CAD <small>HT / 30 jours · estimé</small></p><p>Conserver les disques et les espaces de stockage de documents. Pour rouvrir, remettre les services en route et réactiver les tâches prévues.</p></div>
-<div class="option"><h3>B · Hibernation</h3><p class="price">≈ 1 CAD <small>HT / 30 jours · estimé</small></p><p>Après l’essai, supprimer les disques de données. La reprise demande une restauration manuelle de 1 à 2 h. Vider aussi les espaces de documents ramènerait le coût à environ 0,50 CAD. Cet effacement est facultatif et définitif.</p></div></div>
-<p class="recommend"><strong>Je recommande A maintenant.</strong> B économiserait environ 1,30 à 1,80 CAD de plus par 30 jours. Reconsidérez B si l’arrêt se prolonge et si l’essai confirme que l’équipe sait tout récupérer.</p>
-<p class="source">Estimations de planification du 3 décembre. Base de calcul ci-dessous, rapport de coûts du 11 septembre au 14 novembre, § 4.2–4.3. Taille du stockage de sauvegarde · <code>missing source</code>.</p>
+<section aria-labelledby="options">
+<table class="costs"><caption id="options">Coût restant par mois après la mise à 0 (CAD HT, estimé)</caption>
+<thead><tr><th scope="col">Poste restant</th><th scope="col">A. Veille (PVC gardés)</th><th scope="col">B. PVC supprimés + sauvegarde S3</th></tr></thead>
+<tbody>
+<tr><th scope="row">Immo — PVC Postgres + checkpoint (prod, préprod)</th><td>1,62</td><td>0</td></tr>
+<tr><th scope="row">Immo — PVC keyring (2 × 1 Gi, gardé par règle)</th><td>inclus ci-dessus</td><td>≈ 0,20</td></tr>
+<tr><th scope="row">Immo — S3 documents prod + préprod (~78 Go)</th><td>0,72</td><td>0,72 (0 si vidés)</td></tr>
+<tr><th scope="row">Immo — S3 sauvegarde (dump + miroir docs, ~40 Go)</th><td>existant, non mesuré</td><td>≈ 0,37</td></tr>
+<tr><th scope="row">Geo — PVC</th><td>1,31</td><td>0</td></tr>
+<tr><th scope="row">Geo — S3 (sentropic-geo, geo-backup, préprod, ~184 Go)</th><td>1,74</td><td>1,74 (≈ 1,40 si préprod vidée)</td></tr>
+<tr class="total"><th scope="row">Total Immo + Geo</th><td>≈ 5,40</td><td>≈ 3,00 (≈ 2,20 en vidant les doublons)</td></tr>
+<tr><th scope="row">Pour comparer : infra aujourd’hui</th><td>72,27</td><td>72,27</td></tr>
+</tbody></table>
+<p class="recommend"><strong>B économiserait environ 2,40 CAD par mois par rapport à A.</strong> Envisagez B si l’arrêt se prolonge. Avant de supprimer les disques, vérifiez que la sauvegarde permet de tout récupérer. À la reprise, comptez 1 à 2 h pour restaurer le Radar.</p>
+<p class="source">Rapport de coûts du 11 septembre au 14 novembre, § 4.3, et inventaire du 3 décembre. Les PVC sont les disques persistants. Leur coût suit la clé de répartition du rapport. Une estimation selon la taille au tarif Cinder serait probablement plus basse (<code>unverified</code>). Taille réelle du stockage de sauvegarde · <code>missing source</code>.</p>
+<p>La facture des serveurs OVH baisse seulement si l’équipe Kubernetes retire un nœud, soit environ 116 CAD par mois pour un r2-15 (rapport, § 4.4).</p>
+<p>Avec les modèles de langage, le total facturable actuel atteint <strong>175,99 CAD HT par 30 jours</strong> (Immo 138,79 et Geo 37,20). La part attribuée aux modèles, 103,72 CAD, diminue si le développement cesse. Les abonnements par siège restent facturés.</p>
 <p>F1 précise le volet technique de l’option R (« Réversibilité, arrêt ») du dossier Chaperon Immobilier v2, § 3. R prévoyait un transfert ponctuel et environ 10 h de soutien à 150 CAD/h. M couvrait la maintenance minimale, E les évolutions. L’étape D a été livrée.</p>
 </section>
 <section aria-labelledby="steps"><h2 id="steps">Ordre des opérations</h2>
@@ -72,7 +86,7 @@ th,td { text-align:right; padding:.4rem; border-bottom:1px solid var(--line) } t
 <details><summary>Coût de référence et calcul des montants après gel</summary>
 <table><caption>Production et préproduction, CAD hors taxes par 30 jours. Tous les montants sont estimés. Rapport du 11 septembre au 14 novembre 2026, § 4.3.</caption><thead><tr><th scope="col">Poste</th><th scope="col">Immo</th><th scope="col">Geo</th></tr></thead><tbody>
 <tr><th scope="row">Serveurs</th><td>33,32</td><td>26,77</td></tr><tr><th scope="row">Réseau</th><td>3,76</td><td>3,02</td></tr><tr><th scope="row">Disques</th><td>1,62</td><td>1,31</td></tr><tr><th scope="row">Stockage objet</th><td>0,72</td><td>1,74</td></tr></tbody><tfoot><tr><th scope="row">Total du rapport</th><td>39,43</td><td>32,84</td></tr></tfoot></table>
-<p>Le rapport répartit serveurs, réseau et disques selon les ressources réservées et utilisées. Il attribue le stockage objet par espace. Immo occupait environ 78 Go, Geo 184 Go. A conserve 1,62 CAD de disques et 0,72 CAD de stockage, soit 2,34 CAD avant arrondi. Pour B, 39 Go coûtent environ 0,36 CAD par 30 jours. Le volume réel du miroir manque. Les budgets de 1 CAD et de 0,50 CAD restent indicatifs.</p></details>
+<p>Le rapport répartit serveurs, réseau et disques selon les ressources réservées et utilisées. Il attribue le stockage objet par espace. Les postes chiffrés de la veille donnent 2,34 CAD pour Immo et 3,05 CAD pour Geo. Pour B, l’estimation de la sauvegarde Immo applique le coût historique des documents (0,72 CAD pour 78 Go) à une copie d’environ 40 Go.</p></details>
 <details><summary>Retrait éventuel d’un serveur OVH · suivi distinct de F1</summary>
 <p>Un serveur r2-15 coûte environ 116 CAD HT par mois (rapport § 4.4, estimé). Les autres produits réservaient 2 225 millièmes de processeur et en utilisaient 150 (rapport § 4.2). Le catalogue OVH annonce deux processeurs virtuels et 15 Go de mémoire. Après les services système, il resterait 1 700 à 1 900 millièmes de processeur · estimé, capacité réelle <code>unverified</code>.</p>
 <p>Le 3 décembre, le propriétaire a demandé à l’équipe Swarm de réduire les réservations de processeur de Sentropic. L’équipe Kubernetes pourra ensuite vérifier la capacité et décider du retrait du serveur.</p></details>
