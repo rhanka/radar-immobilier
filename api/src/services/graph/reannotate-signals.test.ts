@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { createRefreshFallbackGate } from "./refresh-fallback-gate.js";
 import { createRefreshModelPolicy } from "./refresh-model-policy.js";
 import { refreshClassifyConfig } from "./refresh-classify-config.js";
 import { loadSinglePassPrompt } from "./refresh-single-pass.js";
@@ -167,6 +168,32 @@ describe("30-day signal reannotation", () => {
     } })).toEqual({ classe: "pertinent",
       reason: "Residential project", ambiguous: false, model: fallback.model, effort: fallback.effort });
     expect(calls).toEqual([primary.model, fallback.model]);
+  });
+
+  it("charges the fallback call of an act to its source document in the run-wide fallback cap", async () => {
+    const gate = createRefreshFallbackGate({ maxDocuments: 1 });
+    const calls: string[] = [];
+    const policy = createRefreshModelPolicy({ primary, fallback, primaryQualityAttempts: 1,
+      forceFallback: false, timeoutMs: 1000, fallbackGate: gate,
+      createClient: (model) => ({ mode: "mesh", provider: model.provider, model: model.model,
+        async generateJson(request) {
+          calls.push(model.model);
+          if (model.provider === "openai") throw Object.assign(new Error("quota exceeded"), { status: 429 });
+          await request.validateResponse?.(JSON.stringify({ classe: "pertinent", reason: "Residential project",
+            reasonCode: "P-DENSITE", ambiguous: false }));
+          return { status: "completed", mode: "mesh", provider: model.provider, model: model.model, audit: {} };
+        } }),
+    });
+    const classify = createReannotationClassifier(policy, prompt, undefined,
+      (act) => act.sourceRef ?? undefined);
+    // Two acts of the same document share its single slot...
+    await expect(classify({ ...signal, id: "act-1", sourceRef: "doc-a" })).resolves.toMatchObject({ model: fallback.model });
+    await expect(classify({ ...signal, id: "act-2", sourceRef: "doc-a" })).resolves.toMatchObject({ model: fallback.model });
+    // ...an act of another document is over the cap: no fallback call is made for it.
+    await expect(classify({ ...signal, id: "act-3", sourceRef: "doc-b" }))
+      .rejects.toMatchObject({ code: "REFRESH_FALLBACK_CAP" });
+    expect(calls.filter((model) => model === fallback.model)).toHaveLength(2);
+    expect(gate.stats()).toMatchObject({ documents: 1, refused: 1 });
   });
 
   it("parses REANNOTATION_SINCE_DAYS (default 30) and PIPELINE_RUN_ID explicitly", () => {
