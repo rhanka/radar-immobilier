@@ -17,7 +17,7 @@
 #   4. schedule  -> `0 6 * * *` UTC for radar-refresh-pv (1 pass/day, one hour
 #                   after the 05:00 prod pass; incident 2026-10-09)
 # Models, verification and fallback (gpt-6.2-astra low B+C, Flash low verify,
-# Muse Wonder 1.0 low fallback) are inherited identically from the base.
+# Gemini 4 Hydrogen low fallback) are inherited identically from the base.
 #   - suspend   -> false for radar-refresh-pv and radar-refresh-pending-watchdog
 #   - image     -> pinned by CI to the deploy-preprod release :<sha> (no :latest)
 #
