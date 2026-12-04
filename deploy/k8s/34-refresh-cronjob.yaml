@@ -222,6 +222,12 @@ spec:
                 - { name: REFRESH_FALLBACK_PROVIDER, value: "gemini" }
                 - { name: REFRESH_FALLBACK_MODEL, value: "gemini-4-hydrogen" }
                 - { name: REFRESH_FALLBACK_REASONING_EFFORT, value: "low" }
+                # Owner decision 2026-12-04: Hydrogen fallback capped (10 documents per run, 1 at a time) to keep cloud-code volume low.
+                # B and C share both limits. A document over the cap is not
+                # sent: it is deferred (stays pending, failure counter
+                # unchanged) and the next run picks it up.
+                - { name: REFRESH_FALLBACK_MAX_DOCUMENTS, value: "10" }
+                - { name: REFRESH_FALLBACK_CONCURRENCY, value: "1" }
                 - { name: REFRESH_VERIFY_ENABLED, value: "1" }
                 - { name: REFRESH_VERIFY_PROVIDER, value: "gemini" }
                 - { name: REFRESH_VERIFY_MODEL, value: "gemini-3.8-flash" }
