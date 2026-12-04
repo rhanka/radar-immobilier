@@ -161,7 +161,9 @@ export async function runReannotation(options: {
 
 /** Classification reads the same versioned instructions as extraction, over stored evidence. */
 export function createReannotationClassifier(models: RefreshDocumentModels, prompt: ReannotationPrompt,
-  record?: (receipt: RefreshModelReceipt) => void) {
+  record?: (receipt: RefreshModelReceipt) => void,
+  /** Document a fallback call for this act is charged to in the run-wide fallback cap. */
+  fallbackUnit?: (signal: ReannotationSignal) => string | undefined) {
   return async (signal: ReannotationSignal, abort?: AbortSignal): Promise<ReannotationDecision> => {
     const identity = reannotationInputSha256(signal);
     const accepted: { model?: RefreshModel; decision?: ReturnType<typeof parseSinglePassClass> } = {};
@@ -169,7 +171,7 @@ export function createReannotationClassifier(models: RefreshDocumentModels, prom
       const client = models.forDocument(identity, async (receipt) => {
         record?.(receipt);
         if (receipt.status === "completed" && receipt.modelUsed) accepted.model = receipt.modelUsed;
-      }, abort);
+      }, abort, fallbackUnit?.(signal));
       const result = await client.generateJson({
         prompt: `${prompt.text}\n\nReclassify only this existing signal using its stored evidence. `
           + "Do not extract or invent additional acts. Return only {classe,reason,reasonCode,ambiguous}.\n"

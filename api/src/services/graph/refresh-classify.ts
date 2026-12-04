@@ -57,12 +57,18 @@ export async function classifyPublishedRefresh(options: {
     const changed = new Set(options.snapshot.nodes.filter((node) => before.get(node.id) !== inputHash(node))
       .map((node) => node.id));
     const nodeIds = new Set<string>();
+    // Source document of each act: the run-wide fallback cap counts DOCUMENTS,
+    // so the acts of a document share the slot its extraction may already hold.
+    const documentOf = new Map<string, string>();
     for (const id of Object.keys(options.handle.state.completedChunks)) {
       const chunk = await withinReannotationDeadline(
         readCompletedRefreshChunk<RefreshProfileChunk>(options.store, options.handle, id), signal);
       signal.throwIfAborted();
       for (const node of chunk.extraction.nodes) {
-        if (changed.has(node.id) && (node.node_type === "Signal" || node.node_type === "DesignationEvent")) nodeIds.add(node.id);
+        if (changed.has(node.id) && (node.node_type === "Signal" || node.node_type === "DesignationEvent")) {
+          nodeIds.add(node.id);
+          if (!documentOf.has(node.id)) documentOf.set(node.id, chunk.chunk.docSha);
+        }
       }
     }
     if (options.attemptedNodeIds) for (const id of nodeIds) options.attemptedNodeIds.add(id);
@@ -71,7 +77,8 @@ export async function classifyPublishedRefresh(options: {
       { citySlug: options.citySlug, nodeIds: [...nodeIds] }),
     prompt, primary, fallback, concurrency, changedInputOnly: true, apply: true,
     pipelineRunId: options.pipelineRunId, now: options.now,
-    classify: createReannotationClassifier(models, prompt, options.classification.onReceipt),
+    classify: createReannotationClassifier(models, prompt, options.classification.onReceipt,
+      (signal) => documentOf.get(signal.id)),
     shouldStop: () => options.classification.budget?.haltedBy !== undefined,
     signal, ...(actTimeoutMs ? { actTimeoutMs } : {}), ...(runTimeoutMs ? { runTimeoutMs } : {}) });
     options.onNote?.("classification-completed", { ...report, failed: report.failures.length,
@@ -119,7 +126,10 @@ export async function retryUnclassifiedRefreshSignals(options: {
       }),
       prompt, primary, fallback, concurrency, missingOnly: true, apply: true,
       pipelineRunId: options.pipelineRunId, now: options.now,
-      classify: createReannotationClassifier(models, prompt, options.classification.onReceipt),
+      // A retried act is charged to its source reference in the fallback cap;
+      // an act without one counts on its own.
+      classify: createReannotationClassifier(models, prompt, options.classification.onReceipt,
+        (signal) => signal.sourceRef ?? undefined),
       shouldStop: () => options.classification.budget?.haltedBy !== undefined
         || models.fallbackQuotaExhausted()
         || models.fallbackUnroutable(),
