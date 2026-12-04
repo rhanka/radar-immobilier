@@ -29,7 +29,8 @@ test('one command restores all services/routes/schedule states with fixed bounde
     assert.equal(objects.find(o => o.metadata.name === 'radar-refresh-pending-watchdog').spec.suspend, false);
     assert.equal(objects.find(o => o.metadata.name === 'radar-immo-mcp').spec.template.spec.containers[0].image, f.release.apiImage);
     for (const job of objects.filter(o => o.kind === 'Job')) {
-      assert.equal(job.spec.backoffLimit, 0); assert.equal(job.spec.ttlSecondsAfterFinished, undefined);
+      assert.equal(job.spec.backoffLimit, 0); assert.equal(job.spec.ttlSecondsAfterFinished, 86400);
+      assert.deepEqual(job.spec.podFailurePolicy, { rules: [{ action: 'FailJob', onExitCodes: { operator: 'NotIn', values: [0] } }] });
       assert.equal(job.spec.template.metadata.labels['sentropic.io/bascule'], JSON.parse(objects.find(o => o.metadata.name === 'radar-cutover-receipt').data.receipt).run);
     }
     const jobs = f.calls().filter(c => c[0] === 'kubectl' && c.includes('create') && !c.includes('--dry-run=client'));
