@@ -101,6 +101,8 @@ check_bc_render() {
       if ($0 !~ /name: REFRESH_CLASSIFY_FALLBACK_PROVIDER\n[ ]+value: gemini\n/) exit 1
       if ($0 !~ /name: REFRESH_CLASSIFY_FALLBACK_MODEL\n[ ]+value: gemini-4-hydrogen\n/) exit 1
       if ($0 !~ /name: REFRESH_CLASSIFY_FALLBACK_REASONING_EFFORT\n[ ]+value: low\n/) exit 1
+      if ($0 !~ /name: REFRESH_FALLBACK_MAX_DOCUMENTS\n[ ]+value: "10"\n/) exit 1
+      if ($0 !~ /name: REFRESH_FALLBACK_CONCURRENCY\n[ ]+value: "1"\n/) exit 1
       if ($0 !~ /name: SENTROPIC_LLM_MESH_KEYRING_DIR\n[ ]+value: \/keyring\/runtime\n/) exit 1
       if ($0 !~ /claimName: radar-refresh-keyring\n/) exit 1
       if ($0 !~ /secretName: radar-refresh-keyring-bootstrap\n/) exit 1
@@ -179,6 +181,23 @@ run_bad "detection B fallback reasoning effort must stay low" "refresh activatio
 
 fixture; sed -i '/name: REFRESH_CLASSIFY_FALLBACK_REASONING_EFFORT/s/value: "low"/value: "medium"/' "$CASE_ROOT/$BASE"
 run_bad "classify fallback reasoning effort must stay low" "refresh activation/model contract failed"
+
+# Owner decision 2026-12-04: the Hydrogen fallback stays capped at 10 documents
+# per run, one call at a time. Removing or loosening either value is refused.
+fixture; sed -i '/name: REFRESH_FALLBACK_MAX_DOCUMENTS/d' "$CASE_ROOT/$BASE"
+run_bad "fallback document cap missing is refused" "refresh fallback cap contract failed"
+
+fixture; sed -i '/name: REFRESH_FALLBACK_MAX_DOCUMENTS/s/value: "10"/value: "50"/' "$CASE_ROOT/$BASE"
+run_bad "fallback document cap raised above 10 is refused" "refresh fallback cap contract failed"
+
+fixture; sed -i '/name: REFRESH_FALLBACK_CONCURRENCY/d' "$CASE_ROOT/$BASE"
+run_bad "fallback concurrency limit missing is refused" "refresh fallback cap contract failed"
+
+fixture; sed -i '/name: REFRESH_FALLBACK_CONCURRENCY/s/value: "1"/value: "2"/' "$CASE_ROOT/$BASE"
+run_bad "fallback concurrency above 1 is refused" "refresh fallback cap contract failed"
+
+fixture; sed -i '/name: NODE_OPTIONS/a\                      - { name: REFRESH_FALLBACK_MAX_DOCUMENTS, value: "100" }' "$CASE_ROOT/$PROD"
+run_bad "prod overlay raising the fallback document cap is refused" "refresh fallback cap contract failed"
 
 fixture; sed -i '/name: NODE_OPTIONS/a\                      - { name: REFRESH_CLASSIFY_FALLBACK_PROVIDER, value: "muse" }\n                      - { name: REFRESH_CLASSIFY_FALLBACK_MODEL, value: "muse-wonder-1.0" }' "$CASE_ROOT/$PROD"
 run_bad "prod overlay reverting classification C fallback to muse is refused" "refresh activation/model contract failed"

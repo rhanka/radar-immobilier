@@ -398,6 +398,14 @@ render-prod:
 #   - l'enveloppe mémoire de production reste épinglée en toutes lettres, avec
 #     le message d'erreur qui manquait.
 #
+# PLAFOND DU SECOURS (décision owner 2026-12-04). Exception assumée à la règle
+# « pas de valeur d'exploitation figée » : `REFRESH_FALLBACK_MAX_DOCUMENTS=10`
+# et `REFRESH_FALLBACK_CONCURRENCY=1` sont EXIGÉS dans les deux rendus. Le
+# secours Hydrogen passe par un compte cloud-code unique ; sans plafond, une
+# panne de quota du primaire lui envoie tous les documents en rafale. Retirer
+# ou relever ces valeurs est une décision owner, pas un réglage : la garde la
+# rend visible en revue.
+#
 # Depuis l'incident du 2026-10-09 (prod et préprod lancées à la même minute sur
 # le même nœud, PVC keyring RWO bloqués à l'attachement, 4 h 30 de Pending),
 # deux blocs s'ajoutent, eux aussi relationnels :
@@ -455,6 +463,10 @@ verify-renders:
 	      if ($$0 !~ /name: REFRESH_FALLBACK_PROVIDER\n[ ]+value: gemini\n/ || $$0 !~ /name: REFRESH_FALLBACK_MODEL\n[ ]+value: gemini-4-hydrogen\n/) exit 1; \
 	      if ($$0 !~ /name: REFRESH_CLASSIFY_FALLBACK_PROVIDER\n[ ]+value: gemini\n/ || $$0 !~ /name: REFRESH_CLASSIFY_FALLBACK_MODEL\n[ ]+value: gemini-4-hydrogen\n/) exit 1; \
 	    } END { if (!pv) exit 1 }' "$$render" || { echo "refresh activation/model contract failed: $$render" >&2; exit 1; }; \
+	    awk 'BEGIN{RS="\n---\n"} /kind: CronJob/ && /\n  name: radar-refresh-pv\n/ { pv=1; \
+	      if ($$0 !~ /name: REFRESH_FALLBACK_MAX_DOCUMENTS\n[ ]+value: "10"\n/) exit 1; \
+	      if ($$0 !~ /name: REFRESH_FALLBACK_CONCURRENCY\n[ ]+value: "1"\n/) exit 1; \
+	    } END { if (!pv) exit 1 }' "$$render" || { echo "refresh fallback cap contract failed: the Hydrogen fallback must stay capped at REFRESH_FALLBACK_MAX_DOCUMENTS=10 and REFRESH_FALLBACK_CONCURRENCY=1 (owner decision 2026-12-04): $$render" >&2; exit 1; }; \
 	    awk 'BEGIN{RS="\n---\n"} /kind: CronJob/ && /\n  name: radar-refresh-pv\n/ { pv=1; \
 	      if ($$0 !~ /- dist\/scripts\/refresh-pv\.js\n[ ]+- --all\n[ ]+env:/) exit 1; \
 	      if ($$0 ~ /refresh-pv\.js\n[ ]+- [a-z]/) exit 1; \
