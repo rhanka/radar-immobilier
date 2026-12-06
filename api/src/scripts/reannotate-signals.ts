@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { EncryptedFileKeyring } from "@sentropic/llm-mesh-refresh/node";
 import { loadConfig } from "../config.js";
 import { createDb } from "../db/client.js";
+import { createRefreshFallbackGate, refreshFallbackGateOptions } from "../services/graph/refresh-fallback-gate.js";
 import { createRefreshMesh, refreshErrorDiagnostic } from "../services/graph/refresh-mesh.js";
 import { createRefreshModelPolicy } from "../services/graph/refresh-model-policy.js";
 import { createReannotationRepository } from "../services/graph/reannotate-repository.js";
@@ -22,7 +24,7 @@ function required(name: string): string {
   return value;
 }
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   if (process.argv[2] === "--purge-ai-annotations") {
     const options = parsePurgeAiAnnotationsArgs(process.argv.slice(3));
     const { db, pool } = createDb(loadConfig());
@@ -34,6 +36,10 @@ async function main(): Promise<void> {
   const sinceDays = parseReannotationSinceDays();
   const pipelineRunId = parseReannotationPipelineRunId() ?? randomUUID();
   const { primary, fallback, concurrency } = refreshClassifyConfig();
+  // ONE gate for the whole run: document cap and in-flight limit for the
+  // fallback route. Unset means no limit; invalid values fail at startup.
+  const fallbackLimits = refreshFallbackGateOptions();
+  const fallbackGate = createRefreshFallbackGate(fallbackLimits);
   const timeoutMs = Number(process.env.REFRESH_TIMEOUT_MS ?? 900_000);
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 3_600_000) {
     throw new Error("REFRESH_TIMEOUT_MS must be an integer from 1 to 3600000");
@@ -53,6 +59,7 @@ async function main(): Promise<void> {
   keyring: new EncryptedFileKeyring(required("SENTROPIC_LLM_MESH_KEYRING_DIR")), maximumAttempts: 1 };
   const models = createRefreshModelPolicy({ primary, fallback, timeoutMs, primaryQualityAttempts: 1,
     signal: controller.signal, forceFallback: process.env.REFRESH_FORCE_FALLBACK === "1",
+    fallbackGate,
     createClient: (model, signal) => createRefreshMesh({ ...common,
       provider: model.provider, model: model.model,
       reasoning: { effort: model.effort as "low" }, signal }).textClient });
@@ -61,8 +68,10 @@ async function main(): Promise<void> {
     const report = await runReannotation({ repository: createReannotationRepository(db),
       primary, fallback, concurrency, prompt, apply, sinceDays, actTimeoutMs: timeoutMs, runTimeoutMs,
       now: new Date(), pipelineRunId,
-      classify: createReannotationClassifier(models, prompt), signal: controller.signal });
-    console.log(JSON.stringify({ kind: "signal-reannotation", ...report }));
+      classify: createReannotationClassifier(models, prompt, undefined,
+        (signal) => signal.sourceRef?.trim() || undefined),
+      signal: controller.signal });
+    console.log(JSON.stringify({ kind: "signal-reannotation", ...report, fallback: fallbackGate.stats() }));
     if (report.failures.length) process.exitCode = 1;
   } finally {
     await pool.end();
@@ -71,7 +80,7 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error: unknown) => {
+if (process.argv[1] === fileURLToPath(import.meta.url)) main().catch((error: unknown) => {
   console.error("reannotate-signals: failed", refreshErrorDiagnostic(error));
   process.exitCode = 1;
 });
