@@ -7,7 +7,7 @@ import { applyPlanKey } from "./graphify-34-snapshot.js";
 import { withinReannotationDeadline } from "./reannotate-deadline.js";
 import type { RefreshProfileChunk } from "./refresh-profile.js";
 import { createReannotationRepository, createUnclassifiedCityRepository } from "./reannotate-repository.js";
-import { createReannotationClassifier, reannotationInputSha256, runReannotation } from "./reannotate-signals.js";
+import { createReannotationClassifier, reannotationFallbackUnit, reannotationInputSha256, runReannotation } from "./reannotate-signals.js";
 import { DEFAULT_REFRESH_CLASSIFY_RETRY_LIMIT, DEFAULT_REFRESH_CLASSIFY_RETRY_WINDOW_DAYS } from "./refresh-classify-config.js";
 import type { SinglePassPrompt } from "./refresh-single-pass.js";
 import { readCompletedRefreshChunk, type RefreshStateHandle } from "./refresh-state.js";
@@ -126,10 +126,11 @@ export async function retryUnclassifiedRefreshSignals(options: {
       }),
       prompt, primary, fallback, concurrency, missingOnly: true, apply: true,
       pipelineRunId: options.pipelineRunId, now: options.now,
-      // A retried act is charged to its source reference in the fallback cap;
-      // an act without one counts on its own.
+      // A retried act is charged to its source document in the fallback cap.
+      // The v2.3 projection leaves source_ref null with the docSha in
+      // props.refs[].docSha; an act without either counts on its own.
       classify: createReannotationClassifier(models, prompt, options.classification.onReceipt,
-        (signal) => signal.sourceRef ?? undefined),
+        reannotationFallbackUnit),
       shouldStop: () => options.classification.budget?.haltedBy !== undefined
         || models.fallbackQuotaExhausted()
         || models.fallbackUnroutable(),
