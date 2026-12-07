@@ -13,6 +13,7 @@ import {
   parseReannotationPipelineRunId,
   parseReannotationSinceDays,
   runReannotation,
+  reannotationFallbackUnit,
 } from "../services/graph/reannotate-signals.js";
 import { loadSinglePassPrompt } from "../services/graph/refresh-single-pass.js";
 import { refreshClassifyConfig } from "../services/graph/refresh-classify-config.js";
@@ -68,8 +69,7 @@ export async function main(): Promise<void> {
     const report = await runReannotation({ repository: createReannotationRepository(db),
       primary, fallback, concurrency, prompt, apply, sinceDays, actTimeoutMs: timeoutMs, runTimeoutMs,
       now: new Date(), pipelineRunId,
-      classify: createReannotationClassifier(models, prompt, undefined,
-        (signal) => signal.sourceRef?.trim() || undefined),
+      classify: createReannotationClassifier(models, prompt, undefined, reannotationFallbackUnit),
       signal: controller.signal });
     console.log(JSON.stringify({ kind: "signal-reannotation", ...report, fallback: fallbackGate.stats() }));
     if (report.failures.length) process.exitCode = 1;
