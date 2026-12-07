@@ -9,6 +9,7 @@ import {
   parseReannotationArgs,
   parseReannotationPipelineRunId,
   parseReannotationSinceDays,
+  reannotationFallbackUnit,
   reannotationInput,
   reannotationInputSha256,
   runReannotation,
@@ -253,7 +254,7 @@ describe("30-day signal reannotation", () => {
       apply: true,
       now,
       pipelineRunId: "reannotate-cap-run",
-      classify: createReannotationClassifier(policy, prompt, undefined, (act) => act.sourceRef?.trim() || undefined),
+      classify: createReannotationClassifier(policy, prompt, undefined, reannotationFallbackUnit),
     });
     expect(peakFallbackActive).toBe(1);
     expect(fallbackCalls).toHaveLength(3);
@@ -271,6 +272,16 @@ describe("30-day signal reannotation", () => {
       { nodeId: "act-5", code: "REFRESH_FALLBACK_CAP" },
     ]);
     expect(gate.stats()).toEqual({ maxDocuments: 2, concurrency: 1, documents: 2, refused: 2, peakInFlight: 1 });
+  });
+
+  it("derives the fallback unit from refs docSha, then sourceRef, then the act", () => {
+    const base = { ...signal, id: "act-9", sourceRef: null, props: {} };
+    expect(reannotationFallbackUnit({ ...base, props: { refs: [{ docSha: "  " }, { docSha: " doc-a " }] } }))
+      .toBe("doc-a");
+    expect(reannotationFallbackUnit({ ...base, props: { refs: [{ docSha: "doc-a" }] }, sourceRef: "doc-b" }))
+      .toBe("doc-a");
+    expect(reannotationFallbackUnit({ ...base, props: {}, sourceRef: " doc-b " })).toBe("doc-b");
+    expect(reannotationFallbackUnit(base)).toBe("act-9");
   });
 
   it("parses REANNOTATION_SINCE_DAYS (default 30) and PIPELINE_RUN_ID explicitly", () => {
