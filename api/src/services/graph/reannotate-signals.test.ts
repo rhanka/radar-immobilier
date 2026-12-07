@@ -9,6 +9,7 @@ import {
   parseReannotationArgs,
   parseReannotationPipelineRunId,
   parseReannotationSinceDays,
+  reannotationFallbackUnit,
   reannotationInput,
   reannotationInputSha256,
   runReannotation,
@@ -194,6 +195,16 @@ describe("30-day signal reannotation", () => {
       .rejects.toMatchObject({ code: "REFRESH_FALLBACK_CAP" });
     expect(calls.filter((model) => model === fallback.model)).toHaveLength(2);
     expect(gate.stats()).toMatchObject({ documents: 1, refused: 1 });
+  });
+
+  it("derives the fallback unit from refs docSha, then sourceRef, then the act", () => {
+    const base = { ...signal, id: "act-9", sourceRef: null, props: {} };
+    expect(reannotationFallbackUnit({ ...base, props: { refs: [{ docSha: "  " }, { docSha: " doc-a " }] } }))
+      .toBe("doc-a");
+    expect(reannotationFallbackUnit({ ...base, props: { refs: [{ docSha: "doc-a" }] }, sourceRef: "doc-b" }))
+      .toBe("doc-a");
+    expect(reannotationFallbackUnit({ ...base, props: {}, sourceRef: " doc-b " })).toBe("doc-b");
+    expect(reannotationFallbackUnit(base)).toBe("act-9");
   });
 
   it("parses REANNOTATION_SINCE_DAYS (default 30) and PIPELINE_RUN_ID explicitly", () => {
