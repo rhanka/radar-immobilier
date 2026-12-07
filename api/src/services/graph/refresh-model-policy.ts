@@ -222,7 +222,12 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
       if (!options.fallbackGate) return false;
       const known = documents.get(docSha);
       const straightToFallback = known ? known.reason !== undefined : options.forceFallback || circuitOpen;
-      return straightToFallback && options.fallbackGate.wouldRefuse(fallbackUnit ?? docSha);
+      const unit = fallbackUnit ?? docSha;
+      if (straightToFallback && options.fallbackGate.wouldRefuse(unit)) {
+        options.fallbackGate.notePredeferred(unit);
+        return true;
+      }
+      return false;
     },
     completeDocument(docSha) {
       const document = documents.get(docSha);

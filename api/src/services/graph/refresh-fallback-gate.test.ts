@@ -319,4 +319,24 @@ describe("refresh model policy with a fallback gate", () => {
     resumed.policy.restoreDocument("clean", []);
     expect(resumed.policy.fallbackCapDefers("clean")).toBe(false);
   });
+
+  it("should count pre-deferred documents in refused stats only", async () => {
+    const gate = createRefreshFallbackGate({ maxDocuments: 1 });
+    const run = policyFixture({ gate, forceFallback: true });
+    await run.generate("a");
+    expect(gate.stats()).toMatchObject({ documents: 1, refused: 0 });
+    // A read-only probe never counts.
+    expect(gate.wouldRefuse("b")).toBe(true);
+    expect(gate.stats()).toMatchObject({ documents: 1, refused: 0 });
+    // A pre-deferred document counts once, stats only.
+    expect(run.policy.fallbackCapDefers("b")).toBe(true);
+    expect(gate.stats()).toMatchObject({ documents: 1, refused: 1 });
+    expect(run.policy.fallbackCapDefers("b")).toBe(true);
+    expect(gate.stats()).toMatchObject({ documents: 1, refused: 1 });
+    expect(run.policy.fallbackCapDefers("c")).toBe(true);
+    expect(gate.stats()).toMatchObject({ documents: 1, refused: 2 });
+    // An admitted document is never counted as refused.
+    expect(run.policy.fallbackCapDefers("a")).toBe(false);
+    expect(gate.stats()).toMatchObject({ documents: 1, refused: 2 });
+  });
 });
