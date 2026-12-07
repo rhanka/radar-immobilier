@@ -73,6 +73,25 @@ export function reannotationInputSha256(signal: ReannotationSignal): string {
   return createHash("sha256").update(canonicalJson(reannotationInput(signal))).digest("hex");
 }
 
+/**
+ * Document a fallback call for one act is charged to in the run-wide fallback cap.
+ * The v2.3 projection leaves `source_ref` null and stores the document sha in
+ * `props.refs[].docSha`, so the refs entry wins; otherwise the act's source
+ * reference; an act with neither counts on its own.
+ */
+export function reannotationFallbackUnit(signal: ReannotationSignal): string {
+  const refs = (signal.props as { refs?: unknown } | null | undefined)?.refs;
+  if (Array.isArray(refs)) {
+    for (const ref of refs) {
+      if (ref && typeof ref === "object" && typeof (ref as { docSha?: unknown }).docSha === "string") {
+        const sha = ((ref as { docSha: string }).docSha).trim();
+        if (sha) return sha;
+      }
+    }
+  }
+  return signal.sourceRef?.trim() || signal.id;
+}
+
 /** A failure is isolated to one signal. Durable successes are the resume cursor. */
 export async function runReannotation(options: {
   repository: ReannotationRepository; prompt: ReannotationPrompt; primary: RefreshModel;
