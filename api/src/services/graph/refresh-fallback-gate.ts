@@ -45,6 +45,8 @@ export interface RefreshFallbackGate {
   admit(unit: string): boolean;
   /** Read-only: would {@link admit} refuse this document right now? */
   wouldRefuse(unit: string): boolean;
+  /** Record a document deferred before any fallback call. Stats only. */
+  notePredeferred(unit: string): void;
   /** Run one fallback call inside the concurrency limit. A waiter leaves the queue when aborted. */
   run<T>(call: () => Promise<T>, signal?: AbortSignal): Promise<T>;
   stats(): RefreshFallbackGateStats;
@@ -103,6 +105,10 @@ export function createRefreshFallbackGate(options: RefreshFallbackGateOptions = 
   const wouldRefuse = (unit: string) =>
     maxDocuments !== undefined && !admitted.has(unit) && admitted.size >= maxDocuments;
 
+  const notePredeferred = (unit: string) => {
+    if (wouldRefuse(unit)) refused.add(unit);
+  };
+
   const acquire = (signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
     if (signal?.aborted) { reject(signal.reason); return; }
     if (concurrency === undefined || inFlight < concurrency) { inFlight += 1; resolve(); return; }
@@ -124,6 +130,7 @@ export function createRefreshFallbackGate(options: RefreshFallbackGateOptions = 
 
   return {
     wouldRefuse,
+    notePredeferred,
     admit(unit) {
       if (wouldRefuse(unit)) { refused.add(unit); return false; }
       // Without a cap nothing is remembered: one gate spans a whole-list sweep.
