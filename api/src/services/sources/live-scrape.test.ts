@@ -78,8 +78,14 @@ class MemoryStore implements ObjectStore {
 // Drives the REAL ProcesVerbauxGenericAdapter without any network.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** A recent date inside the 6-month window so the PV is not filtered out. */
+/**
+ * A date inside the 183-day window so the PV is not filtered out. Every test
+ * that serves this fixture pins `now` to June 2026. Without the pin the real
+ * clock ages the PV out of the window and the city collects nothing.
+ */
 const RECENT_DATE = "2026-06-05";
+/** Clock pin shared by the tests below: keeps RECENT_DATE inside the window. */
+const PINNED_NOW = (): Date => new Date("2026-06-20T00:00:00Z");
 
 function htmlResponse(body: string) {
   const bytes = new TextEncoder().encode(body);
@@ -260,13 +266,13 @@ describe("runLiveScrape — config-only PV cities → object store", () => {
       return base(url, init);
     };
 
-    const first = await runLiveScrape(slugs, { store, fetch, skipAlreadyCollectedUrls: true });
+    const first = await runLiveScrape(slugs, { store, fetch, skipAlreadyCollectedUrls: true, now: PINNED_NOW });
     expect(first[0]!.count).toBe(1);
     const afterFirst = [...fetched];
     expect(afterFirst.filter((u) => u.endsWith(".pdf"))).toHaveLength(1);
 
     fetched.length = 0;
-    const second = await runLiveScrape(slugs, { store, fetch, skipAlreadyCollectedUrls: true });
+    const second = await runLiveScrape(slugs, { store, fetch, skipAlreadyCollectedUrls: true, now: PINNED_NOW });
     // The INDEX was read again — that is the daily check, and it is not skipped.
     expect(fetched).toContain(
       ALL_PV_CITIES.find((c) => c.config.citySlug === slugs[0])!.config.pvIndexUrl,
@@ -307,9 +313,9 @@ describe("runLiveScrape — config-only PV cities → object store", () => {
     const slugs = configOnlySlugs(1);
     const store = new MemoryStore();
     const fetch = fakeFetchForSlugs(slugs, "PV bytes — identical");
-    await runLiveScrape(slugs, { store, fetch });
+    await runLiveScrape(slugs, { store, fetch, now: PINNED_NOW });
     // No `skipAlreadyCollectedUrls`: a backfill or a repair run re-collects.
-    const second = await runLiveScrape(slugs, { store, fetch });
+    const second = await runLiveScrape(slugs, { store, fetch, now: PINNED_NOW });
     expect(second[0]!.count).toBe(1);
     expect(second[0]!.status).toBe("seen");
     expect(second[0]!.skippedKnown).toBeUndefined();
@@ -486,7 +492,7 @@ describe("runLiveScrape — config-only PV cities → object store", () => {
     const store = new MemoryStore();
     const fetch = fakeFetchForSlugs([slug], "PV bytes — unwritable guard");
     store.failPutPrefix = collectedUrlsKey(sourceId);
-    const recap = await runLiveScrape([slug], { store, fetch, skipAlreadyCollectedUrls: true });
+    const recap = await runLiveScrape([slug], { store, fetch, skipAlreadyCollectedUrls: true, now: PINNED_NOW });
     expect(recap[0]!.status).toBe("new");
     expect(recap[0]!.count).toBe(1);
     expect(store.objects.has(collectedUrlsKey(sourceId))).toBe(false);
@@ -499,7 +505,7 @@ describe("runLiveScrape — config-only PV cities → object store", () => {
     const store = new MemoryStore();
     const fetch = fakeFetchForSlugs(slugs, "PV bytes — séance ordinaire");
 
-    const recap = await runLiveScrape(slugs, { store, fetch });
+    const recap = await runLiveScrape(slugs, { store, fetch, now: PINNED_NOW });
 
     // One recap entry per requested city.
     expect(recap.map((r) => r.city).sort()).toEqual([...slugs].sort());
@@ -525,14 +531,14 @@ describe("runLiveScrape — config-only PV cities → object store", () => {
     const store = new MemoryStore();
     const fetch = fakeFetchForSlugs(slugs, "PV bytes — identical");
 
-    const first = await runLiveScrape(slugs, { store, fetch });
+    const first = await runLiveScrape(slugs, { store, fetch, now: PINNED_NOW });
     expect(first[0]!.status).toBe("new");
 
     const casKeysAfterFirst = [...store.objects.keys()].filter((k) =>
       k.includes("/cas/"),
     );
 
-    const second = await runLiveScrape(slugs, { store, fetch });
+    const second = await runLiveScrape(slugs, { store, fetch, now: PINNED_NOW });
     expect(second[0]!.status).toBe("seen");
 
     const casKeysAfterSecond = [...store.objects.keys()].filter((k) =>
@@ -580,7 +586,7 @@ describe("runLiveScrape — config-only PV cities → object store", () => {
     const store = new MemoryStore();
     const fetch = fakeFetchForSlugs(slugs, "PV bytes — limit");
 
-    const recap = await runLiveScrape(slugs, { store, fetch, limit: 1 });
+    const recap = await runLiveScrape(slugs, { store, fetch, limit: 1, now: PINNED_NOW });
     expect(recap[0]!.status).toBe("new");
     // With one PDF per index and limit 1, exactly one CAS object is collected.
     expect(recap[0]!.casKeys).toHaveLength(1);
@@ -733,6 +739,7 @@ describe("runLiveScrape — exploit: true (PARSE + signaux réels)", () => {
       fetch,
       exploit: true,
       pdfToText,
+      now: PINNED_NOW,
     });
 
     const entry = recap[0]!;
@@ -954,6 +961,7 @@ describe("runLiveScrape — bounded city concurrency (a, latency masking)", () =
       store,
       fetch,
       concurrency: 4,
+      now: PINNED_NOW,
       onCity: (r) => streamed.push(r.city),
     });
 
@@ -1174,6 +1182,7 @@ describe.skipIf(!DB_AVAILABLE)("runLiveScrape — PG feed (DB-bound)", () => {
       exploit: true,
       pdfToText: zonagePdfToText,
       db,
+      now: PINNED_NOW,
     });
     expect(recap[0]!.signals).toBe(1);
 
