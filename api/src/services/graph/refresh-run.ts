@@ -22,6 +22,7 @@ import { materializeRefreshCorpus, refreshCorpusInputHash, type RefreshCorpus,
 import { coverRefreshDocument, failRefreshDocument, planRefreshCoverage, readRefreshCoverage,
   summarizeRefreshCoverage, writeRefreshCoverage } from "./refresh-coverage.js";
 import { appendRefreshDocumentOutcome } from "./refresh-document-outcomes.js";
+import { isRefreshFallbackCap, REFRESH_FALLBACK_CAP_REASON, refreshFallbackCapError } from "./refresh-fallback-gate.js";
 import { isRefreshNoRoute, refreshFallbackReason, type RefreshDocumentModels,
   type RefreshModelReceipt } from "./refresh-model-policy.js";
 import { extractRefreshProfile, refreshSourceDocumentDate, type RefreshProfileChunk,
@@ -478,7 +479,12 @@ export async function runPvRefresh(options: RunPvRefreshOptions) {
     await writeRefreshCoverage(options.store, ledger);
     return { ...result, coverage: summarizeRefreshCoverage(ledger), submissions };
   } catch (error) {
-    const reason = refreshDocumentFailureReason(error);
+    // The run-wide fallback cap is not a failure of the city: the document is
+    // deferred exactly like a model outage (pending, failure counter unchanged)
+    // and the visit ends as `deferred`, so a capped run is neither counted as
+    // failing cities nor halted. The next run picks the document up.
+    const capped = isRefreshFallbackCap(error);
+    const reason = capped ? REFRESH_FALLBACK_CAP_REASON : refreshDocumentFailureReason(error);
     const failed = failRefreshDocument(ledger, selected.sha,
       reason, maxDocumentFailures, now);
     ledger = failed.ledger;
@@ -488,6 +494,11 @@ export async function runPvRefresh(options: RunPvRefreshOptions) {
     note(failed.abandoned ? "document-abandoned"
       : failed.deferred ? "document-deferred-unavailable" : "document-failed",
     { documentSha: selected.sha, reason, failures: failed.failures, submissions });
+    if (capped) {
+      return { cycleId, citySlug: options.citySlug, inputHash: selected.inputHash,
+        documentSha: selected.sha, candidates: candidates.length, status: "deferred" as const,
+        candidateHash: baselineHash, coverage: summarizeRefreshCoverage(ledger), submissions };
+    }
     throw error;
   }
 
@@ -528,6 +539,11 @@ export async function runPvRefresh(options: RunPvRefreshOptions) {
     let failure: unknown;
     try {
       for (const chunk of document.chunks) {
+        // A chunk that still needs a model call, on a document already known to
+        // go straight to the fallback, with the run's fallback cap spent: defer
+        // before a call is reserved or sent. Completed chunks need no call.
+        if (!handle.state.completedChunks[chunk.id]
+          && options.documentModels?.fallbackCapDefers(chunk.docSha)) throw refreshFallbackCapError();
         const reserved = await reserveRefreshChunk(options.store, handle, chunk.id,
           options.maximumAttempts * (options.documentModels?.maximumAttempts ?? 1));
         handle = reserved;
