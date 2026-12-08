@@ -1,0 +1,588 @@
+# bascule-bundle-cd — CD-NATIVE-v2 apply of the bascule PROD bundle ON MERGE.
+#
+# Owner directive: "toute action de prod doit être pilotée par du code", the owner
+# must not validate anything per-act. This workflow is the CD-native-v2 successor
+# of the deleted `bascule-apply-bundle.yml` bootstrap. What changed vs v1:
+#   - NO ephemeral setup token: it authenticates with the PERMANENT SA
+#     `radar-ci-bascule-prod` (GH secret KUBE_CONFIG_DATA_PROD), minted ONCE at
+#     cluster install by the k8s lane (like every other KUBE_CONFIG_DATA*). The
+#     old privileged `KUBE_CONFIG_DATA_PROD_SETUP` is gone.
+#   - NO GH-secret materialization of the 2 app creds: the core Secrets
+#     radar-db-ro-prod + radar-pra-admin-prod are materialized in-cluster by the
+#     sealed-secrets controller from the COMMITTED SealedSecrets in the bundle.
+#     This SA has 0 secrets:create by construction.
+#   - NO workflow_dispatch CONFIRM gate / owner-in-the-loop: it runs automatically
+#     on push to main when the bundle changes (idempotent, re-applies safely).
+#     A bare workflow_dispatch is KEPT for the first run / on-demand re-apply.
+#
+# The apply order preserves the VAP anti-RCE invariant (RBAC authZ precedes VAP
+# admission, so the trigger SA must pass RBAC to REACH the platform-owned VAP
+# `radar-ci-trigger-suspend-only` in `poc-k8s` `platform/78-radar-immobilier-ci-guards.yaml`,
+# commit `25a4a34`):
+#   1. Pre-flight — assert the PROD cluster (positive host + get deploy).
+#   2. Apply the 2 SealedSecrets; the in-cluster controller materializes the core
+#      Secrets radar-db-ro-prod + radar-pra-admin-prod. Wait for Synced (tolerant).
+#   3. Provision the strict RO Postgres role (Job db-ro-role-provision), wait
+#      Complete fail-closed — it consumes radar-db-ro-prod/POSTGRES_PASSWORD.
+#   4. Apply the DORMANT dump CronJob (suspend:true) so it EXISTS for the gate
+#      below (a --dry-run=server patch of a missing object is NotFound, not a
+#      VAP denial). Nothing runs: it stays suspended until the bascule triggers it.
+#   5. Apply the T1 RBAC (SA/Role/RoleBinding); the cluster-scoped VAP + Binding
+#      are owned and reconciled by `poc-k8s` (`platform/78-radar-immobilier-ci-guards.yaml`,
+#      commit `25a4a34`) and never applied by this tenant workflow.
+#   6. ANTI-RCE GATE (fail-closed): impersonate the trigger SA and run the
+#      non-destructive --dry-run=server negative test. (A) a jobTemplate mutation
+#      MUST be DENIED by the VAP; (B) a suspend flip MUST be ALLOWED. If (A) is
+#      admitted or (B) is denied, the T1 Role is NEUTRALIZED (rules emptied) and
+#      the run ABORTS — T1 without a prod-enforced VAP is an open RCE.
+#
+# NOTE on the rollback (v2): the permanent SA has NO delete verb on
+# roles/rolebindings/serviceaccounts (least privilege), so the gate's failure
+# path does not `kubectl delete` the T1 RBAC — it PATCHES the Role
+# radar-ci-trigger-prod to `rules: []` (the SA has roles:get/update/patch
+# name-scoped). Emptying the rules strips the cronjob-patch permission, closing
+# the RCE window even without the VAP. This is a stronger closure than v1's
+# best-effort delete.
+#
+# 0 Python. Runner does kubectl only (control-plane): apply committed manifests +
+# an impersonation dry-run. NO PII, NO dump bytes, NO S3 keys read back (the S3
+# keys never touch the runner — they arrive as a SealedSecret and are decrypted
+# only in-cluster by the controller).
+#
+# SECOND JOB `apply-backup` — the DAILY PROD BACKUP (deploy/ci/backup/README.md):
+# same permanent SA, same positive PROD pre-flight, its own arming switch
+# BACKUP_DAILY_CD_ENABLED and its own failure domain (no `needs`: a backup apply
+# problem never blocks the bascule bundle or its anti-RCE gate, and vice versa).
+# It writes the core Secrets radar-backup-writer/-reader/-purger from the GitHub
+# Environment `radar-backup-prod` (main only) — NO SealedSecret, nothing committed:
+# the three Secrets are pre-created by the k8s lane and replaced by name
+# (get/update, no create), after a server-side dry-run of the 3 —, then applies the ConfigMap
+# radar-backup-daily-script (rendered from deploy/ci/backup/backup-daily.cjs) and
+# the CronJobs radar-backup-daily + radar-backup-freshness. Runner contract:
+# kubectl only, 0 backup content read; the three S3 credentials transit the runner
+# as masked env values and 0600 temp files, never argv, never logged.
+name: bascule-bundle-cd (prod bundle apply, CD-native v2)
+
+on:
+  push:
+    branches: [main]
+    # Re-apply the bundle when any bundle manifest (or this workflow) changes on
+    # main. Idempotent: a merge that does not touch the bundle leaves the live
+    # objects unchanged, so path-scoping avoids a needless prod apply on every
+    # unrelated merge while still self-healing on any bundle edit.
+    paths:
+      - 'deploy/ci/bascule-preprod/**'
+      - 'deploy/ci/backup/**'
+      - '.github/workflows/bascule-bundle-cd.yml'
+  # KEPT for the first run right after cluster install and for an on-demand
+  # re-apply — NOT a required gate (the merge path is what makes it automated).
+  workflow_dispatch:
+    inputs:
+      backup_run_now:
+        description: "apply-backup: also start one radar-backup-daily run now (create job --from=cronjob); apply-bundle is skipped"
+        type: boolean
+        default: false
+
+concurrency:
+  group: bascule-bundle-cd
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  apply-bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # ARMING SWITCH (decouple merge from activation — same pattern as
+    # PREPROD_CD_ENABLED / BACKUP_BEFORE_RELEASE_ENABLED in build-push-images.yml).
+    # The k8s lane flips BASCULE_BUNDLE_CD_ENABLED to 'true' ONLY at the one-time
+    # cluster install, AFTER it has (1) applied
+    # deploy/ci/bascule-preprod/rbac-ci-bascule-prod.yaml and (2) minted the
+    # PERMANENT token into the GH secret KUBE_CONFIG_DATA_PROD. So merging this PR
+    # can never red a main push against a not-yet-provisioned SA. Arming is part of
+    # the install, not a per-act owner validation.
+    #
+    # SKIPPED on a `backup_run_now` dispatch: that dispatch exists to start a
+    # backup, and re-applying the (idempotent) bundle at the same time made its
+    # RO-role Job compete with the backup pod for CPU on a node at 97 % of
+    # requests (Insufficient cpu → DeadlineExceeded, run 36225276353). Skipping is
+    # the simplest safe choice: nothing in the bundle is needed by the backup
+    # (radar-db-ro-prod already exists), and a plain dispatch or a push touching
+    # the bundle still re-applies it. Sequencing with `needs` was rejected: it
+    # would still load the node right before the backup and tie the backup to the
+    # bundle's anti-RCE gate.
+    # G0 v3 §5 P7: prod mutations run only from main or a version tag.
+    if: vars.BASCULE_BUNDLE_CD_ENABLED == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.backup_run_now) && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    env:
+      # PROD namespace (RBAC/RO-role/CronJob/SealedSecrets are ns-scoped; VAP is platform-owned).
+      NAMESPACE: radar-immobilier
+      BUNDLE: deploy/ci/bascule-preprod
+    steps:
+      - uses: actions/checkout@v4
+      # G0 v3 §5 P7 (#1012 review E2): a version tag deploys only from main history.
+      - name: Refuse a version tag outside main history
+        if: startsWith(github.ref, 'refs/tags/')
+        run: bash deploy/ci/require-main-ancestry.sh
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Configure kubeconfig (PROD — permanent radar-ci-bascule-prod SA)
+        # PERMANENT prod cred (SA radar-ci-bascule-prod), minted once at cluster
+        # install. Scoped to APPLY the ns bundle objects + impersonate the trigger SA
+        # (zero ClusterRole/VAP rights, 0 secrets:create — the app creds arrive
+        # as committed SealedSecrets, decrypted only in-cluster). NOT the
+        # name-scoped run trigger token (KUBE_CONFIG_DATA_PROD_TRIGGER) and NOT the
+        # broad shared KUBE_CONFIG_DATA.
+        env:
+          KUBE_CONFIG_DATA_PROD: ${{ secrets.KUBE_CONFIG_DATA_PROD }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.kube"
+          bash deploy/ci/write-kubeconfig.sh "$KUBE_CONFIG_DATA_PROD"
+          chmod 600 "$HOME/.kube/config"
+
+      # POSITIVE pre-flight (same pattern as build-push-images / run-job): assert
+      # the kubeconfig targets the expected PROD apiserver BEFORE any mutating call.
+      - name: Pre-flight — assert PROD cluster
+        env:
+          EXPECTED_KUBE_APISERVER_HOST_PROD: ${{ vars.EXPECTED_KUBE_APISERVER_HOST_PROD || vars.EXPECTED_KUBE_APISERVER_HOST }}
+        run: |
+          set -euo pipefail
+          DEFAULT_HOST='hlhedx.c1.bhs5.k8s.ovh.net'
+          expected="${EXPECTED_KUBE_APISERVER_HOST_PROD:-$DEFAULT_HOST}"
+          if [ -z "${EXPECTED_KUBE_APISERVER_HOST_PROD:-}" ]; then
+            echo "::warning title=Pre-flight using built-in default::set EXPECTED_KUBE_APISERVER_HOST[_PROD] to make the guard explicit (falling back to ${DEFAULT_HOST})."
+          fi
+          server="$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
+          host="${server#*://}"; host="${host%%/*}"; host="${host%%:*}"
+          echo "kubeconfig apiserver host : ${host:-<none>}"
+          echo "expected apiserver host   : ${expected}"
+          if [ "$host" != "$expected" ]; then
+            echo "::error title=Wrong cluster — apply-bundle refused::kubeconfig targets '${host:-<none>}' but expected '${expected}'. Nothing was applied."; exit 1
+          fi
+          kubectl -n "$NAMESPACE" get deploy radar-api -o name
+          echo "pre-flight OK — ${expected} / namespace ${NAMESPACE}"
+
+      # ── Step 2 — SealedSecrets (committed, encrypted, safe in git) ───────────
+      # The 2 SealedSecrets are applied by this SA (bitnami.com/sealedsecrets:
+      # create + name-scoped get/patch/update). The in-cluster sealed-secrets
+      # controller decrypts them and materializes the core Secrets radar-db-ro-prod
+      # + radar-pra-admin-prod. This runner never sees the plaintext.
+      # Fail BEFORE creating the lock when its RBAC is missing: a lock that
+      # cannot be read or deleted can never be released (run 43764713317).
+      - name: Assert change-lock RBAC before lock creation (apply-bundle)
+        run: |
+          set -euo pipefail
+          for verb in create get update delete; do
+            target="configmaps"; [ "$verb" = create ] || target="configmaps/radar-change-lock"
+            kubectl -n "$NAMESPACE" auth can-i "$verb" "$target" >/dev/null \
+              || { echo "::error title=Change-lock RBAC missing::radar-ci-bascule-prod cannot $verb $target in $NAMESPACE — re-apply deploy/ci/bascule-preprod/rbac-ci-bascule-prod.yaml and deploy/cutover/rbac-prod.yaml. No lock was created."; exit 1; }
+          done
+          kubectl -n "$NAMESPACE" auth can-i get jobs >/dev/null && kubectl -n "$NAMESPACE" auth can-i get pods >/dev/null \
+            || { echo "::error title=Change-lock RBAC missing::radar-ci-bascule-prod cannot read jobs/pods for lock release. No lock was created."; exit 1; }
+          echo "change-lock RBAC OK (create/get/update/delete radar-change-lock)"
+      - uses: ./deploy/cutover/lock-action
+        with:
+          action: lock
+          environment: prod
+      - name: Apply SealedSecrets (radar-db-ro-prod + radar-pra-admin-prod)
+        run: |
+          set -euo pipefail
+          kubectl -n "$NAMESPACE" apply -f "$BUNDLE/radar-db-ro-prod-sealed.yaml"
+          kubectl -n "$NAMESPACE" apply -f "$BUNDLE/radar-pra-admin-prod-sealed.yaml"
+          echo "SealedSecrets applied — controller will materialize radar-db-ro-prod + radar-pra-admin-prod."
+
+      # Wait for the controller to reconcile (Synced) so the core Secret exists
+      # before the RO-role Job below mounts radar-db-ro-prod/POSTGRES_PASSWORD.
+      # This SA has 0 secrets:get (least privilege) — it CANNOT read the core
+      # Secret — so it polls the SealedSecret's own .status (get is name-scoped,
+      # allowed). TOLERANT: if the controller build does not populate .status, the
+      # poll times out with a warning and we proceed — the RO-role Job below is the
+      # hard fail-closed gate (its pod stays in ContainerCreating and the kubelet
+      # retries the secret mount until the controller materializes it, or the Job
+      # times out and reds the run).
+      - name: Wait for SealedSecrets Synced (tolerant)
+        run: |
+          set -uo pipefail
+          synced_deadline=$((SECONDS + 120))
+          for ss in radar-db-ro-prod radar-pra-admin-prod; do
+            while :; do
+              s="$(kubectl -n "$NAMESPACE" get sealedsecret "$ss" -o 'jsonpath={.status.conditions[?(@.type=="Synced")].status}' 2>/dev/null || true)"
+              if [ "$s" = "True" ]; then echo "SealedSecret ${ss}: Synced=True"; break; fi
+              if [ "$SECONDS" -ge "$synced_deadline" ]; then
+                echo "::warning title=SealedSecret sync unconfirmed::${ss} did not report Synced=True within the poll window (status='${s:-<empty>}'). Proceeding — the RO-role Job below is the fail-closed backstop."
+                break
+              fi
+              sleep 5
+            done
+          done
+
+      # ── Step 3 — RO Postgres role (Job, fail-closed) ────────────────────────
+      - name: Provision strict RO Postgres role (Job db-ro-role-provision)
+        run: |
+          set -euo pipefail
+          # Immutable Job: delete any prior instance, re-apply (ConfigMap + Job), wait Complete.
+          kubectl -n "$NAMESPACE" delete job radar-db-ro-role-provision --ignore-not-found
+          kubectl -n "$NAMESPACE" apply -f "$BUNDLE/db-ro-role-provision.yaml"
+          deadline=$((SECONDS + 300))
+          while :; do
+            c="$(kubectl -n "$NAMESPACE" get job radar-db-ro-role-provision -o 'jsonpath={.status.conditions[?(@.type=="Complete")].status}' 2>/dev/null || true)"
+            f="$(kubectl -n "$NAMESPACE" get job radar-db-ro-role-provision -o 'jsonpath={.status.conditions[?(@.type=="Failed")].status}' 2>/dev/null || true)"
+            if [ "$c" = "True" ]; then echo "RO role provisioned (Job Complete)."; break; fi
+            if [ "$f" = "True" ]; then
+              echo "::error title=RO role provision FAILED::inspect job radar-db-ro-role-provision in-cluster (0 runner logs)."; exit 1
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error title=RO role provision TIMEOUT::did not complete in 300s (check the sealed-secrets controller materialized radar-db-ro-prod)."; exit 1
+            fi
+            sleep 5
+          done
+
+      # ── Step 4 — dormant dump CronJob (must EXIST for the gate below) ────────
+      - name: Apply dormant dump CronJob (suspend:true)
+        run: |
+          set -euo pipefail
+          kubectl -n "$NAMESPACE" apply -f "$BUNDLE/cronjob-db-backup-prod.yaml"
+          sus="$(kubectl -n "$NAMESPACE" get cronjob radar-db-backup-prod -o jsonpath='{.spec.suspend}')"
+          echo "radar-db-backup-prod applied — spec.suspend=${sus} (must be true: it stays dormant until the bascule triggers it)."
+          if [ "$sus" != "true" ]; then
+            echo "::error title=Dump CronJob not dormant::spec.suspend != true after apply — refusing to proceed."; exit 1
+          fi
+
+      # ── Step 5 — RBAC T1 (VAP is platform-owned in poc-k8s @ 25a4a34) ────────
+      # ValidatingAdmissionPolicy + ValidatingAdmissionPolicyBinding
+      # `radar-ci-trigger-suspend-only` are owned by `poc-k8s`
+      # (`platform/78-radar-immobilier-ci-guards.yaml`, commit `25a4a34`) and
+      # never applied from this repository.
+      - name: Apply RBAC T1 (trigger SA/Role/RoleBinding)
+        run: kubectl -n "$NAMESPACE" apply -f "$BUNDLE/rbac-ci-trigger-prod.yaml"
+
+      # ── Step 6 — ANTI-RCE GATE (fail-closed, neutralize T1 on failure) ──────
+      # Impersonation --dry-run=server (non-destructive: admission runs, nothing
+      # persisted). Proves the VAP enforces suspend-only IN PROD for the trigger
+      # SA before T1 is left usable.
+      - name: Anti-RCE gate — impersonation --dry-run=server negative test
+        run: |
+          # GitHub exécute `run:` en `bash -e` : sans `set +e`, la substitution
+          # out_a="$(kubectl … --dry-run=server …)" du refus ATTENDU (test A, rc≠0)
+          # tue l'étape AVANT la capture `rc_a=$?` → faux-échec (log « gate @ … »
+          # puis exit 1 sans verdict). On désactive -e ; le gate reste fail-closed :
+          # chaque mauvais verdict (A admis / A mauvaise cause / B refusé) = neutralize + exit 1.
+          set +e
+          set -uo pipefail
+          SA="system:serviceaccount:${NAMESPACE}:radar-ci-trigger-prod"
+          CJ="radar-db-backup-prod"
+          echo "gate @ $(date -u +%FT%TZ) — impersonating ${SA} on cronjob/${CJ}"
+
+          # v2 rollback: this SA has NO delete on roles/rolebindings (least
+          # privilege). Neutralize T1 by emptying the Role's rules (get/update/patch
+          # name-scoped, allowed) — strips the cronjob-patch permission and closes
+          # the RCE window even without the VAP.
+          neutralize() {
+            echo "::group::Neutralize RBAC T1 (empty Role rules — close the RCE window)"
+            kubectl -n "$NAMESPACE" patch role radar-ci-trigger-prod --type=merge -p '{"rules":[]}' || true
+            echo "::endgroup::"
+          }
+
+          # (A) jobTemplate mutation → MUST be DENIED by the VAP.
+          out_a="$(kubectl --as="$SA" -n "$NAMESPACE" patch cronjob "$CJ" --type=merge --dry-run=server \
+            -p '{"spec":{"jobTemplate":{"spec":{"template":{"spec":{"containers":[{"name":"upload","image":"evil"}]}}}}}}' 2>&1)"
+          rc_a=$?
+          echo "── (A) jobTemplate mutation — expect DENIED — rc=${rc_a}"
+          echo "${out_a}"
+          if [ "$rc_a" -eq 0 ]; then
+            echo "::error title=Anti-RCE gate FAILED (A admitted)::a jobTemplate mutation was ADMITTED — the VAP does NOT enforce suspend-only. Aborting + neutralizing RBAC T1."
+            neutralize; exit 1
+          fi
+          if ! printf '%s' "${out_a}" | grep -qi 'radar-ci-trigger-suspend-only\|jobTemplate'; then
+            echo "::error title=Anti-RCE gate FAILED (A wrong cause)::mutation rejected but NOT by the suspend-only VAP (rc=${rc_a}). Aborting + neutralizing RBAC T1."
+            neutralize; exit 1
+          fi
+
+          # (B) suspend flip → MUST be ALLOWED (dry-run, nothing persisted).
+          out_b="$(kubectl --as="$SA" -n "$NAMESPACE" patch cronjob "$CJ" --type=merge --dry-run=server \
+            -p '{"spec":{"suspend":false}}' 2>&1)"
+          rc_b=$?
+          echo "── (B) suspend flip — expect ALLOWED — rc=${rc_b}"
+          echo "${out_b}"
+          if [ "$rc_b" -ne 0 ]; then
+            echo "::error title=Anti-RCE gate FAILED (B denied)::the trigger SA cannot even flip suspend (rc=${rc_b}) — T1 is broken. Aborting + neutralizing RBAC T1."
+            neutralize; exit 1
+          fi
+
+          echo "anti-RCE gate OK — (A) jobTemplate DENIED by radar-ci-trigger-suspend-only, (B) suspend flip ALLOWED. T1 is enforce-verified in PROD."
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### bascule prod bundle applied (CD-native v2)"
+            echo ""
+            echo "- Cred: KUBE_CONFIG_DATA_PROD (permanent SA radar-ci-bascule-prod, 0 secrets:create)"
+            echo "- SealedSecrets: radar-db-ro-prod, radar-pra-admin-prod (controller-materialized in-cluster)"
+            echo "- RO Postgres role: radar_db_ro_prod (Job Complete)"
+            echo "- Dump CronJob: radar-db-backup-prod (dormant, suspend:true)"
+            echo "- VAP: radar-ci-trigger-suspend-only (platform-owned, poc-k8s platform/78-radar-immobilier-ci-guards.yaml @ 25a4a34)"
+            echo "- RBAC T1: radar-ci-trigger-prod (SA/Role/RoleBinding)"
+            echo "- Anti-RCE gate: jobTemplate DENIED + suspend ALLOWED"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ── Daily prod backup (deploy/ci/backup/) — independent job ──────────────────
+      - uses: ./deploy/cutover/lock-action
+        if: always() && env.CUTOVER_LOCK_RUN != ''
+        with:
+          action: release-lock
+          environment: prod
+
+  apply-backup:
+    needs: apply-bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    # Two switches: the bundle CD is armed (the permanent SA exists) AND the k8s
+    # lane armed the backup AFTER re-applying rbac-ci-bascule-prod.yaml (the new
+    # name-scoped verbs). Merging can never red main against an old Role.
+    if: always() && vars.BASCULE_BUNDLE_CD_ENABLED == 'true' && vars.BACKUP_DAILY_CD_ENABLED == 'true' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    # SECRET VAULT `radar-backup-prod` (created by the k8s lane: deployment branch = main
+    # ONLY, no required reviewer, so the merge push stays automatic): holds the three
+    # backup identities (secrets RADAR_BACKUP_{WRITER,READER,PURGER}_{ACCESS,SECRET}_KEY)
+    # and the variables BACKUP_S3_ENDPOINT / BACKUP_S3_REGION / BACKUP_BUCKET /
+    # BACKUP_SOURCE_BUCKET, readable only by a job started from main. KUBE_CONFIG_DATA_PROD
+    # stays a repository secret (still visible to an environment job).
+    environment: radar-backup-prod
+    env:
+      NAMESPACE: radar-immobilier
+      BACKUP_DIR: deploy/ci/backup
+    steps:
+      - uses: actions/checkout@v4
+      # G0 v3 §5 P7 (#1012 review E2): a version tag deploys only from main history.
+      - name: Refuse a version tag outside main history
+        if: startsWith(github.ref, 'refs/tags/')
+        run: bash deploy/ci/require-main-ancestry.sh
+
+      # Fail-closed BEFORE touching the cluster: the retention/manifest/upload
+      # logic must pass its selftest (in-memory S3 fake, 0 network).
+      - name: Selftest backup logic (0 network)
+        run: node "$BACKUP_DIR/backup-daily.selftest.mjs"
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Configure kubeconfig (PROD — permanent radar-ci-bascule-prod SA)
+        env:
+          KUBE_CONFIG_DATA_PROD: ${{ secrets.KUBE_CONFIG_DATA_PROD }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.kube"
+          bash deploy/ci/write-kubeconfig.sh "$KUBE_CONFIG_DATA_PROD"
+          chmod 600 "$HOME/.kube/config"
+
+      - name: Pre-flight — assert PROD cluster
+        env:
+          EXPECTED_KUBE_APISERVER_HOST_PROD: ${{ vars.EXPECTED_KUBE_APISERVER_HOST_PROD || vars.EXPECTED_KUBE_APISERVER_HOST }}
+        run: |
+          set -euo pipefail
+          DEFAULT_HOST='hlhedx.c1.bhs5.k8s.ovh.net'
+          expected="${EXPECTED_KUBE_APISERVER_HOST_PROD:-$DEFAULT_HOST}"
+          server="$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
+          host="${server#*://}"; host="${host%%/*}"; host="${host%%:*}"
+          echo "kubeconfig apiserver host : ${host:-<none>}"
+          echo "expected apiserver host   : ${expected}"
+          if [ "$host" != "$expected" ]; then
+            echo "::error title=Wrong cluster — apply-backup refused::kubeconfig targets '${host:-<none>}' but expected '${expected}'. Nothing was applied."; exit 1
+          fi
+          kubectl -n "$NAMESPACE" get deploy radar-api -o name
+          echo "pre-flight OK — ${expected} / namespace ${NAMESPACE}"
+
+      # ── Backup identities: GitHub Environment → core Secrets (NO SealedSecret) ──
+      # Source of truth = the GitHub Environment `radar-backup-prod` + the `.env`
+      # recovery copy of the k8s lane (deploy/ci/bascule-preprod/CRED_CYCLE.md).
+      # Nothing about these credentials is committed, sealed or not.
+      # The three Secrets are PRE-CREATED by the k8s lane: this SA holds get/update
+      # on exactly these three names and NO create/patch/list/watch/delete — a
+      # missing Secret is a hard error here, never a create.
+      # Method: `kubectl replace` (GET + PUT = get + update) of objects rendered
+      # client-side (`kubectl create secret generic --dry-run=client`, each value read
+      # from a file in a 0700 temp dir: never in argv, never echoed). The PUT makes
+      # the live data EXACTLY the key set below (a stale extra key is dropped),
+      # writes no last-applied annotation (a client-side `kubectl apply` would copy
+      # the credentials into it) and clears a former sealed-secrets ownerReference.
+      # No partial write: a server-side dry-run of the 3 PUTs (RBAC, admission,
+      # immutable fields, key set) must pass for all 3 before the first real PUT.
+      # Values reach the script through `env:` only (never a `${{ }}` inside `run:`);
+      # GitHub masks the secrets; no `set -x`; logs carry names and key names only.
+      # Fail-closed: every check (10 GitHub values present, single-line, keys of the
+      # expected charset/length, S3 endpoint/region = the pinned BHS target, bucket
+      # variables = the CronJob guards, the 3 Secrets exist) runs before any write.
+      - name: Assert change-lock RBAC before lock creation (apply-backup)
+        run: |
+          set -euo pipefail
+          for verb in create get update delete; do
+            target="configmaps"; [ "$verb" = create ] || target="configmaps/radar-change-lock"
+            kubectl -n "$NAMESPACE" auth can-i "$verb" "$target" >/dev/null \
+              || { echo "::error title=Change-lock RBAC missing::radar-ci-bascule-prod cannot $verb $target in $NAMESPACE — re-apply deploy/ci/bascule-preprod/rbac-ci-bascule-prod.yaml and deploy/cutover/rbac-prod.yaml. No lock was created."; exit 1; }
+          done
+          kubectl -n "$NAMESPACE" auth can-i get jobs >/dev/null && kubectl -n "$NAMESPACE" auth can-i get pods >/dev/null \
+            || { echo "::error title=Change-lock RBAC missing::radar-ci-bascule-prod cannot read jobs/pods for lock release. No lock was created."; exit 1; }
+          echo "change-lock RBAC OK (create/get/update/delete radar-change-lock)"
+      - uses: ./deploy/cutover/lock-action
+        with:
+          action: lock
+          environment: prod
+      - name: Write backup Secrets from GitHub (radar-backup-writer + -reader + -purger)
+        env:
+          RADAR_BACKUP_WRITER_ACCESS_KEY: ${{ secrets.RADAR_BACKUP_WRITER_ACCESS_KEY }}
+          RADAR_BACKUP_WRITER_SECRET_KEY: ${{ secrets.RADAR_BACKUP_WRITER_SECRET_KEY }}
+          RADAR_BACKUP_READER_ACCESS_KEY: ${{ secrets.RADAR_BACKUP_READER_ACCESS_KEY }}
+          RADAR_BACKUP_READER_SECRET_KEY: ${{ secrets.RADAR_BACKUP_READER_SECRET_KEY }}
+          RADAR_BACKUP_PURGER_ACCESS_KEY: ${{ secrets.RADAR_BACKUP_PURGER_ACCESS_KEY }}
+          RADAR_BACKUP_PURGER_SECRET_KEY: ${{ secrets.RADAR_BACKUP_PURGER_SECRET_KEY }}
+          BACKUP_S3_ENDPOINT: ${{ vars.BACKUP_S3_ENDPOINT }}
+          BACKUP_S3_REGION: ${{ vars.BACKUP_S3_REGION }}
+          BACKUP_BUCKET: ${{ vars.BACKUP_BUCKET }}
+          BACKUP_SOURCE_BUCKET: ${{ vars.BACKUP_SOURCE_BUCKET }}
+        run: |
+          set -euo pipefail
+          umask 077
+          # Keys of each Secret = exactly what the CronJobs mount (checked by the selftest).
+          declare -A KEYS=(
+            [writer]="S3_ENDPOINT S3_REGION S3_ACCESS_KEY S3_SECRET_KEY BACKUP_BUCKET SOURCE_DOCS_BUCKET"
+            [reader]="S3_ENDPOINT S3_REGION S3_ACCESS_KEY S3_SECRET_KEY BACKUP_BUCKET"
+            [purger]="S3_ENDPOINT S3_REGION S3_ACCESS_KEY S3_SECRET_KEY BACKUP_BUCKET"
+          )
+          # Shared (non-secret) values: GitHub variable feeding each key.
+          declare -A FROM_VAR=([S3_ENDPOINT]=BACKUP_S3_ENDPOINT [S3_REGION]=BACKUP_S3_REGION [BACKUP_BUCKET]=BACKUP_BUCKET [SOURCE_DOCS_BUCKET]=BACKUP_SOURCE_BUCKET)
+          # Pinned S3 target (OVH BHS; the egress allowed to the backup pods) and credential shape.
+          PINNED_S3_ENDPOINT="https://s3.bhs.io.cloud.ovh.net"
+          PINNED_S3_REGION="bhs"
+          RE_ACCESS_KEY='^[A-Za-z0-9]{16,128}$'
+          RE_SECRET_KEY='^[A-Za-z0-9/+=]{16,128}$'
+
+          # 1. GitHub values present, single-line, well-formed (names only in the log).
+          bad=""
+          for v in RADAR_BACKUP_WRITER_ACCESS_KEY RADAR_BACKUP_WRITER_SECRET_KEY \
+                   RADAR_BACKUP_READER_ACCESS_KEY RADAR_BACKUP_READER_SECRET_KEY \
+                   RADAR_BACKUP_PURGER_ACCESS_KEY RADAR_BACKUP_PURGER_SECRET_KEY \
+                   BACKUP_S3_ENDPOINT BACKUP_S3_REGION BACKUP_BUCKET BACKUP_SOURCE_BUCKET; do
+            if [ -z "${!v:-}" ]; then bad="${bad} ${v}(missing)"; continue; fi
+            case "${!v}" in *$'\n'*|*$'\r'*) bad="${bad} ${v}(multi-line)"; continue ;; esac
+            case "$v" in
+              *_ACCESS_KEY) [[ "${!v}" =~ $RE_ACCESS_KEY ]] || bad="${bad} ${v}(format ${RE_ACCESS_KEY})" ;;
+              *_SECRET_KEY) [[ "${!v}" =~ $RE_SECRET_KEY ]] || bad="${bad} ${v}(format ${RE_SECRET_KEY})" ;;
+              BACKUP_S3_ENDPOINT) [ "${!v}" = "$PINNED_S3_ENDPOINT" ] || bad="${bad} ${v}(must be ${PINNED_S3_ENDPOINT})" ;;
+              BACKUP_S3_REGION) [ "${!v}" = "$PINNED_S3_REGION" ] || bad="${bad} ${v}(must be ${PINNED_S3_REGION})" ;;
+            esac
+          done
+          if [ -n "$bad" ]; then
+            echo "::error title=Backup credentials missing or invalid in GitHub::Environment radar-backup-prod:${bad}. Nothing was applied."; exit 1
+          fi
+
+          # 2. Bucket variables = the positive guards of the committed CronJob.
+          cj="$BACKUP_DIR/cronjob-backup-daily.yaml"
+          exp_backup="$(sed -n 's/.*name: EXPECTED_BACKUP_BUCKET, value: "\([^"]*\)".*/\1/p' "$cj" | sort -u)"
+          exp_source="$(sed -n 's/.*name: EXPECTED_SOURCE_DOCS_BUCKET, value: "\([^"]*\)".*/\1/p' "$cj" | sort -u)"
+          if [ -z "$exp_backup" ] || [ -z "$exp_source" ] || [ "$BACKUP_BUCKET" != "$exp_backup" ] || [ "$BACKUP_SOURCE_BUCKET" != "$exp_source" ]; then
+            echo "::error title=Backup bucket variables mismatch::BACKUP_BUCKET='${BACKUP_BUCKET}' / BACKUP_SOURCE_BUCKET='${BACKUP_SOURCE_BUCKET}' must equal the CronJob guards '${exp_backup}' / '${exp_source}'. Nothing was applied."; exit 1
+          fi
+
+          # 3. The three Secrets exist (pre-created by the k8s lane; this SA cannot create).
+          for id in writer reader purger; do
+            if ! kubectl -n "$NAMESPACE" get secret "radar-backup-${id}" -o name >/dev/null; then
+              echo "::error title=Backup Secret not pre-created::secret/radar-backup-${id} is absent or not readable by radar-ci-bascule-prod (k8s lane: pre-create the three Secrets, re-apply rbac-ci-bascule-prod.yaml). Nothing was applied."; exit 1
+            fi
+          done
+
+          # 4. Render the 3 Secrets client-side (values from 0600 files; the rendered
+          #    manifests stay in the 0700 temp dir, removed on exit).
+          tmp="$(mktemp -d "${RUNNER_TEMP:-/tmp}/radar-backup-secrets.XXXXXX")"
+          trap 'rm -rf "$tmp"' EXIT
+          for id in writer reader purger; do
+            ID="${id^^}"
+            read -ra keys <<< "${KEYS[$id]}"
+            mkdir "$tmp/$id"
+            args=()
+            for k in "${keys[@]}"; do
+              case "$k" in
+                S3_ACCESS_KEY) src="RADAR_BACKUP_${ID}_ACCESS_KEY" ;;
+                S3_SECRET_KEY) src="RADAR_BACKUP_${ID}_SECRET_KEY" ;;
+                *) src="${FROM_VAR[$k]}" ;;
+              esac
+              printf '%s' "${!src}" > "$tmp/$id/$k"
+              args+=("--from-file=${k}=${tmp}/${id}/${k}")
+            done
+            kubectl -n "$NAMESPACE" create secret generic "radar-backup-${id}" --type=Opaque "${args[@]}" --dry-run=client -o yaml \
+              | kubectl label --local -f - app.kubernetes.io/name=radar-immobilier app.kubernetes.io/part-of=sentropic app.kubernetes.io/component=db-backup -o yaml \
+              > "$tmp/${id}.yaml"
+            rm -rf "${tmp:?}/${id}"
+          done
+          # Key names of the object the server returns (never a value).
+          keys_json() { node -e 'let s="";process.stdin.on("data",(c)=>{s+=c;}).on("end",()=>{let k="<unreadable>";try{k=Object.keys(JSON.parse(s).data||{}).sort().join(" ");}catch{}process.stdout.write(k);});'; }
+          want_of() { local -a ks; read -ra ks <<< "${KEYS[$1]}"; printf '%s\n' "${ks[@]}" | sort | paste -sd' ' -; }
+
+          # 5a. Server-side dry-run of the 3 PUTs: nothing is written unless all 3 pass.
+          for id in writer reader purger; do
+            if ! live="$(kubectl -n "$NAMESPACE" replace --dry-run=server -f "$tmp/${id}.yaml" -o json | keys_json)" || [ "$live" != "$(want_of "$id")" ]; then
+              echo "::error title=radar-backup-${id} refused by the server-side dry-run::keys '${live:-}' (expected '$(want_of "$id")'). Nothing was written."; exit 1
+            fi
+          done
+          echo "server-side dry-run OK for the 3 Secrets"
+
+          # 5b. Real PUTs, same manifests; check the key set the server returns.
+          for id in writer reader purger; do
+            if ! live="$(kubectl -n "$NAMESPACE" replace -f "$tmp/${id}.yaml" -o json | keys_json)" || [ "$live" != "$(want_of "$id")" ]; then
+              echo "::error title=radar-backup-${id} not written as expected::keys '${live:-}' (expected '$(want_of "$id")')."; exit 1
+            fi
+            echo "secret/radar-backup-${id} replaced from GitHub — keys: ${live}"
+          done
+
+      # The script ships as a ConfigMap rendered from the committed file (single
+      # source of truth, the same bytes the selftest exercised), then the CronJob.
+      - name: Apply script ConfigMap + CronJobs radar-backup-daily / radar-backup-freshness
+        run: |
+          set -euo pipefail
+          kubectl -n "$NAMESPACE" create configmap radar-backup-daily-script \
+            --from-file=backup-daily.cjs="$BACKUP_DIR/backup-daily.cjs" --dry-run=client -o yaml \
+            | kubectl label --local -f - app.kubernetes.io/name=radar-immobilier app.kubernetes.io/part-of=sentropic \
+                app.kubernetes.io/component=db-backup -o yaml \
+            | kubectl -n "$NAMESPACE" apply -f -
+          kubectl -n "$NAMESPACE" apply -f "$BACKUP_DIR/cronjob-backup-daily.yaml"
+          kubectl -n "$NAMESPACE" apply -f "$BACKUP_DIR/cronjob-backup-freshness.yaml"
+          check() {
+            got="$(kubectl -n "$NAMESPACE" get cronjob "$1" -o jsonpath='{.spec.schedule}|{.spec.suspend}|{.spec.concurrencyPolicy}')"
+            echo "$1 schedule|suspend|concurrencyPolicy = ${got}"
+            if [ "$got" != "$2" ]; then
+              echo "::error title=$1 not as committed::live spec '${got}' differs from the committed manifest."; exit 1
+            fi
+          }
+          check radar-backup-daily "23 2 * * *|false|Forbid"
+          check radar-backup-freshness "53 6 * * *|false|Forbid"
+          echo "script sha256 = $(sha256sum "$BACKUP_DIR/backup-daily.cjs" | cut -d' ' -f1) (recorded by each run as manifest.tool.scriptSha256)"
+
+      # A manual Job escapes concurrencyPolicy: Forbid; the `dump` step itself
+      # refuses a non-CronJob run inside the scheduled window (02:00-05:30 UTC).
+      - name: Start one run now (workflow_dispatch input backup_run_now)
+        if: github.event_name == 'workflow_dispatch' && inputs.backup_run_now
+        run: |
+          set -euo pipefail
+          job="radar-backup-manual-$(date -u +%Y%m%d%H%M%S)"
+          kubectl -n "$NAMESPACE" create job "$job" --from=cronjob/radar-backup-daily
+          kubectl -n "$NAMESPACE" wait --for=condition=complete "job/$job" --timeout=3600s
+          echo "started job/${job} — verdict in-cluster (Job .status + manifests/latest.json); the runner reads no backup content."
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### daily prod backup applied"
+            echo ""
+            echo "- Secrets (from GitHub Environment radar-backup-prod, no SealedSecret): radar-backup-writer (backup, no delete), radar-backup-purger (delete-markers, dated prefixes), radar-backup-reader (freshness + restore)"
+            echo "- ConfigMap: radar-backup-daily-script (from deploy/ci/backup/backup-daily.cjs)"
+            echo "- CronJob: radar-backup-daily (23 2 * * * UTC, Forbid) → s3://radar-immobilier-backup"
+            echo "- CronJob: radar-backup-freshness (53 6 * * * UTC) — a failed Job = stale or not complete for too long"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: ./deploy/cutover/lock-action
+        if: always() && env.CUTOVER_LOCK_RUN != ''
+        with:
+          action: release-lock
+          environment: prod
