@@ -10,6 +10,7 @@ import { searchMcpSignals, McpSignalLegacyFenceError } from "../services/facets/
 import { GraphSignalDiscardedReadError } from "./graph-signals.js";
 import type { DiscardedSignalsPort } from "../services/graph/discarded-signals.js";
 import type { LegacyRetirementState } from "../services/facets/legacy-retirement.js";
+import { mcpSignalSearchAvailable } from "./mcp-signal-search-capability.js";
 
 export const MCP_SIGNAL_SEARCH_PATH = "/api/v1/mcp/facets/signals/search";
 export const McpWorkspaceId = z.string().guid().transform((value) => value.toLowerCase());
@@ -69,7 +70,7 @@ export function mcpSignalSearchRoute(deps: {
   app.get(MCP_SIGNAL_SEARCH_PATH, async (c) => {
     const session = c.get("session" as never) as { sub?: string } | undefined;
     if (!deps.auth?.enabled || !session?.sub) return c.json({ error: "unauthenticated" }, 401);
-    if (!deps.mcpSignalSearch?.enabled || !deps.db) return c.json({ error: "capability_unavailable" }, 503);
+    if (!mcpSignalSearchAvailable(deps) || !deps.db) return c.json({ error: "capability_unavailable" }, 503);
     try {
       const args = decodeMcpSignalSearch(new URL(c.req.url).searchParams);
       // Missing/legacy epoch: internal legacy cards. Open scoped epoch: BASE only.
