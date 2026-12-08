@@ -27,6 +27,7 @@
  *   GRAPH_S3_ENDPOINT/BUCKET/ACCESS_KEY/SECRET_KEY/REGION/FORCE_PATH_STYLE
  *   (each falling back to SCRAPE_S3_* then S3_*), plus the DB connection.
  */
+import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import { loadConfig, resolveGraphS3Config } from "../config.js";
 import { createLogger } from "../logger.js";
@@ -40,7 +41,7 @@ import { predictProjectionAbort } from "../services/graph/graph-candidate-check.
 
 const decoder = new TextDecoder();
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const config = loadConfig();
   const logger = createLogger(config.LOG_LEVEL);
   const graphS3Config = resolveGraphS3Config(config);
@@ -79,8 +80,8 @@ async function main(): Promise<void> {
     try {
       raw = await store.get(key);
     } catch (err) {
-      logger.warn({ key, err: String(err) }, "check-graph-candidate: GET failed, skipped");
-      skipped++;
+      logger.error({ key, err: String(err) }, "check-graph-candidate: GET failed — candidate unreadable");
+      errors++;
       continue;
     }
 
@@ -88,8 +89,8 @@ async function main(): Promise<void> {
     try {
       graphJson = JSON.parse(decoder.decode(raw));
     } catch (err) {
-      logger.warn({ key, err: String(err) }, "check-graph-candidate: invalid JSON, skipped");
-      skipped++;
+      logger.error({ key, err: String(err) }, "check-graph-candidate: invalid JSON — candidate unreadable");
+      errors++;
       continue;
     }
 
@@ -165,10 +166,12 @@ async function main(): Promise<void> {
   );
 
   await pool.end();
-  process.exit(wouldAbort > 0 || errors > 0 ? 1 : 0);
+  process.exitCode = wouldAbort > 0 || errors > 0 ? 1 : 0;
 }
 
-main().catch((err) => {
-  console.error("check-graph-candidate: fatal", err);
-  process.exit(1);
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error("check-graph-candidate: fatal", err);
+    process.exitCode = 1;
+  });
+}

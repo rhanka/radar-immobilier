@@ -1,13 +1,14 @@
 // Unit tests for the graph-candidate pre-flight predictor.
 //
-// `predictProjectionAbort` must be a FAITHFUL, read-only mirror of the two gates
+// `predictProjectionAbort` must be a FAITHFUL, read-only mirror of the gates
 // `upsertGraphAtomic` applies (business-property regression + completeness
 // regression), so a cohort operator can predict — WITHOUT writing PG — whether a
-// grounded candidate would abort. Drift is prevented structurally: the predictor
-// reuses the SAME exported guard functions (`findMissingBusinessProperties`,
-// `countCompleteSignals`, `buildNodeRow`, `mergeNodeRows`). These tests pin the
-// WIRING (both gates fire, reasons surface, intendedRemovals passes through) —
-// the guard functions themselves are covered by graph-store.test.ts.
+// grounded candidate would abort. Drift is prevented structurally: rows come
+// from the shared `prepareCityProjection` (incl. the severed-source
+// materialization) and the verdict from the shared `evaluateProjectionGuards`.
+// These tests pin the WIRING (both gates fire, reasons surface,
+// intendedRemovals passes through) — the guard functions themselves are
+// covered by graph-store.test.ts.
 import { describe, it, expect } from "vitest";
 import { predictProjectionAbort } from "./graph-candidate-check.js";
 
@@ -190,5 +191,59 @@ describe("predictProjectionAbort — source-ref provenance gate (gate3, upgrade)
     const r = predictProjectionAbort("x", before, candidate);
     expect(r.wouldAbort).toBe(false);
     expect(r.sourceRefRegressions).toEqual([]);
+  });
+});
+
+describe("predictProjectionAbort — severed sources (materialized by the shared projection)", () => {
+  // Baseline extraction shape (`graph-store.test.ts` §521-ét): the per-event
+  // source lives on the event's `derived_from` edge refs[0] = {docSha, page:1};
+  // the `raises_signal` edge is EMPTY, so the Signal inherits its conforming
+  // ref from the raising event at projection time (materializeSeveredSources).
+  // The candidate carries NO refs on either node — the real projection rebuilds
+  // them, so gate 2 must see complete signals, not 0 (a hand-rolled rebuild
+  // without materialization predicted a phantom abort).
+  const severedCandidate = {
+    nodes: [
+      { id: "event-zonage-0001", label: "Modification zonage règlement 026-511", type: "DesignationEvent" },
+      { id: "signal-rezonage-0001", label: "rezonage", type: "Signal" },
+    ],
+    edges: [
+      {
+        source: "event-zonage-0001",
+        target: "bylaw-x-026-511",
+        type: "derived_from",
+        refs: [{ docSha: "SHA_PV", page: 1 }],
+      },
+      { source: "event-zonage-0001", target: "signal-rezonage-0001", type: "raises_signal" },
+    ],
+  };
+
+  it("counts the materialized refs as complete — no phantom completeness abort", () => {
+    const before = [
+      { id: "event-zonage-0001", type: "DesignationEvent", props: { refs: [{ excerpt: "Modification zonage", rawRef: "event.pdf" }] } },
+      { id: "signal-rezonage-0001", type: "Signal", props: { refs: [{ excerpt: "rezonage", rawRef: "signal.pdf" }] } },
+    ];
+    const r = predictProjectionAbort("x", before, severedCandidate);
+    expect(r.completeBefore).toBe(2);
+    expect(r.completeAfter).toBe(2);
+    expect(r.completenessRegression).toBe(false);
+    expect(r.wouldAbort).toBe(false);
+    expect(r.candidateNodeCount).toBe(2);
+  });
+
+  it("still predicts abort when the source cannot be materialized (no sourced edge)", () => {
+    const before = [
+      { id: "signal-rezonage-0001", type: "Signal", props: { refs: [{ excerpt: "rezonage", rawRef: "signal.pdf" }] } },
+    ];
+    const unsourcedCandidate = {
+      nodes: severedCandidate.nodes,
+      // only the empty raises_signal edge — no derived_from source anywhere
+      edges: [{ source: "event-zonage-0001", target: "signal-rezonage-0001", type: "raises_signal" }],
+    };
+    const r = predictProjectionAbort("x", before, unsourcedCandidate);
+    expect(r.completeBefore).toBe(1);
+    expect(r.completeAfter).toBe(0);
+    expect(r.completenessRegression).toBe(true);
+    expect(r.wouldAbort).toBe(true);
   });
 });
