@@ -1,5 +1,8 @@
 # Dependencies
 node_modules/
+# also ignore a node_modules SYMLINK (git worktrees symlink it; the trailing
+# slash above only matches a real directory, so a symlink would slip past)
+node_modules
 .pnp
 .pnp.js
 .npm
@@ -63,6 +66,12 @@ data/
 .aws/
 *.kubeconfig
 kubeconfig*
+
+# Kubernetes secret manifests (never commit real credentials; keep secrets.example.yaml)
+deploy/k8s/secrets.yaml
+deploy/k8s/*-secret.yaml
+deploy/k8s/*-secrets.yaml
+!deploy/k8s/secrets.example.yaml
 
 # Compiled obscura binary cache (we use docker)
 obscura-bin/
