@@ -118,7 +118,25 @@ YAML
       printf 'secret/%s\n' "$name"; exit 0
     fi
     if [[ "$kind" == "deploy" && "$name" == "radar-api" ]]; then
-      printf '{"spec":{"template":{"spec":{"containers":[{"name":"api","image":"%s"}]}}}}\n' "${FAKE_SERVED}"
+      # Live env mirrors the manifest receiver bindings (names + refs only),
+      # minus FAKE_DROP_ENV when a missing-binding drift is staged.
+      node -e '
+        const fs = require("fs");
+        const text = fs.readFileSync(process.env.FAKE_MANIFEST, "utf8");
+        const lines = text.split("\n");
+        const env = [];
+        for (let i = 0; i < lines.length; i++) {
+          const name = /^\s+- name: (\S+)\s*$/.exec(lines[i] || "");
+          if (!name) continue;
+          const ref = /^valueFrom: \{\s*configMapKeyRef: \{\s*name: radar-mcp-receiver,\s*key: (\S+?),\s*optional: (true|false)\s*\}\s*\}$/.exec((lines[i + 1] || "").trim());
+          if (ref) env.push({ name: name[1], valueFrom: { configMapKeyRef: { name: "radar-mcp-receiver", key: ref[1], optional: ref[2] === "true" } } });
+        }
+        const drop = process.env.FAKE_DROP_ENV || "";
+        const kept = env.filter((e) => e.name !== drop);
+        console.log(JSON.stringify({ spec: { template: { spec: { containers: [
+          { name: "api", image: process.env.FAKE_SERVED, env: kept },
+        ] } } } }));
+      '
       exit 0
     fi
     if [[ "$kind" == "cronjob" ]]; then
@@ -150,6 +168,7 @@ run_case() {
   : > "$TMP/calls"
   PATH="$TMP/bin:$PATH" FAKE_CALLS="$TMP/calls" FAKE_APISERVER="https://hlhedx.c1.bhs5.k8s.ovh.net" \
     FAKE_SERVED="$SERVED" FAKE_REFRESH_PV="$SERVED" FAKE_BACKUP_PINNED="$BACKUP_PINNED" \
+    FAKE_MANIFEST="$ROOT/deploy/k8s/30-api.yaml" \
     "$@" bash "$ROOT/deploy/ci/check-prod-drift.sh" "$ROOT" > "$TMP/out" 2>&1
 }
 
@@ -163,6 +182,10 @@ echo "ok: clean 8/8 check without secrets:get passes and stays read-only"
 grep -Fq "DRIFT (ConfigMap/immo-mcp-config, metadata.labels" "$TMP/out"
 grep -Fq "DRIFT (ConfigMap/immo-mcp-config, data.IMMO_MCP_SIGNALS_WRITE_ENABLED)" "$TMP/out"
 echo "ok: ConfigMap drift reports clear (object, field) summary"
+
+! run_case env FAKE_DROP_ENV=MCP_SIGNAL_SEARCH_ENABLED
+grep -Fq "DRIFT (Deployment/radar-api, env.MCP_SIGNAL_SEARCH_ENABLED)" "$TMP/out"
+echo "ok: missing receiver binding fails loudly with (Deployment, env.NAME)"
 
 ! run_case env FAKE_REFRESH_PV="$OLD_DIGEST"
 grep -Fq "DRIFT (CronJob/radar-refresh-pv," "$TMP/out"

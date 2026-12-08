@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Read-only production drift check (8 non-Deployment objects rendered from main).
+# Read-only production drift check (8 non-Deployment objects rendered from main,
+# plus a names-only Deployment/radar-api env check against deploy/k8s/30-api.yaml).
 # Never modifies the cluster and never reads Secret values.
 set -euo pipefail
 
@@ -8,7 +9,7 @@ ROOT="${1:-$(cd "$SCRIPT_DIR/../.." && pwd)}"
 NAMESPACE="${NAMESPACE:-radar-immobilier}"
 [[ "$NAMESPACE" == "radar-immobilier" ]] || { echo "::error::Refusing non-prod namespace '$NAMESPACE'"; exit 1; }
 
-tmp="$(mktemp -d "${RUNNER_TEMP:-/tmp}/prod-drift.XXXXXX")"
+tmp="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/prod-drift.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 rendered="$tmp/rendered"; live="$tmp/live"; mkdir -p "$rendered" "$live"
 
@@ -58,6 +59,18 @@ TARGETS=(
 
 : > "$tmp/findings.txt"
 clean_count=0
+
+# Receiver bindings drift (lot mcp-fix/B): every receiver env NAME bound in
+# deploy/k8s/30-api.yaml must exist on the live Deployment/radar-api with the
+# same configmap/key reference. Names and references only — values are never
+# read and Secret values never transit here (only the already-fetched
+# Deployment JSON and the manifest).
+if ! env_out="$(node "$SCRIPT_DIR/check-prod-drift-summary.mjs" verify-deployment-env "$tmp/served-deploy.json" "$ROOT/deploy/k8s/30-api.yaml" 2>&1)"; then
+  printf '%s\n' "$env_out" | grep '^DRIFT|' >> "$tmp/findings.txt" || true
+  printf '%s\n' "$env_out" | grep -v '^DRIFT|' >&2 || true
+else
+  printf '%s\n' "$env_out"
+fi
 for spec in "${TARGETS[@]}"; do
   kind="${spec%%|*}"; name="${spec##*|}"
   file="$rendered/${name}.yaml"
@@ -123,7 +136,7 @@ if [ -s "$tmp/findings.txt" ]; then
   exit 1
 fi
 
-echo "PASS prod-drift-check: ${clean_count}/${#TARGETS[@]} non-Deployment objects match main; images verified"
+echo "PASS prod-drift-check: ${clean_count}/${#TARGETS[@]} non-Deployment objects match main; Deployment/radar-api env names match 30-api.yaml; images verified"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-  echo "### Prod drift check PASSED (${clean_count}/${#TARGETS[@]} non-Deployment objects clean, served=${served_api})" >> "$GITHUB_STEP_SUMMARY"
+  echo "### Prod drift check PASSED (${clean_count}/${#TARGETS[@]} non-Deployment objects clean, Deployment env names clean, served=${served_api})" >> "$GITHUB_STEP_SUMMARY"
 fi
