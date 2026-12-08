@@ -1,6 +1,6 @@
-import { and, desc, or, sql } from "drizzle-orm";
+import { and, desc, eq, or, sql } from "drizzle-orm";
 import type { Database } from "../../db/client.js";
-import { documents } from "../../db/schema.js";
+import { documents, workspaces } from "../../db/schema.js";
 import {
   McpDocumentListInput,
   type McpDocumentListArgs,
@@ -13,6 +13,23 @@ import {
 
 const PV_PREFIX = "raw/proces-verbaux-";
 const PV_CITY = /^raw\/proces-verbaux-([a-z0-9]+(?:-+[a-z0-9]+)*)\//;
+
+/**
+ * Workspace city entitlement, the same source `search_signals` resolves
+ * through (`workspaces` via `resolveMcpSignalWorkspace`): the only scope
+ * this deployment produces is `all-municipalities`, which entitles every
+ * city. Any other scope value has no entitlement model and stays closed.
+ */
+export const ALL_MUNICIPALITIES = "all-municipalities";
+
+export function workspaceEntitlesAllCities(workspaceScope: string | undefined): boolean {
+  return workspaceScope === ALL_MUNICIPALITIES;
+}
+
+/** SQL predicate: the workspace still entitles cities at query time. */
+function entitledWorkspaceSql(workspaceId: string) {
+  return sql`EXISTS (SELECT 1 FROM workspaces w WHERE w.id = ${workspaceId} AND w.scope = ${ALL_MUNICIPALITIES})`;
+}
 
 export interface DocumentCursor {
   fetchedAt: string;
@@ -96,7 +113,8 @@ export function projectDocumentRow(row: {
 
 /**
  * Metadata-only catalogue read. Only the allowlisted columns are selected:
- * never s3Key, sha256, extracted, ingestion_id or bytes.
+ * never sha256, extracted, ingestion_id or bytes. The external projection
+ * drops s3Key entirely; it is read only to derive the city.
  */
 export async function listMcpDocuments(
   deps: { db: Database },
@@ -105,14 +123,41 @@ export async function listMcpDocuments(
 ) {
   const args = McpDocumentListInput.parse(input);
   const workspaceId = await resolveMcpSignalWorkspace(deps.db, sub, args.workspaceId);
+  // City entitlement comes from the resolved workspace row itself, the same
+  // `workspaces` source signal search resolves through. A workspace that
+  // does not entitle every city cannot name or list any city.
+  const [workspace] = await deps.db
+    .select({ scope: workspaces.scope })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .limit(1);
+  if (!workspace || !workspaceEntitlesAllCities(workspace.scope)) {
+    throw new ScopeError(403, "city_outside_workspace");
+  }
+  const entitled = entitledWorkspaceSql(workspaceId);
 
   const limit = args.limit;
-  const conditions = [sql`${documents.s3Key} LIKE 'raw/proces-verbaux-%/cas/%'`];
+  // The catalogue read itself stays inside the workspace's entitlement: the
+  // predicate is evaluated by the query, not only by the check above.
+  const conditions = [sql`${documents.s3Key} LIKE 'raw/proces-verbaux-%/cas/%'`, entitled];
   if (args.city !== undefined) {
     conditions.push(sql`${documents.s3Key} LIKE ${`raw/proces-verbaux-${args.city}/%`}`);
   }
   if (args.cursor !== undefined) {
     const cursor = decodeDocumentCursor(args.cursor);
+    // Re-verify the cursor against the same entitled set: a cursor minted
+    // for a document outside it (or forged) is refused, never used as a
+    // keyset bound into another city or workspace.
+    const [cursorRow] = await deps.db
+      .select({ id: documents.id })
+      .from(documents)
+      .where(and(
+        sql`${documents.id} = ${cursor.id}::uuid`,
+        sql`${documents.s3Key} LIKE 'raw/proces-verbaux-%/cas/%'`,
+        entitled,
+      ))
+      .limit(1);
+    if (!cursorRow) throw new ScopeError(400, "invalid_cursor");
     const fetchedAt = new Date(cursor.fetchedAt);
     conditions.push(
       or(
@@ -139,8 +184,18 @@ export async function listMcpDocuments(
     .limit(limit + 1);
 
   // Revalidate workspace membership on every page (authorization may change
-  // between pages; a stale cursor never widens the set).
+  // between pages; a stale cursor never widens the set). City entitlement
+  // is re-read the same way: a workspace whose scope changed mid-pagination
+  // no longer entitles the page that was just read.
   await revalidateMcpSignalWorkspace(deps.db, sub, workspaceId, args.workspaceId);
+  const [currentWorkspace] = await deps.db
+    .select({ scope: workspaces.scope })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .limit(1);
+  if (!currentWorkspace || !workspaceEntitlesAllCities(currentWorkspace.scope)) {
+    throw new ScopeError(409, "workspace_context_changed");
+  }
 
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;

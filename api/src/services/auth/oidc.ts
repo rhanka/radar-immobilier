@@ -337,7 +337,8 @@ function exchangedScopes(payload: JWTPayload): string[] {
  * Stricter than `verifyAccessToken`: the audience must be EXACTLY the API
  * origin (single value — MCP and foreign audiences fail), `act.sub` and the
  * top-level `client_id` must equal the configured workload, the scope must be
- * exactly `immo:search`, the lifetime must be positive and within
+ * exactly the route profile's scope (`immo:search` on the search route,
+ * `immo:documents:read` on the documents route), the lifetime must be positive and within
  * `maxLifetimeS` (and never outlive the call clock), proof-bound keys (`cnf`)
  * and service-user subjects fail. Error codes use the `strict_*` namespace.
  */
@@ -349,6 +350,8 @@ function exchangedScopes(payload: JWTPayload): string[] {
  */
 export interface VerifiedExchangedSearch {
   sub: string;
+  /** The single delegated scope the token carried, already verified. */
+  scope: string;
   email?: string;
   emailVerified: boolean;
 }
@@ -441,6 +444,8 @@ export async function verifyExchangedSearchToken(
   const exchangedEmail = typeof claims["email"] === "string" ? claims["email"] : undefined;
   return {
     sub: claims.sub,
+    // Verification above proved exactly this scope and no other.
+    scope: requiredScope,
     ...(exchangedEmail !== undefined ? { email: exchangedEmail } : {}),
     emailVerified: claims["email_verified"] === true,
   };

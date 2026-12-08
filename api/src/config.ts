@@ -435,6 +435,8 @@ export interface AuthConfig {
 
 /** Delegated scope the strict receiver accepts on the search route. */
 export const STRICT_RECEIVER_REQUIRED_SCOPE = "immo:search";
+/** Delegated scope the strict receiver accepts on the documents route. */
+export const STRICT_RECEIVER_DOCUMENTS_REQUIRED_SCOPE = "immo:documents:read";
 /** Upper bound of an exchanged search-token lifetime, in seconds. */
 export const STRICT_RECEIVER_MAX_LIFETIME_S = 300;
 export const STRICT_RECEIVER_ROUTE_PROFILE = "mcp-signals-search.get.v1";

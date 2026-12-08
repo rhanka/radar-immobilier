@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import {
   SignJWT,
   generateKeyPair,
@@ -1971,5 +1971,93 @@ describe("strict receiver — forbidden routes, methods and preserved behavior (
     expect((await app.request("/livez")).status).toBe(200);
     expect((await app.request("/api/geo/collections/qc-lots-x/items")).status).toBe(200);
     expect((await app.request("/api/documents/raw?rawRef=raw%2Fabc.pdf")).status).toBe(200);
+  });
+});
+
+describe("strict receiver — documents profile with its own scope (H4 P5)", () => {
+  const ARMED = strictReceiverTestAuth(strictReceiverTestConfig());
+  const DISARMED = strictReceiverTestAuth(strictReceiverTestConfig({ enabled: false }));
+
+  async function makeExchanged(
+    scope: string,
+  ): Promise<{ presented: string; getKey: JWTVerifyGetKey }> {
+    const { publicKey, privateKey } = await generateKeyPair("EdDSA", { crv: "Ed25519" });
+    const pubJwk: JWK = await exportJWK(publicKey);
+    pubJwk.kid = "k1";
+    pubJwk.alg = "EdDSA";
+    const presented = await new SignJWT({
+      scope,
+      client_id: "immo-mcp-workload",
+      act: { sub: "immo-mcp-workload" },
+    })
+      .setProtectedHeader({ alg: "EdDSA", kid: "k1" })
+      .setIssuer(ARMED.issuer)
+      .setAudience("https://immo.example.test")
+      .setSubject("mcp-user")
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(privateKey);
+    return { presented, getKey: createLocalJWKSet({ keys: [pubJwk] }) };
+  }
+
+  type Db = import("../db/client.js").Database;
+  const approvedDb = () =>
+    makeEnrollmentDb([{ sub: "mcp-user", status: "approved", isAdmin: false }]) as unknown as Db;
+
+  function receiverApp(auth: AuthConfig, bearerGetKey?: JWTVerifyGetKey): Hono {
+    const app = new Hono();
+    app.use("*", protect(auth, { db: approvedDb(), ...(bearerGetKey ? { bearerGetKey } : {}) }));
+    const echo = (c: Context) => {
+      const session = c.get("session" as never) as Record<string, unknown>;
+      return c.json({ session });
+    };
+    app.get("/api/v1/mcp/facets/documents", echo);
+    app.get("/api/v1/mcp/facets/signals/search", echo);
+    return app;
+  }
+
+  it("serves the documents path with the documents scope while armed", async () => {
+    const { presented, getKey } = await makeExchanged("immo:documents:read");
+    const res = await receiverApp(ARMED, getKey).request("/api/v1/mcp/facets/documents?city=sutton", {
+      headers: { authorization: `Bearer ${presented}` },
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).session).toEqual({
+      sub: "mcp-user", via: "exchanged", scopes: ["immo:documents:read"],
+    });
+  });
+
+  it("refuses cross-profile scopes without widening either path", async () => {
+    const search = await makeExchanged("immo:search");
+    const onDocuments = await receiverApp(ARMED, search.getKey).request(
+      "/api/v1/mcp/facets/documents?city=sutton",
+      { headers: { authorization: `Bearer ${search.presented}` } },
+    );
+    expect(onDocuments.status).toBe(403);
+    expect((await onDocuments.json()).error).toBe("delegated_scope_refused");
+    const documents = await makeExchanged("immo:documents:read");
+    const onSignals = await receiverApp(ARMED, documents.getKey).request(
+      "/api/v1/mcp/facets/signals/search?city=sutton",
+      { headers: { authorization: `Bearer ${documents.presented}` } },
+    );
+    expect(onSignals.status).toBe(403);
+    expect((await onSignals.json()).error).toBe("delegated_scope_refused");
+  });
+
+  it("serves the documents path with the documents scope while disarmed", async () => {
+    const { presented, getKey } = await makeExchanged("immo:documents:read");
+    const res = await receiverApp(DISARMED, getKey).request("/api/v1/mcp/facets/documents?city=sutton", {
+      headers: { authorization: `Bearer ${presented}` },
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).session).toEqual({
+      sub: "mcp-user", via: "exchanged", scopes: ["immo:documents:read"],
+    });
+    const search = await makeExchanged("immo:search");
+    const refused = await receiverApp(DISARMED, search.getKey).request(
+      "/api/v1/mcp/facets/documents?city=sutton",
+      { headers: { authorization: `Bearer ${search.presented}` } },
+    );
+    expect(refused.status).toBe(403);
   });
 });
