@@ -1,387 +1,457 @@
-# CRITÈRES DE PREUVE N-A — KPI IMMO (garde-fou anti-invention)
+# N-A PROOF CRITERIA — IMMO KPIs (anti-invention guardrail)
 
-## §0 — Statut & portée
+## §0 — Status & scope
 
-> **Statut : GOUVERNANCE — garde-fou anti-invention.** Bloquant pour la
-> résolution HONNÊTE du palier « 167×20 KPI à 0-UNKNOWN » côté immo.
-> Cible propriétaire : chaque cellule `(muni × KPI)` est **COMPLET** ou
-> **N-A PROUVÉ** ; **jamais** un UNKNOWN relabellé N-A sans preuve.
+> **Status: GOVERNANCE — anti-invention guardrail.** Blocking for attested
+> resolution of the "167×20 KPIs with 0-UNKNOWN" grid on the immo side.
+> Owner target: every `(muni × KPI)` cell is **COMPLETE** or **PROVEN N-A**;
+> **never** an UNKNOWN relabeled N-A without proof.
+>
+> **Alignment with current main (origin/main @ `3c4b44263`):** this spec is
+> normative. Where main code disagrees with a criterion below, the code
+> status is stated explicitly and the criterion is marked `not covered` by
+> main. No code behavior is invented here.
 
-**Portée immo (ce document) = colonnes IMMO uniquement : 7, 12, 13, 14, 15, 16,
-17, 18, 19, 20.** Les colonnes geo « graves » 1–11 sont hors périmètre ici
-(cadrées geo-side).
+**Immo scope (this document) = IMMO columns only: 7, 12, 13, 14, 15, 16, 17,
+18, 19, 20.** Geo-side "serious" columns 1–11 are out of scope here (owned
+geo-side).
 
-**Ce document est le jumeau immo-side de**
-`tmp/handoff/SPEC_PALIER_RESOLUTION.md` (geo-side). Même gabarit 3-états, même
-règle d'or, mêmes critères N-A owner. Il **ne réinvente pas** les critères : il
-les reprend depuis le cadrage owner (relayé par `SPEC_PALIER_RESOLUTION.md` §2,
-seule copie du cadrage owner présente dans ce checkout) et ajoute le **MAPPING
-KPI→champ graphe** réel, cité verbatim `fichier:ligne`, pour blinder la recette.
+**This document is the immo-side twin of**
+`tmp/handoff/SPEC_PALIER_RESOLUTION.md` (geo-side). Same 3-state template,
+same golden rule, same owner N-A criteria. It does **not** reinvent the
+criteria: it takes them from the owner framing (relayed by
+`SPEC_PALIER_RESOLUTION.md` §2, the only copy of the owner framing present
+in the drafting workspace) and adds the **real KPI→graph-field MAPPING**,
+cited verbatim `file:line`, to harden acceptance.
 
-**Séparation stricte** (ce document n'amende AUCUN de ces contrats) :
-- **B′ / lexique** : `packages/radar-domain/src/signals/b-prime.ts` — non amendé.
-- **Crosswalk taxonomie** : `docs/spec/CROSSWALK_TAXONOMIE_GEO_IMMO.md` (`b9c121d`).
-- **Recall** : `docs/spec/CONTRAT_MESURE_RECALL_SET.md` (SHA `2335a7d`, FROZEN).
+**Strict separation** (this document does not amend any of these):
+- **B′ / lexicon**: `packages/radar-domain/src/signals/b-prime.ts` — not amended.
+- **Taxonomy crosswalk**: `docs/spec/CROSSWALK_TAXONOMIE_GEO_IMMO.md` (SHA
+  `b9c121d`) — **unverified**: file absent from `origin/main`; lives only on
+  `spec/crosswalk-taxonomie`. Cited here as a reference, not as a merged contract.
+- **Recall**: `docs/spec/CONTRAT_MESURE_RECALL_SET.md` (SHA `2335a7d`, FROZEN) —
+  **unverified**: file absent from `origin/main`; lives only on
+  `spec/recall-semantics`. Cited here as a reference, not as a merged contract.
 
-**Grille canonique 20 KPI + ownership :** `docs/spec/SPEC_PALIER_OWNERSHIP.md`
-§2. ⚠ **Ce fichier est ABSENT de ce checkout** (vérifié : `find … -name
-SPEC_PALIER_OWNERSHIP.md` → aucun hit). Le seul portage du cadrage owner présent
-est `SPEC_PALIER_RESOLUTION.md` §2 (geo-side), utilisé comme référence
-autoritaire ici. **À reconnecter dès que la grille canonique est disponible dans
-le worktree** (cf. §5 OPEN).
+**Canonical 20-KPI grid + ownership:** `docs/spec/SPEC_PALIER_OWNERSHIP.md`
+§2. **That file is ABSENT from this checkout and from `origin/main`**
+(verified: `find … -name SPEC_PALIER_OWNERSHIP.md` → no hit;
+`git ls-tree` on `origin/main` → no hit). The only on-hand port of the owner
+framing is `SPEC_PALIER_RESOLUTION.md` §2 (geo-side), used as the authority
+relay here. **Reconnect as soon as the canonical grid is available in the
+worktree** (cf. §5 OPEN). Owner-framing quotes in §2 are reproduced from that
+relay and are therefore **unverified against main** until the canonical grid
+lands.
 
 ---
 
-## §1 — Méthode 3-états (gabarit commun geo ↔ immo)
+## §1 — 3-state method (shared geo ↔ immo template)
 
-Chaque cellule `(muni × KPI)` prend **exactement un** état :
+Each `(muni × KPI)` cell takes **exactly one** state:
 
-- **COMPLET** — la donnée est **servie ET vérifiée** (valeur réelle, non
-  inventée, tracée à sa source).
-- **N-A PROUVÉ** — **absence LÉGITIME** démontrée par une **preuve d'absence
-  REPRODUCTIBLE**. Chaque cellule N-A porte le triplet :
+- **COMPLETE** — the data is **served AND verified** (real value, not
+  invented, traced to its source).
+- **PROVEN N-A** — **legitimate absence** demonstrated by a **REPRODUCIBLE
+  absence proof**. Every N-A cell carries the triple:
 
   ```
-  { source/requête re-jouable , DATE , RÉSULTAT }
+  { replayable source/query , DATE , RESULT }
   ```
 
-  La requête doit pouvoir être **re-jouée** par un tiers et rendre le **même
-  RÉSULTAT** (l'absence). Exemple de forme : `{ source: "listing OGC geo
-  qc-tod-<slug>", date: "2026-08-02", résultat: "collection absente (404) →
-  aucun périmètre TOD publié" }`.
-- **UNKNOWN** — **vide NON prouvé**. Reste UNKNOWN tant qu'aucune preuve
-  d'absence reproductible n'est produite.
+  The query must be **replayable** by a third party and yield the **same
+  RESULT** (the absence). Example shape: `{ source: "OGC geo listing
+  qc-tod-<slug>", date: "2026-08-02", result: "collection absent (404) →
+  no published TOD perimeter" }`.
+- **UNKNOWN** — **untested void**. Stays UNKNOWN as long as no reproducible
+  absence proof is produced.
 
-**Règle d'or (dure) — jamais « pas trouvé ».** N-A EXIGE une preuve d'absence
-reproductible. Un UNKNOWN relabellé N-A sans le triplet `{source,date,résultat}`
-= **invention (interdit)**. C'est le garde-fou central.
+**Golden rule (hard) — never "not found".** N-A REQUIRES a reproducible
+absence proof. An UNKNOWN relabeled N-A without the triple
+`{source,date,result}` = **invention (forbidden)**. This is the central
+guardrail.
 
-**Corollaires immo (anti-invention déjà codés) :**
-- Un **défaut** de champ n'est PAS une preuve d'absence. `effet_densifiant`
-  défaut `"inconnu"` (Vivier) = **UNKNOWN**, jamais N-A (cf. §2 KPI 7).
-- Un `null` « honnête » servi (`superficieM2: null`, `usageCode: null`) est
-  UNKNOWN au niveau cellule tant que l'absence-source n'est pas attestée (cf. §2
-  KPI 12–17, frontière rôle/cadastre).
-- Un `false` par défaut n'est pas N-A : `inTod = false` « si inconnu — jamais
-  inventé » (`lot-potential.ts:109`) → UNKNOWN, pas « hors TOD prouvé ».
+**Code gap (main does not enforce the guardrail yet — not covered):** main
+`ui/src/lib/palier/palier-matrix-client.ts:271` returns `na` for `kpi07` with
+source `"structurel"`, with no triple attached. The spec criterion and the
+code status therefore disagree; the triple requirement itself is
+`not enforced` by main code and remains normative here.
 
----
-
-## §2 — Critères N-A par KPI (owner-aligné + MAPPING champ graphe)
-
-Format par KPI : **{3 états}** · **{critère N-A owner}** · **{MAPPING champ
-graphe réel, `fichier:ligne`}**.
-
-Convention MAPPING : « champ graphe immo » = champ du **modèle ontologique immo**
-(`packages/radar-domain/src/schemas/ontology/entities.ts`). « prop geo servie » =
-clé de `feature.properties` servie par geo sur les collections OGC
-`qc-lots-<slug>` / `qc-tod-<slug>` (consommée par immo, **pas** un champ du
-graphe immo). Cette distinction est LA frontière anti-double-comptage (§4 du
-contrat geo-side).
+**Immo corollaries (anti-invention already coded):**
+- A field **default** is NOT an absence proof. `effet_densifiant` default
+  `"inconnu"` (Vivier) = **UNKNOWN**, never N-A (cf. §2 KPI 7).
+- An attested-looking `null` served (`superficieM2: null`, `usageCode: null`)
+  is UNKNOWN at cell level as long as source-absence is unattested (cf. §2
+  KPI 12–17, role/cadastre boundary).
+- A default `false` is not N-A: `inTod = false` "if unknown — never
+  invented" (`lot-potential.ts:109`) → UNKNOWN, not "proven out of TOD".
 
 ---
 
-### KPI 7 — Effet densifiant
+## §2 — N-A criteria per KPI (owner-aligned + graph-field MAPPING)
 
-- **COMPLET** : **Δ grille avant/après calculé** — l'effet est qualifié par le
-  delta ancien↔nouveau de la grille (densification / réduction / stable).
-- **N-A PROUVÉ** : **0 avis public + 0 certificat MRC 137.3**, aucun EEV
-  (événement d'évolution de zonage) documenté, après recherche exhaustive
-  **tracée** `{source, date, résultat}`.
-- **UNKNOWN** : effet absent ou `"inconnu"` **sans preuve**. Le **défaut Vivier
-  `inconnu` ≠ N-A**.
+Format per KPI: **{3 states}** · **{owner N-A criterion}** · **{real
+graph-field MAPPING, `file:line`}**.
 
-**Owner (verbatim, `SPEC_PALIER_RESOLUTION.md` §2)** : « absence d'EEV
-documentée : **0 avis public + 0 certificat MRC 137.3** après recherche
-exhaustive tracée. »
+MAPPING convention: "immo graph field" = field of the **immo ontological
+model** (`packages/radar-domain/src/schemas/ontology/entities.ts`). "Served
+geo prop" = key of `feature.properties` served by geo on the OGC data
+collections `qc-lots-<slug>` / `qc-tod-<slug>` (consumed by immo, **not** a
+field of the immo graph). This distinction IS the anti-double-counting
+boundary (§4 of the geo-side contract).
 
-**MAPPING champ graphe :**
+---
+
+### KPI 7 — Densifying effect
+
+- **COMPLETE**: **computed before/after grid delta** — the effect is qualified
+  by the old↔new grid delta (densification / reduction / stable).
+- **PROVEN N-A**: **0 public notice + 0 MRC certificate 137.3**, no EEV
+  (zoning-evolution event) documented, after exhaustive **traced** search
+  `{source, date, result}`.
+- **UNKNOWN**: effect absent or `"inconnu"` **without proof**. The
+  **Vivier `inconnu` default ≠ N-A**.
+
+**Owner (verbatim, `SPEC_PALIER_RESOLUTION.md` §2 — relay only, unverified
+against main; file absent from `origin/main`)**: "documented EEV absence:
+**0 public notice + 0 MRC certificate 137.3** after exhaustive traced search."
+
+**Code status on main — not covered:** `ui/src/lib/palier/palier-matrix-client.ts:271`
+forces `kpi07` to `na` permanently (source `"structurel"`). It can never
+return COMPLETE. The grid-delta COMPLETE criterion above therefore has **no
+equivalent in main code** and is marked `not covered` (future criterion).
+Main's permanent `na` also carries no triple, so it does not meet the §1
+guardrail either.
+
+**MAPPING graph field:**
 - `packages/radar-domain/src/vivier/vivier-v2.ts:6-12` — enum
-  `vivierEffetDensifiantSchema = ["densifie","reduit","stable","inconnu"]` ;
-  `:63` défaut `.default("inconnu")`.
+  `vivierEffetDensifiantSchema = ["densifie","reduit","stable","inconnu"]`;
+  `:63` default `.default("inconnu")`.
 - `packages/radar-domain/src/signals/b-prime.ts:18` — `effetDensifiant:
-  "inconnu"` (type littéral : B′ ne qualifie JAMAIS l'effet ; toujours `inconnu`).
-- Preuve du critère COMPLET dans l'UI : `ui/src/lib/components/sources-map/
-  SourceConsole.svelte:179` — « Ne qualifie pas l'effet densifiant ; delta
-  ancien↔nouveau requis. »
-- **Constat :** le champ existe (`effet_densifiant`), mais sa valeur `"inconnu"`
-  (défaut Vivier et invariant B′) est **UNKNOWN**, jamais N-A. COMPLET exige le
-  calcul Δ grille, non porté par ce champ aujourd'hui.
+  "inconnu"` (literal type: B′ NEVER qualifies the effect; always `inconnu`).
+- Criterion proof in the UI: `ui/src/lib/components/sources-map/
+  SourceConsole.svelte:208` — "Ne qualifie pas l'effet densifiant ; delta
+  ancien↔nouveau requis."
+- **Finding:** the field exists (`effet_densifiant`), but its `"inconnu"`
+  value (Vivier default and B′ invariant) is **UNKNOWN**, never N-A.
+  COMPLETE requires the computed grid delta, which this field does not
+  carry today.
 
 ---
 
-### KPI 12 — Assignation lot ↔ zone
+### KPI 12 — Lot ↔ zone assignment
 
-- **COMPLET** : lot **joint à une zone**, provenance de jointure servie
+- **COMPLETE**: lot **joined to a zone**, join provenance served
   (`zoneCode` + `zoneJoin ∈ {"code","centroid"}`).
-- **N-A PROUVÉ** : **0 lot dans la zone**, prouvé par une requête rôle/cadastre
-  re-jouable (aligné `SPEC_PALIER_RESOLUTION.md` §3, zones 2 : « cohérence-lot-zone
-  N-A = 0 lot dans la zone »). **Frontière anti-double-comptage** : immo grave
-  le N-A SERVI en citant la source geo ; geo atteste l'absence-source
-  reproductible.
-- **UNKNOWN** : zone non résolue **sans** preuve (`ZoneVersionProvider` retourne
-  `null` → score 0 « honnête » — c'est un UNKNOWN de jointure, pas un N-A).
+- **PROVEN N-A**: **0 lot in the zone**, proven by a replayable
+  role/cadastre query (aligned with `SPEC_PALIER_RESOLUTION.md` §3, zone 2:
+  "lot-zone coherence N-A = 0 lot in the zone"). **Anti-double-counting
+  boundary**: immo records the SERVED N-A citing the geo source; geo attests
+  the reproducible source-absence.
+- **UNKNOWN**: zone unresolved **without** proof (`ZoneVersionProvider`
+  returns `null` → score 0 — this is a join UNKNOWN, not an N-A).
 
-**MAPPING champ graphe :**
-- **AUCUN CHAMP GRAPHE IMMO dédié.** L'assignation est une **jointure geo**
-  calculée à la volée, exposée en props geo servies :
-  `api/src/routes/geo-collections.ts:57-60` — `zoneCode`, `zoneJoin` (« "code" »
-  = code de zone porté par le lot | « "centroid" » = centroïde du lot dans le
-  polygone de zone).
-- Provider immo : `api/src/routes/geo-lots.ts:65-68` `ZoneVersionProvider(noLot,
-  citySlug) → ZoneVersionInput | null` ; `:62` « En production sans
-  `lot_zone_resolution` : retourne null → score 0 honnête ».
-- Enrichissement : `api/src/services/geo/lot-zone-enrichment.ts` (jointure lot↔zone).
+**MAPPING graph field:**
+- **NO DEDICATED IMMO GRAPH FIELD.** Assignment is a **geo join** computed on
+  the fly, exposed as served geo props:
+  `api/src/routes/geo-collections.ts:60-61` — `zoneCode`, `zoneJoin` ("code"
+  = zone code carried by the lot | "centroid" = lot centroid inside the zone
+  polygon).
+- Immo provider: `api/src/routes/geo-lots.ts:65-68` `ZoneVersionProvider(noLot,
+  citySlug) → ZoneVersionInput | null`; `:62` "In production without
+  `lot_zone_resolution`: returns null → score 0".
+- Enrichment: `api/src/services/geo/lot-zone-enrichment.ts` (lot↔zone join).
 
 ---
 
-### KPI 13 — Normes de zonage pliées au lot
+### KPI 13 — Zoning norms folded to the lot
 
-- **COMPLET** : **≥ 1** valeur de norme servie (nombre fini / texte réel) foldée
-  au lot.
-- **N-A PROUVÉ** : muni **sans grille / sans règlement structurel** — gisement de
-  normes épuisé et **tracé** (aligné owner « 5 Règlement / 3 Normes / 6
-  Usage-dom : sans grille / sans règlement structurel — gisement épuisé et
-  tracé », `SPEC_PALIER_RESOLUTION.md` §2). **Frontière** : immo grave le N-A en
-  citant la source geo/grille ; geo atteste l'absence-source.
-- **UNKNOWN** : aucune valeur servie **sans** preuve d'épuisement du gisement.
+- **COMPLETE**: **≥ 1** norm value served (finite number / real text) folded
+  to the lot.
+- **PROVEN N-A**: muni **without grid / without structural regulation** —
+  norm stock exhausted and **traced** (aligned with owner "5 Regulation / 3
+  Norms / 6 Usage-dom: without grid / without structural regulation — stock
+  exhausted and traced", `SPEC_PALIER_RESOLUTION.md` §2 — relay only,
+  unverified against main).
+- **UNKNOWN**: no value served **without** proof of stock exhaustion.
 
-**MAPPING champ graphe :**
-- **AUCUN CHAMP GRAPHE IMMO.** Normes **foldées au lot par geo**, mesurées via
-  `LOT_NORM_VALUE_KEYS` (props geo servies) :
+**Granularity gap in main code — not covered per-KPI:** `geoCellFor`
+(`ui/src/lib/palier/palier-matrix-client.ts:312-317`) maps KPI 13, 15, 16, 17
+to a single bulk `lotFields` state. The per-KPI criterion above is therefore
+not individually reflected in main code. The gap is assumed as-is; this spec
+keeps one criterion per KPI and marks the per-KPI code status `not covered`.
+
+**MAPPING graph field:**
+- **NO IMMO GRAPH FIELD.** Norms are **folded to the lot by geo**, measured
+  via `LOT_NORM_VALUE_KEYS` (served geo props):
   `api/src/services/geo/lot-fields-coverage.ts:37-45` —
   `hauteur_max_value`, `densite_value`, `frontage_min_value`,
   `superficie_min_value`, `marge_avant_min_value`, `marge_laterale_min_value`,
-  `marge_arriere_min_value`. Présence = **au moins UNE** valeur non nulle
+  `marge_arriere_min_value`. Presence = **at least ONE** non-null value
   (`:141`).
-- Source de zone de norme : `qc-zonage-norms-<slug>` (geo-collections.ts:55).
-- Rendu UI (normes ≠ réelles) : `ui/src/lib/components/maps/
-  lot-fiche-utils.ts:333-343` — « VERBATIM — jamais de valeur inventée ; ces
-  NORMES de grille sont distinctes de la façade/superficie réelles ».
+- Norm-zone source: `qc-zonage-norms-<slug>` (`geo-collections.ts:58`).
+- UI render (norms ≠ real values): `ui/src/lib/components/maps/
+  lot-fiche-utils.ts:333-343` — "VERBATIM — never an invented value; these
+  GRID NORMS are distinct from the real facade/surface".
 
 ---
 
 ### KPI 14 — Lots (immo-lots)
 
-- **COMPLET** : lot **servi** (identité cadastrale `noLot` réelle).
-- **N-A PROUVÉ** : **absence-source attestée reproductible** (le rôle / cadastre
-  ne porte pas de lot pour ce périmètre) — **frontière §4** : immo grave le N-A
-  SERVI en citant geo/rôle/cadastre ; geo atteste l'absence-source. **Pas de
-  double comptage.**
-- **UNKNOWN** : aucun lot servi **sans** attestation d'absence-source.
+- **COMPLETE**: lot **served** (real cadastral identity `noLot`).
+- **PROVEN N-A**: **reproducible attested source-absence** (the role /
+  cadastre carries no lot for this perimeter) — **boundary §4**: immo
+  records the SERVED N-A citing geo/role/cadastre; geo attests the
+  source-absence. **No double counting.**
+- **UNKNOWN**: no lot served **without** a source-absence attestation.
 
-**MAPPING champ graphe :**
-- **`noLot`** — champ graphe immo :
-  `packages/radar-domain/src/schemas/ontology/entities.ts:154` — `OntoLot.noLot:
-  z.string().min(1)` (clé cadastre autoritaire, NO_LOT, `~l.148-161`).
-- Collection geo servie : `qc-lots-<slug>` (`geo-lots.ts:21` `noLot` ;
-  `lots-client.ts:27,436` `LotProperties.noLot`). Dénominateur « lots servis » =
-  `numberMatched` exact (`lot-fields-coverage.ts:9,82`).
+**Code status on main — not covered:** `ui/src/lib/palier/palier-matrix-client.ts:273`
+forces `kpi14` to `unknown` permanently (source `"structurel"`). It can never
+return COMPLETE or N-A. The COMPLETE / N-A criteria above therefore have **no
+equivalent in main code** and are marked `not covered` (normative).
 
-**Population canonique (tranché conducteur + geo-archi) = (B) `OntoLot.noLot`**
-(entité/lot **SERVI**, couverture `qc-lots`). **COMPLET** = `OntoLot.noLot`
-présent + servi. **N-A** = attestation absence-source cadastre (voir
-`CONTRAT_ATTESTATION_ABSENCE_SOURCE`). **Mesuré via le dump entités Lot /
-`qc-lots`, PAS le dump `DesignationEvent`.** **(A) `no_lot@DesignationEvent`** =
-axe **événement** (assignation event → lot) → **KPI 12 (assignation) / recall**,
-**JAMAIS** mesuré sous 14 (dérive sémantique). **INVARIANT** : même population
-des 2 côtés (COMPLET / N-A / attestation), jamais de proxy. **HONNÊTETÉ** :
-`OntoLot` non peuplé sur la cohorte → **UNKNOWN**, jamais (A).
+**MAPPING graph field:**
+- **`noLot`** — immo graph field:
+  `packages/radar-domain/src/schemas/ontology/entities.ts:176` —
+  `OntoLot.noLot: z.string().min(1)` (authoritative cadastre key, NO_LOT).
+- Served geo data: `qc-lots-<slug>` (`geo-lots.ts:21` `noLot`;
+  `lots-client.ts:27,436` `LotProperties.noLot`). "Served lots" denominator =
+  exact `numberMatched` (`lot-fields-coverage.ts:9,82`).
+
+**Canonical population (conductor + geo-archi decision) = (B)
+`OntoLot.noLot`** (SERVED lot entity, `qc-lots` coverage). **COMPLETE** =
+present + served `OntoLot.noLot`. **N-A** = cadastre source-absence
+attestation (see `CONTRAT_ATTESTATION_ABSENCE_SOURCE`, PR #461 — **merge
+order: this spec first, PR #461 second**; see §5). **Measured via the Lot
+entity dump / `qc-lots`, NOT the `DesignationEvent` dump.** **(A)
+`no_lot@DesignationEvent`** = **event** axis (event → lot assignment) →
+**KPI 12 (assignment) / recall**, **NEVER** measured under 14 (semantic
+drift). **INVARIANT**: same population on both sides (COMPLETE / N-A /
+attestation), never a proxy. **CAVEAT**: `OntoLot` unpopulated on the
+cohort → **UNKNOWN**, never (A).
+
+**Axis (A) status on main — not covered:** `OntoDesignationEvent`
+(`entities.ts:120-133`) carries no `no_lot` field. The (A) axis does not exist
+in main and is not claimed as implemented; it is retained here only to forbid
+proxy misuse.
 
 ---
 
-### KPI 15 — Surface (superficie réelle du lot)
+### KPI 15 — Surface (real lot surface)
 
-- **COMPLET** : superficie réelle servie (nombre fini **> 0**).
-- **N-A PROUVÉ** : **frontière §4** — absence-source attestée (le rôle RL0302A ne
-  porte pas la superficie, et la géométrie publique est absente/non-polygone) via
-  requête re-jouable ; immo cite la source geo.
-- **UNKNOWN** : `superficieM2: null` **sans** attestation (défaut « honnête »).
+- **COMPLETE**: real surface served (finite number **> 0**).
+- **PROVEN N-A**: **boundary §4** — attested source-absence (role RL0302A
+  does not carry the surface, and public geometry is absent/non-polygon) via
+  replayable query; immo cites the geo source.
+- **UNKNOWN**: `superficieM2: null` **without** attestation.
 
-**MAPPING champ graphe :**
-- **`surface_m2`** (prop geo servie) → surfacé immo comme **`superficieM2`** :
-  - mesure : `api/src/services/geo/lot-fields-coverage.ts:49,136` — `surface_m2`
-    « aire réelle du lot (nombre fini > 0) ».
-  - client UI : `ui/src/lib/maps/lots-client.ts:87,500-502` — `superficieM2` ←
+**Granularity gap in main code — not covered per-KPI:** grouped under the
+bulk `lotFields` state with KPI 13, 16, 17 (`palier-matrix-client.ts:312-317`).
+
+**MAPPING graph field:**
+- **`surface_m2`** (served geo prop) → surfaced in immo as
+  **`superficieM2`**:
+  - measurement: `api/src/services/geo/lot-fields-coverage.ts:49,136` —
+    `surface_m2` "real lot area (finite number > 0)".
+  - UI client: `ui/src/lib/maps/lots-client.ts:87,500-502` — `superficieM2` ←
     `superficieM2 | surface_m2`.
-  - route lots : `api/src/routes/geo-lots.ts:23` — `superficieM2` **calculée
-    depuis la géométrie GeoJSON** (cadastre allégé MRNF, polygone) ; « Les
-    superficies du rôle (RL0302A) ne sont pas disponibles dans ce flux » ; `null`
-    si géométrie absente/non-polygone.
-  - scoring : `api/src/services/scoring/lot-potential.ts:82-83`
+  - lots route: `api/src/routes/geo-lots.ts:23` — `superficieM2` **computed
+    from GeoJSON geometry** (lightweight MRNF cadastre, polygon); "Role
+    surfaces (RL0302A) are not available in this stream"; `null` when
+    geometry absent/non-polygon.
+  - scoring: `api/src/services/scoring/lot-potential.ts:82-83`
     `LotVersionInput.superficieM2: number | null`.
-- **Constat :** **AUCUN CHAMP GRAPHE IMMO** dans l'ontologie — c'est une prop geo
-  servie (`surface_m2`), calculée géométriquement côté geo/route, consommée par
-  immo. Frontière §4 s'applique.
+- **Finding:** **NO IMMO GRAPH FIELD** in the ontology — this is a served geo
+  prop (`surface_m2`), computed geometrically on the geo/route side,
+  consumed by immo. Boundary §4 applies.
 
 ---
 
-### KPI 16 — Code postal
+### KPI 16 — Postal code
 
-- **COMPLET** : `code_postal` (FSA) servi, chaîne non vide.
-- **N-A PROUVÉ** : **frontière §4** — le rôle/adresses-source ne porte pas de code
-  postal pour ce lot, attesté par requête re-jouable ; immo cite la source geo.
-- **UNKNOWN** : `code_postal` vide/absent **sans** attestation.
+- **COMPLETE**: `code_postal` (FSA) served, non-empty string.
+- **PROVEN N-A**: **boundary §4** — the role/source addresses carry no
+  postal code for this lot, attested by a replayable query; immo cites the
+  geo source.
+- **UNKNOWN**: empty/absent `code_postal` **without** attestation.
 
-**MAPPING champ graphe :**
-- **`code_postal`** (prop geo servie, FSA) → **`codePostal`** :
-  - mesure : `api/src/services/geo/lot-fields-coverage.ts:54,140` — `code_postal`
-    « chaîne non vide (FSA) ».
-  - client UI : `ui/src/lib/maps/lots-client.ts:73,514` — `codePostal` ←
+**Granularity gap in main code — not covered per-KPI:** grouped under the
+bulk `lotFields` state with KPI 13, 15, 17 (`palier-matrix-client.ts:312-317`).
+
+**MAPPING graph field:**
+- **`code_postal`** (served geo prop, FSA) → **`codePostal`**:
+  - measurement: `api/src/services/geo/lot-fields-coverage.ts:54,140` —
+    `code_postal` "non-empty string (FSA)".
+  - UI client: `ui/src/lib/maps/lots-client.ts:73,514` — `codePostal` ←
     `code_postal`.
-  - rendu UI : `ui/src/lib/components/maps/CadastreMapView.svelte:359`
+  - UI render: `ui/src/lib/components/maps/CadastreMapView.svelte:359`
     `data-testid="lot-detail-code-postal"`.
-- **Constat :** **AUCUN CHAMP GRAPHE IMMO** dans l'ontologie
-  (`entities.ts` : `OntoLot`/`OntoAdresse` ne portent pas `codePostal`). C'est
-  une **prop geo servie** sur `qc-lots-<slug>`, consommée par immo. Voir §3
-  (scope CP).
+- **Finding:** **NO IMMO GRAPH FIELD** in the ontology
+  (`OntoLot`/`OntoAdresse` carry no `codePostal`). This is a **served geo
+  prop** on `qc-lots-<slug>`, consumed by immo. See §3 (CP scope).
 
 ---
 
-### KPI 17 — Adresse
+### KPI 17 — Address
 
-- **COMPLET** : `adresse` (civique) servie, chaîne non vide.
-- **N-A PROUVÉ** : **frontière §4** — « le rôle d'évaluation ne porte pas
-  d'adresse civique pour ce lot » (exemple owner geo-side, `SPEC_PALIER_
-  RESOLUTION.md` §4) → requête `<source>` re-jouable ; immo cite la source geo.
-- **UNKNOWN** : adresse vide/absente **sans** attestation.
+- **COMPLETE**: `adresse` (civic) served, non-empty string.
+- **PROVEN N-A**: **boundary §4** — "the role-evaluation carries no civic
+  address for this lot" (geo-side owner example, `SPEC_PALIER_RESOLUTION.md`
+  §4 — relay only, unverified against main) → replayable `<source>` query;
+  immo cites the geo source.
+- **UNKNOWN**: empty/absent address **without** attestation.
 
-**MAPPING champ graphe :**
-- **DEUX porteurs distincts** (à ne pas confondre) :
-  1. **prop geo servie `adresse`** (adresse foldée au lot) : mesure
-     `lot-fields-coverage.ts:53,139` ; client `lots-client.ts:67,506`.
-  2. **champ graphe immo `adresseComplete`** : `entities.ts:169` —
-     `OntoAdresse.adresseComplete: z.string().min(1)` (registry `adresses_qc`,
-     `idAdresse` clé provinciale `:169`, projection `LOCATED_AT` `lotIds`).
-- **Constat :** le KPI 17 SERVI mesuré côté couverture-lot est la **prop geo
-  `adresse`** ; l'ontologie immo dispose en plus d'une entité `OntoAdresse`
-  (registry). Le N-A relève de la frontière §4 (absence-source rôle/adresses).
+**Granularity gap in main code — not covered per-KPI:** grouped under the
+bulk `lotFields` state with KPI 13, 15, 16 (`palier-matrix-client.ts:312-317`).
+
+**MAPPING graph field:**
+- **TWO distinct bearers** (do not confuse):
+  1. **served geo prop `adresse`** (address folded to the lot): measurement
+     `lot-fields-coverage.ts:53,139`; client `lots-client.ts:67,506`.
+  2. **immo graph field `adresseComplete`**: `entities.ts:192` —
+     `OntoAdresse.adresseComplete: z.string().min(1)` (registry
+     `adresses_qc`, `idAdresse` provincial key, `LOCATED_AT` `lotIds`
+     projection).
+- **Finding:** the KPI 17 SERVED value measured on the lot-coverage side is
+  the **geo `adresse`** prop; the immo ontology additionally carries an
+  `OntoAdresse` entity (registry). N-A falls under boundary §4
+  (role/addresses source-absence).
 
 ---
 
 ### KPI 18 & 19 — TOD (transit-oriented development)
 
-- **COMPLET** : appartenance TOD servie (lot dans un périmètre TOD documenté).
-- **N-A PROUVÉ** : **hors périmètre TOD DOCUMENTÉ** (immo-side ; geo atteste la
-  donnée d'appartenance si requise). Owner verbatim
-  (`SPEC_PALIER_RESOLUTION.md` §2) : « TOD (18/19) : **hors périmètre** TOD
-  documenté (immo-side ; geo atteste la donnée d'appartenance si requise). »
-- **UNKNOWN** : `tod`/`inTod` absent **sans** documentation de périmètre. Le
-  **`inTod = false` par défaut ≠ N-A** (« false si inconnu — jamais inventé »,
+- **COMPLETE**: TOD membership served (lot inside a documented TOD perimeter).
+- **PROVEN N-A**: **documented out-of-scope TOD** (immo-side; geo attests the
+  membership data when required). Owner verbatim
+  (`SPEC_PALIER_RESOLUTION.md` §2 — relay only, unverified against main):
+  "TOD (18/19): **out of perimeter** of documented TOD (immo-side; geo
+  attests the membership data when required)."
+- **UNKNOWN**: absent `tod`/`inTod` **without** documented perimeter. The
+  **default `inTod = false` ≠ N-A** ("false if unknown — never invented",
   `lot-potential.ts:109`).
 
-**MAPPING champ graphe :**
-- **AUCUN CHAMP GRAPHE IMMO.** TOD est une **couche/prop geo** :
-  - couche : collection geo **`qc-tod-<slug>`** —
+**MAPPING graph field:**
+- **NO IMMO GRAPH FIELD.** TOD is a **geo layer/prop**:
+  - layer: geo data **`qc-tod-<slug>`** —
     `api/src/routes/source-coverage.ts:320` (`id.startsWith("qc-tod-")`),
-    `:957-960` (« servi » = collection `qc-tod-<slug>` dans le listing LIVE ;
-    sinon `absent`).
-  - prop lot : `api/src/routes/geo-collections.ts:67-69` — `tod` boolean
-    « UNIQUEMENT si la source lots porte déjà la donnée (`tod`/`inTod`/`in_tod`).
-    **Jamais fabriqué : les collections live n'ont pas de périmètre TOD
-    aujourd'hui → champ absent.** »
-  - client : `ui/src/lib/maps/lots-client.ts:52,486` — `tod?` ←
+    `:971-974` ("served" = `qc-tod-<slug>` collection in the LIVE listing;
+    otherwise `absent`).
+  - lot prop: `api/src/routes/geo-collections.ts:67-69` — `tod` boolean
+    "ONLY if the lots source already carries the data (`tod`/`inTod`/
+    `in_tod`). **Never fabricated: today's live data has no TOD perimeter →
+    field absent.**"
+  - client: `ui/src/lib/maps/lots-client.ts:52,486` — `tod?` ←
     `[tod, inTod, in_tod]`.
-  - scoring : `api/src/services/scoring/lot-potential.ts:106-109,238` — `inTod`
-    (bonus +1.0), défaut `false`, « jamais inventé ».
-- **Constat :** KPI **géo-spatial** (périmètre TOD = géométrie geo), **pas** un
-  champ du graphe immo. Voir §3 (scope TOD).
+  - scoring: `api/src/services/scoring/lot-potential.ts:106-109,238` — `inTod`
+    (+1.0 bonus), `false` default, "never invented".
+- **Finding:** GEO-SPATIAL KPI (TOD perimeter = geo geometry), **not** a
+  field of the immo graph. See §3 (TOD scope).
 
 ---
 
-### KPI 20 — Recall (+ précision) v3.4
+### KPI 20 — Recall (+ precision) v3.4
 
-- **COMPLET** : recall mesuré **avec sa précision** et `over_split` par groupe,
-  selon le contrat figé (recall = Σ matched / 85 ; plafond honnête 81/85).
-- **N-A PROUVÉ** : **0 event de référence sur l'ODJ** → **dénominateur immo
-  nul**. Owner (`SPEC_PALIER_RESOLUTION.md` §3) : « 20 Recall-v3.4 : N-A si 0
-  event de référence sur l'ODJ (dénominateur immo nul) ».
-- **UNKNOWN** : recall non mesuré alors qu'il existe ≥ 1 event de référence.
+- **COMPLETE**: recall measured **with its precision** and `over_split` per
+  group, per the frozen contract (recall = Σ matched / 85; honest cap 81/85).
+- **PROVEN N-A**: **0 reference events on the ODJ** → **null immo
+  denominator**. Owner (`SPEC_PALIER_RESOLUTION.md` §3 — relay only,
+  unverified against main): "20 Recall-v3.4: N-A if 0 reference events on the
+  ODJ (null immo denominator)".
+- **UNKNOWN**: recall unmeasured while ≥ 1 reference event exists.
 
-**Contrat de référence (FROZEN, non amendé ici) :**
+**Reference contract (FROZEN per its own branch, not amended here;
+UNVERIFIED — absent from `origin/main`, lives on `spec/recall-semantics`):**
 `docs/spec/CONTRAT_MESURE_RECALL_SET.md` (SHA `2335a7d`) —
-- clé d'identité exacte `(muni, source_url_norm, date_iso, crosswalked_type)`
-  (§1) ;
-- **dénominateur fixe = 85 DesignationEvents immo** (§2, §3.2) ;
-- **recall et précision reportés ENSEMBLE** — jamais recall seul (§4) ;
-- type via crosswalk `b9c121d` (non amendé).
+- exact identity key `(muni, source_url_norm, date_iso, crosswalked_type)` (§1);
+- **fixed denominator = 85 immo DesignationEvents** (§2, §3.2);
+- **recall and precision reported TOGETHER** — never recall alone (§4);
+- type via crosswalk `b9c121d` (living on `spec/crosswalk-taxonomie`,
+  also unverified until merged).
 
-**MAPPING champ graphe :** N/A « champ » — c'est une **mesure de jointure**, pas
-un attribut. Le dénominateur porte sur les **DesignationEvent** immo (entité
-graphe `OntoDesignationEvent`, cf. `entities.ts`), dénombrés par le contrat.
+**MAPPING graph field:** N/A "field" — this is a **join measure**, not an
+attribute. The denominator covers **immo DesignationEvents** (graph entity
+`OntoDesignationEvent`, cf. `entities.ts`), counted per the contract.
 
 ---
 
-## §3 — Résolution de scope : CP (16) et TOD (18/19)
+## §3 — Scope resolution: CP (16) and TOD (18/19)
 
-Question : ces KPI ont-ils un **champ dans le graphe immo** ?
+Question: do these KPIs have a **field in the immo graph**?
 
-| KPI | Champ graphe immo ? | Où vit la donnée | Nature |
+| KPI | Immo graph field? | Where the data lives | Nature |
 |---|---|---|---|
-| **16 Code postal** | **NON** (absent de `entities.ts`) | prop geo servie `code_postal` (FSA) sur `qc-lots-<slug>` ; surfacée `codePostal` (`lots-client.ts:73`) | **Attribut geo-servi** (rôle/adresses-source), frontière §4 |
-| **18/19 TOD** | **NON** (absent de `entities.ts`) | couche geo `qc-tod-<slug>` + prop lot `tod`/`inTod`/`in_tod` | **KPI GÉO-SPATIAL** (périmètre = géométrie, calculé côté geo) |
+| **16 Postal code** | **NO** (absent from `entities.ts`) | served geo prop `code_postal` (FSA) on `qc-lots-<slug>`; surfaced as `codePostal` (`lots-client.ts:73`) | **Served geo attribute** (role/source addresses), boundary §4 |
+| **18/19 TOD** | **NO** (absent from `entities.ts`) | geo layer `qc-tod-<slug>` + lot prop `tod`/`inTod`/`in_tod` | **GEO-SPATIAL KPI** (perimeter = geometry, computed geo-side) |
 
-**Tranche (fondée sur le code) :**
+**Ruling (code-grounded):**
 
-- **TOD (18/19) = KPI GÉO-SPATIAL, calculé côté geo, HORS graphe immo.** Le code
-  est explicite : périmètre = collection géographique `qc-tod-<slug>`
-  (`source-coverage.ts:957`), et la prop lot `tod` n'est servie que si la source
-  lots la porte déjà, **jamais fabriquée** (`geo-collections.ts:67-69`). Immo ne
-  possède AUCUN champ graphe TOD et ne doit pas en fabriquer. N-A = « hors
-  périmètre TOD documenté » ATTESTÉ côté geo (owner §2). **Le code TRANCHE :
-  géo-spatial, pas un champ manquant à peupler côté immo.**
+- **TOD (18/19) = GEO-SPATIAL KPI, computed geo-side, OUT of the immo
+  graph.** The code is explicit: the perimeter is the `qc-tod-<slug>`
+  geographic data (`source-coverage.ts:971`), and the lot `tod` prop is
+  served only when the lots source already carries it, **never fabricated**
+  (`geo-collections.ts:67-69`). Immo owns NO TOD graph field and must not
+  fabricate one. N-A = "documented out of TOD perimeter" ATTESTED geo-side
+  (owner §2, relay only). **The code RULES: geo-spatial, not a missing field
+  to populate immo-side.**
 
-- **CP (16) = attribut geo-servi, HORS graphe immo.** `code_postal` est servi par
-  geo sur la collection lots et consommé par immo (mesure + UI) ; il n'existe pas
-  dans l'ontologie immo. Ce n'est pas un calcul géo-spatial (c'est un attribut du
-  rôle/adresses) → relève de la **frontière §4** (immo grave le N-A servi en
-  citant geo ; geo atteste l'absence-source). ⚠ **SCOPE À CONFIRMER
-  geo-archi/conducteur** : faut-il **persister** `codePostal` dans le graphe immo
-  (`OntoLot`/`OntoAdresse`) ou rester en **consommation geo-servie** ? Le code
-  seul montre une consommation geo-servie mais ne dit pas si la persistance immo
-  est une cible ; à trancher owner/geo-archi.
+- **CP (16) = served geo attribute, OUT of the immo graph.** `code_postal`
+  is served by geo on the lots data and consumed by immo (measurement + UI);
+  it does not exist in the immo ontology. It is not a geo-spatial
+  computation (it is a role/addresses attribute) → falls under **boundary
+  §4** (immo records the SERVED N-A citing geo; geo attests the
+  source-absence). **Scope note — UNVERIFIED until geo-archi/conductor
+  confirms**: persist `codePostal` in the immo graph (`OntoLot`/
+  `OntoAdresse`) or stay on **served-geo consumption**? The code alone shows
+  served-geo consumption but does not say whether immo persistence is a
+  target; to be decided owner/geo-archi.
 
 ---
 
-## §4 — Table récapitulative (KPI → champ → critère N-A)
+## §4 — Summary table (KPI → field → N-A criterion)
 
-| KPI | Champ / porteur réel (`fichier:ligne`) | Champ graphe immo ? | Critère N-A PROUVÉ (owner-aligné) |
+| KPI | Real field / bearer (`file:line`) | Immo graph field? | PROVEN N-A criterion (owner-aligned) |
 |---|---|---|---|
-| **7 Effet-dens** | `vivier-v2.ts:6-12,63` `effet_densifiant` (défaut `inconnu`) ; `b-prime.ts:18` (invariant `inconnu`) | oui (valeur ≠ COMPLET) | 0 avis public + 0 certificat MRC 137.3, EEV non documenté, tracé |
-| **12 Lot↔zone** | `geo-collections.ts:57-60` `zoneCode`/`zoneJoin` ; `geo-lots.ts:65` `ZoneVersionProvider` | **non** (jointure geo) | 0 lot dans la zone, requête rôle/cadastre re-jouable (frontière §4) |
-| **13 Normes-pliées** | `lot-fields-coverage.ts:37-45` `LOT_NORM_VALUE_KEYS` | **non** (prop geo) | muni sans grille/règlement structurel, gisement épuisé + tracé |
-| **14 Lots** | `entities.ts:154` `OntoLot.noLot` | **OUI** `noLot` | absence-source rôle/cadastre attestée reproductible (frontière §4) |
-| **15 Surface** | `lot-fields-coverage.ts:49` `surface_m2` → `lots-client.ts:87` `superficieM2` ; `geo-lots.ts:23` (calc géométrie) | **non** (prop geo) | absence-source (RL0302A + géométrie absente) attestée (frontière §4) |
-| **16 Code postal** | `lot-fields-coverage.ts:54` `code_postal` → `lots-client.ts:73` `codePostal` | **non** (prop geo, ⚠ §3) | absence-source (rôle/adresses sans CP) attestée (frontière §4) |
-| **17 Adresse** | prop geo `adresse` (`lot-fields-coverage.ts:53`) **+** `entities.ts:169` `OntoAdresse.adresseComplete` | prop geo **et** entité `OntoAdresse` | absence-source (rôle sans adresse civique) attestée (frontière §4) |
-| **18/19 TOD** | couche geo `qc-tod-<slug>` (`source-coverage.ts:320,957`) ; prop `tod` (`geo-collections.ts:67`) | **non** (géo-spatial) | hors périmètre TOD documenté, attesté geo (owner §2) |
-| **20 Recall v3.4** | `CONTRAT_MESURE_RECALL_SET.md` (`2335a7d`), dénom. 85 | mesure (DesignationEvent) | 0 event de référence sur l'ODJ (dénominateur immo nul) |
+| **7 Densifying effect** | `vivier-v2.ts:6-12,63` `effet_densifiant` (default `inconnu`); `b-prime.ts:18` (`inconnu` invariant) | yes (value ≠ COMPLETE) | 0 public notice + 0 MRC certificate 137.3, no EEV, traced. **Code: KPI07 always `na` on main — `not covered`** |
+| **12 Lot↔zone** | `geo-collections.ts:60-61` `zoneCode`/`zoneJoin`; `geo-lots.ts:65` `ZoneVersionProvider` | **no** (geo join) | 0 lot in the zone, replayable role/cadastre query (boundary §4) |
+| **13 Folded norms** | `lot-fields-coverage.ts:37-45` `LOT_NORM_VALUE_KEYS` | **no** (geo prop) | muni without grid/structural regulation, stock exhausted + traced. **Code: bulk `lotFields` state — per-KPI `not covered`** |
+| **14 Lots** | `entities.ts:176` `OntoLot.noLot` | **YES** `noLot` | reproducible role/cadastre attested source-absence (boundary §4). **Code: KPI14 always `unknown` on main — `not covered`** |
+| **15 Surface** | `lot-fields-coverage.ts:49` `surface_m2` → `lots-client.ts:87` `superficieM2`; `geo-lots.ts:23` (geometry calc) | **no** (geo prop) | attested source-absence (RL0302A + absent geometry) (boundary §4). **Code: bulk state — per-KPI `not covered`** |
+| **16 Postal code** | `lot-fields-coverage.ts:54` `code_postal` → `lots-client.ts:73` `codePostal` | **no** (geo prop, ⚠ §3) | attested source-absence (role/addresses without CP) (boundary §4). **Code: bulk state — per-KPI `not covered`** |
+| **17 Address** | geo prop `adresse` (`lot-fields-coverage.ts:53`) **+** `entities.ts:192` `OntoAdresse.adresseComplete` | geo prop **and** `OntoAdresse` entity | attested source-absence (role without civic address) (boundary §4). **Code: bulk state — per-KPI `not covered`** |
+| **18/19 TOD** | geo layer `qc-tod-<slug>` (`source-coverage.ts:320,971`); prop `tod` (`geo-collections.ts:67-69`) | **no** (geo-spatial) | documented out of TOD perimeter, geo-attested (owner §2, relay only) |
+| **20 Recall v3.4** | `CONTRAT_MESURE_RECALL_SET.md` (`2335a7d`, **unverified** — absent from main), denom. 85 | measure (DesignationEvent) | 0 reference events on the ODJ (null immo denominator) |
 
 ---
 
-## §5 — OPEN (à trancher owner / geo-archi / conducteur)
+## §5 — OPEN (owner / geo-archi / conductor decisions)
 
-1. **✅ RÉSOLU (geo-archi/conducteur) — CP (16) :** **consommation geo-servie
-   confirmée** (`code_postal` sur `qc-lots-<slug>`) ; la **persistance immo**
-   (`OntoLot`/`OntoAdresse`) **n'est PAS requise** par le contrat.
-2. **⚠ SCOPE — TOD (18/19) :** confirmer que TOD reste **géo-spatial côté geo**
-   (position de ce document, fondée sur `qc-tod-<slug>` +
-   `geo-collections.ts:67-69`) et qu'immo n'a **pas** à peupler un champ TOD. Le
-   code TRANCHE en ce sens ; confirmation owner requise pour figer.
-3. **✅ RÉSOLU (geo-archi/conducteur) — Grille canonique :** grille =
-   `SPEC_PALIER_OWNERSHIP.md` §2/§3 (**numérotation confirmée** ; immo produit
-   **14** + **`OntoAdresse` 17** ; **12,13,15,16,17,18,19** geo-servis). Le cadrage
-   owner reste relayé par `SPEC_PALIER_RESOLUTION.md` §2/§3/§4 (geo-side) tant que
-   la copie canonique n'est pas physiquement dans ce checkout.
-4. **✅ RÉSOLU (geo-archi/conducteur) — KPI 7 COMPLET (Δ grille) :** COMPLET =
-   artefact **`4a-delta-grille`** (delta ancien↔nouveau de la grille), **PAS** le
-   champ `effet_densifiant = inconnu` (défaut B′/Vivier, qui reste **UNKNOWN**).
-5. **✅ RÉSOLU par `CONTRAT_ATTESTATION_ABSENCE_SOURCE.md` — Frontière §4 (14–17),
-   attestation d'absence-source :** la forme de validité (source autoritaire +
-   requête re-jouable + résultat + date) est gravée dans
-   `docs/spec/CONTRAT_ATTESTATION_ABSENCE_SOURCE.md`. **TBD résiduel** : geo
-   (LOT/ZONES) append la **requête concrète exacte** + la **version dataset**
-   cadastre/rôle par KPI (n'altère pas la forme de validité).
-6. **Recall (20) :** le contrat `2335a7d` fige le dénominateur à **85** ; l'ODJ
-   par muni doit exposer son dénominateur immo local pour distinguer N-A
-   (dénominateur nul) d'UNKNOWN (non mesuré) au niveau cellule.
+1. **RESOLVED (geo-archi/conductor) — CP (16):** **served-geo consumption
+   confirmed** (`code_postal` on `qc-lots-<slug>`); immo **persistence**
+   (`OntoLot`/`OntoAdresse`) is **NOT required** by the contract.
+2. **SCOPE — TOD (18/19):** confirm TOD stays **geo-spatial geo-side** (this
+   document's position, grounded on `qc-tod-<slug>` +
+   `geo-collections.ts:67-69`) and that immo has **no** TOD field to
+   populate. The code RULES in this direction; owner confirmation required to
+   freeze.
+3. **UNVERIFIED — Canonical grid:** grid =
+   `SPEC_PALIER_OWNERSHIP.md` §2/§3 (**numbering confirmed**; immo produces
+   **14** + **`OntoAdresse` 17**; **12,13,15,16,17,18,19** geo-served). The
+   file is **absent from `origin/main`**; the owner framing stays relayed by
+   `SPEC_PALIER_RESOLUTION.md` §2/§3/§4 (geo-side) until the canonical copy
+   is physically in the checkout. The earlier "RESOLVED" wording overstated
+   this; corrected to UNVERIFIED.
+4. **RESOLVED (geo-archi/conductor) — KPI 7 COMPLETE (grid delta):**
+   COMPLETE = **`4a-grid-delta`** artefact (old↔new grid delta), **NOT** the
+   `effet_densifiant = inconnu` field (B′/Vivier default, stays **UNKNOWN**).
+   **Code gap:** main has no such artefact; the criterion is `not covered`
+   by main (KPI07 always `na` — see §2).
+5. **PENDING — Boundary §4 (14–17), source-absence attestation:** the
+   validity form (authoritative source + replayable query + result + date) is
+   **drafted** in `docs/spec/CONTRAT_ATTESTATION_ABSENCE_SOURCE.md` (PR #461,
+   **draft — merge order: this spec first, PR #461 second**). **Residual
+   TBD**: geo (LOT/ZONES) appends the **exact concrete query** + **dataset
+   version** per KPI (does not alter the validity form).
+6. **Recall (20):** the `2335a7d` contract freezes the denominator at **85**
+   (**unverified — absent from `origin/main`**); each muni's ODJ must expose
+   its local immo denominator to distinguish N-A (null denominator) from
+   UNKNOWN (unmeasured) at cell level.
