@@ -277,11 +277,33 @@ describe("30-day signal reannotation", () => {
   it("derives the fallback unit from refs docSha, then sourceRef, then the act", () => {
     const base = { ...signal, id: "act-9", sourceRef: null, props: {} };
     expect(reannotationFallbackUnit({ ...base, props: { refs: [{ docSha: "  " }, { docSha: " doc-a " }] } }))
-      .toBe("doc-a");
+      .toBe("test-city:doc-a");
     expect(reannotationFallbackUnit({ ...base, props: { refs: [{ docSha: "doc-a" }] }, sourceRef: "doc-b" }))
-      .toBe("doc-a");
-    expect(reannotationFallbackUnit({ ...base, props: {}, sourceRef: " doc-b " })).toBe("doc-b");
-    expect(reannotationFallbackUnit(base)).toBe("act-9");
+      .toBe("test-city:doc-a");
+    expect(reannotationFallbackUnit({ ...base, props: {}, sourceRef: " doc-b " })).toBe("test-city:doc-b");
+    expect(reannotationFallbackUnit(base)).toBe("test-city:act-9");
+  });
+
+  it("qualifies every fallback-unit branch by city: the same id, sourceRef or docSha in two cities is two units", () => {
+    const withDoc = { ...signal, id: "shared-id", sourceRef: "shared-ref",
+      props: { refs: [{ docSha: "shared-sha" }] } };
+    const withRef = { ...signal, id: "shared-id", sourceRef: "shared-ref", props: {} };
+    const orphan = { ...signal, id: "shared-id", sourceRef: null, props: {} };
+    const inOther = (act: ReannotationSignal): ReannotationSignal => ({ ...act, citySlug: "other-city" });
+    // Same unit key inside one city.
+    expect(reannotationFallbackUnit(withDoc)).toBe("test-city:shared-sha");
+    expect(reannotationFallbackUnit(withRef)).toBe("test-city:shared-ref");
+    expect(reannotationFallbackUnit(orphan)).toBe("test-city:shared-id");
+    // The same values in another city never collide.
+    expect(reannotationFallbackUnit(inOther(withDoc))).toBe("other-city:shared-sha");
+    expect(reannotationFallbackUnit(inOther(withRef))).toBe("other-city:shared-ref");
+    expect(reannotationFallbackUnit(inOther(orphan))).toBe("other-city:shared-id");
+    // ... and the gate counts them as two cap slots.
+    const gate = createRefreshFallbackGate({ maxDocuments: 2 });
+    expect(gate.admit(reannotationFallbackUnit(withDoc))).toBe(true);
+    expect(gate.admit(reannotationFallbackUnit(inOther(withDoc)))).toBe(true);
+    expect(gate.admit("test-city:another")).toBe(false);
+    expect(gate.stats()).toMatchObject({ documents: 2, refused: 1 });
   });
 
   it("parses REANNOTATION_SINCE_DAYS (default 30) and PIPELINE_RUN_ID explicitly", () => {
