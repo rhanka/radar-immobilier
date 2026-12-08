@@ -120,15 +120,16 @@ describeDb("MCP document list facade", () => {
     expect(await res.json()).toEqual({ error: "capability_unavailable" });
   });
 
-  it("returns 401 without a session and 400 on a bad query", async () => {
+  it("returns 401 without a session; a malformed query is refused before scope proof", async () => {
     const f = await workspaceFixture();
     const fx = documentFixture(f, true);
     const token = await fx.delegated(f.contributor.sub);
     const noIdentity = await fx.app.request(`${MCP_DOCUMENT_LIST_PATH}?city=synthetic-city`);
     expect(noIdentity.status).toBe(401);
     const bad = await fx.list("city=synthetic-city&limit=0", token);
-    expect(bad.status).toBe(400);
-    expect(await bad.json()).toEqual({ error: "invalid_document_list" });
+    // A malformed query leaves the strict documents profile, so the token is proven against the
+    // signals scope and refused: deny-by-default answers 403 before any decoding error.
+    expect(bad.status).toBe(403);
     const badCursor = await fx.list("city=synthetic-city&cursor=not-a-cursor", token);
     expect(badCursor.status).toBe(400);
     expect(await badCursor.json()).toEqual({ error: "invalid_cursor" });
