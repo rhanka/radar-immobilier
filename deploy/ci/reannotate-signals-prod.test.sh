@@ -60,7 +60,7 @@ EOF
 }
 
 write_base_job() {
-  local out="$1" mode="${2:-two-step}" fb_provider="${3:-muse}" fb_model="${4:-muse-wonder-1.0}" classify_model="${5:-gpt-6.2-astra}"
+  local out="$1" mode="${2:-two-step}" fb_provider="${3:-gemini}" fb_model="${4:-gemini-4-hydrogen}" classify_model="${5:-gpt-6.2-astra}"
   cat > "$out" <<EOF
 {
   "apiVersion": "batch/v1",
@@ -145,7 +145,7 @@ fi
 
 # 3. Refuses CronJob with REFRESH_CLASSIFY_MODE=off before creating any Job.
 S3="$TMP/s3"; mkdir -p "$S3"
-write_base_job "$S3/base-job.json" "off" "muse" "muse-wonder-1.0"
+write_base_job "$S3/base-job.json" "off" "gemini" "gemini-4-hydrogen"
 if FAKE_KUBECTL_STATE="$S3" KUBECTL="$TMP/bin/kubectl" REANNOTATION_MODE="dry-run" bash "$SCRIPT" >"$S3/out.txt" 2>&1; then
   bad "off classify mode on CronJob was accepted"
 elif [[ ! -f "$S3/created-job.json" ]] && grep -Fq "CronJob contract mismatch" "$S3/out.txt"; then
@@ -154,19 +154,30 @@ else
   bad "off mode refusal ($(cat "$S3/out.txt"))"
 fi
 
-# 4. Refuses CronJob with gemini fallback or stale gpt-6-astra before creating any Job.
+# 4. Refuses CronJob with a fallback other than gemini/gemini-4-hydrogen (former
+#    Muse Wonder, Flash) or stale gpt-6-astra before creating any Job.
 S4="$TMP/s4"; mkdir -p "$S4"
-write_base_job "$S4/base-job.json" "two-step" "gemini" "gemini-3.8-flash"
+write_base_job "$S4/base-job.json" "two-step" "muse" "muse-wonder-1.0"
 if FAKE_KUBECTL_STATE="$S4" KUBECTL="$TMP/bin/kubectl" REANNOTATION_MODE="dry-run" bash "$SCRIPT" >"$S4/out.txt" 2>&1; then
-  bad "gemini fallback on CronJob was accepted"
+  bad "muse fallback on CronJob was accepted"
 elif [[ ! -f "$S4/created-job.json" ]] && grep -Fq "CronJob contract mismatch" "$S4/out.txt"; then
-  ok "refuses CronJob with gemini fallback before creating Job"
+  ok "refuses CronJob with muse fallback before creating Job"
 else
-  bad "gemini fallback refusal ($(cat "$S4/out.txt"))"
+  bad "muse fallback refusal ($(cat "$S4/out.txt"))"
+fi
+
+S4a="$TMP/s4a"; mkdir -p "$S4a"
+write_base_job "$S4a/base-job.json" "two-step" "gemini" "gemini-3.8-flash"
+if FAKE_KUBECTL_STATE="$S4a" KUBECTL="$TMP/bin/kubectl" REANNOTATION_MODE="dry-run" bash "$SCRIPT" >"$S4a/out.txt" 2>&1; then
+  bad "gemini-3.8-flash fallback on CronJob was accepted"
+elif [[ ! -f "$S4a/created-job.json" ]] && grep -Fq "CronJob contract mismatch" "$S4a/out.txt"; then
+  ok "refuses CronJob with gemini-3.8-flash fallback before creating Job"
+else
+  bad "gemini-3.8-flash fallback refusal ($(cat "$S4a/out.txt"))"
 fi
 
 S4b="$TMP/s4b"; mkdir -p "$S4b"
-write_base_job "$S4b/base-job.json" "two-step" "muse" "muse-wonder-1.0" "gpt-6-astra"
+write_base_job "$S4b/base-job.json" "two-step" "gemini" "gemini-4-hydrogen" "gpt-6-astra"
 if FAKE_KUBECTL_STATE="$S4b" KUBECTL="$TMP/bin/kubectl" REANNOTATION_MODE="dry-run" bash "$SCRIPT" >"$S4b/out.txt" 2>&1; then
   bad "stale gpt-6-astra on CronJob was accepted"
 elif [[ ! -f "$S4b/created-job.json" ]] && grep -Fq "CronJob contract mismatch" "$S4b/out.txt"; then
