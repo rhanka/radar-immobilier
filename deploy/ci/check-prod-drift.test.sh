@@ -195,7 +195,7 @@ grep -Fq "DRIFT (ConfigMap/immo-mcp-config, data.IMMO_MCP_SIGNALS_WRITE_ENABLED)
 echo "ok: ConfigMap drift reports clear (object, field) summary"
 
 run_case env FAKE_CAN_I_SECRETS=no
-grep -Fq "INFO Deployment/radar-api bindings match the manifest (34 env, 1 envFrom" "$TMP/out"
+grep -Fq "INFO Deployment/radar-api bindings match the manifest (36 env, 1 envFrom" "$TMP/out"
 grep -Fq "INFO Deployment/radar-immo-mcp bindings match the manifest" "$TMP/out"
 grep -Fq "declared env/envFrom bindings live on 3 Deployment(s)" "$TMP/out"
 echo "ok: clean run checks the declared bindings of the 3 Deployments the prod CD rolls"
