@@ -27,7 +27,7 @@
    * expose seulement les côtés gauche/droite; le bottom sheet reste dépendant
    * d'une vague DS ultérieure. Sur desktop (md+), Card DS.
    */
-  import { X, MapPin, Star, Info, ExternalLink, MessageSquare } from "@lucide/svelte";
+  import { X, MapPin, Star, Info, ExternalLink } from "@lucide/svelte";
   import { Badge, Card, Drawer } from "@sentropic/design-system-svelte";
   import type { LotFeature } from "$lib/maps/lots-client.js";
   import {
@@ -46,11 +46,9 @@
     activeMarketMark,
     activePipelineMark,
     createProspectMark,
-    createProspectNote,
     fetchProspectLotState,
     prospectStatusLabel,
     type ProspectMark,
-    type ProspectNote,
     type ProspectMode,
     type PipelineStatus,
   } from "$lib/prospect/prospect-marks-client.js";
@@ -61,6 +59,8 @@
     proofStatusLabel,
     publicAuditUrl,
     readinessLabel,
+    AUDIT_NOT_COVERED_LABEL,
+    AUDIT_NOT_COVERED_HINT,
   } from "$lib/maps/geo-provenance.js";
 
   // ── Props ────────────────────────────────────────────────────────────────────
@@ -143,7 +143,6 @@
   let prospectLoading = false;
   let prospectError: string | null = null;
   let prospectMarks: ProspectMark[] = [];
-  let prospectNotes: ProspectNote[] = [];
   let prospectRequestKey = "";
 
   $: citySlug = lot?.properties.citySlug ?? "";
@@ -156,9 +155,6 @@
   $: drawerOpen = lot !== null;
   $: pipelineMark = activePipelineMark(prospectMarks);
   $: marketMark = activeMarketMark(prospectMarks);
-  $: latestNotes = [...prospectNotes]
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-    .slice(0, 3);
 
   $: {
     const key = noLot && citySlug ? `${citySlug}::${noLot}` : "";
@@ -168,7 +164,6 @@
     } else if (!key && prospectRequestKey) {
       prospectRequestKey = "";
       prospectMarks = [];
-      prospectNotes = [];
       prospectError = null;
       prospectLoading = false;
     }
@@ -196,11 +191,9 @@
       const state = await fetchProspectLotState(noLotValue, citySlugValue);
       if (prospectRequestKey !== `${citySlugValue}::${noLotValue}`) return;
       prospectMarks = state.marks;
-      prospectNotes = state.notes;
     } catch (e) {
       if (prospectRequestKey !== `${citySlugValue}::${noLotValue}`) return;
       prospectMarks = [];
-      prospectNotes = [];
       prospectError = e instanceof Error ? e.message : "Marquage indisponible";
     } finally {
       if (prospectRequestKey === `${citySlugValue}::${noLotValue}`) {
@@ -209,9 +202,8 @@
     }
   }
 
-  // ── Écriture marquage (append-only, gatée allowMarquage) ────────────────────
+  // ── Écriture marquage pipeline/marché (append-only, gatée allowMarquage) ────
   let prospectSaving = false;
-  let noteDraft = "";
 
   const PIPELINE_ACTIONS: Array<{ statut: PipelineStatus; label: string }> = [
     { statut: "favori", label: "Favori" },
@@ -248,21 +240,6 @@
     }
   }
 
-  async function submitNote(): Promise<void> {
-    const body = noteDraft.trim();
-    if (!allowMarquage || !body || !noLot || !citySlug || prospectSaving) return;
-    prospectSaving = true;
-    prospectError = null;
-    try {
-      await createProspectNote({ noLot, citySlug, body, mode, ...(lotVersionId ? { lotVersionId } : {}) });
-      noteDraft = "";
-      await loadProspectState(noLot, citySlug);
-    } catch (e) {
-      prospectError = e instanceof Error ? e.message : "Note échouée";
-    } finally {
-      prospectSaving = false;
-    }
-  }
 </script>
 
 {#if lot}
@@ -586,14 +563,14 @@
         {/if}
       </section>
 
-      {#if proof || provenance}
-        <section aria-labelledby="section-audit" data-testid="fiche-audit">
-          <h3
-            id="section-audit"
-            class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500"
-          >
-            Audit des sources
-          </h3>
+      <section aria-labelledby="section-audit" data-testid="fiche-audit">
+        <h3
+          id="section-audit"
+          class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500"
+        >
+          Audit des sources
+        </h3>
+        {#if proof || provenance}
           <div class="space-y-3 rounded-lg border border-slate-100 bg-white px-3 py-2 text-sm">
             {#if proof}
               <div data-testid="fiche-proof">
@@ -650,17 +627,24 @@
               </div>
             {/if}
           </div>
-        </section>
-      {/if}
+        {:else}
+          <div
+            class="flex items-start gap-2 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs text-slate-500"
+            data-testid="fiche-audit-empty"
+          >
+            <Info class="h-3.5 w-3.5 shrink-0 mt-0.5 text-slate-400" aria-hidden="true" />
+            <p><span class="font-semibold text-slate-600">{AUDIT_NOT_COVERED_LABEL}</span> — {AUDIT_NOT_COVERED_HINT}</p>
+          </div>
+        {/if}
+      </section>
 
-      <!-- Section Marquage équipe + notes (CS-L3) ─────────────────────────── -->
-      <section aria-labelledby="section-notes">
+      <!-- Section Marquage équipe (CS-L3) ─────────────────────────────────── -->
+      <section aria-labelledby="section-marquage">
         <h3
-          id="section-notes"
-          class="mb-2 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-slate-500"
+          id="section-marquage"
+          class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500"
         >
-          <MessageSquare class="h-3.5 w-3.5 text-teal-600 shrink-0" aria-hidden="true" />
-          Marquage équipe & notes
+          Marquage équipe
         </h3>
 
         {#if !citySlug}
@@ -675,14 +659,14 @@
             class="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs text-slate-400"
             data-testid="fiche-prospect-loading"
           >
-            Chargement des marques et notes…
+            Chargement des marques…
           </div>
         {:else if prospectError}
           <div
             class="rounded-lg border border-amber-100 bg-amber-50 px-3 py-2 text-xs text-amber-800"
             data-testid="fiche-prospect-error"
           >
-            Marquage/notes indisponibles — {prospectError}.
+            Marquage indisponible — {prospectError}.
           </div>
         {:else}
           <div class="space-y-3" data-testid="fiche-prospect-state">
@@ -697,25 +681,7 @@
               {#if marketMark}
                 <Badge tone="warning" class="text-xs">Marché : {prospectStatusLabel(marketMark.statut)}</Badge>
               {/if}
-              <Badge tone="neutral" class="text-xs">{prospectNotes.length} note{prospectNotes.length !== 1 ? "s" : ""}</Badge>
             </div>
-
-            {#if latestNotes.length > 0}
-              <ul class="space-y-1.5" aria-label="Dernières notes équipe">
-                {#each latestNotes as note (note.id)}
-                  <li class="rounded-lg border border-slate-100 bg-white px-3 py-2 text-xs text-slate-600">
-                    <p class="whitespace-pre-wrap leading-snug">{note.body}</p>
-                    <p class="mt-1 text-[11px] text-slate-400">
-                      {new Date(note.createdAt).toLocaleString("fr-CA")} · {note.mode === "simulation" ? "simulation" : "réel"}
-                    </p>
-                  </li>
-                {/each}
-              </ul>
-            {:else}
-              <p class="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-400 italic">
-                Aucune note pour ce lot.
-              </p>
-            {/if}
 
             {#if allowMarquage}
               <div class="space-y-2 border-t border-slate-100 pt-2" data-testid="fiche-prospect-edit">
@@ -741,37 +707,18 @@
                 </div>
                 {#if !lotVersionId}
                   <p class="text-[11px] text-slate-400 italic" data-testid="fiche-prospect-no-version">
-                    Statuts désactivés : ce lot n'expose pas encore son identifiant de version (lotVersionId) côté collection geo. Les notes restent possibles.
+                    Statuts pipeline/marché désactivés : ce lot n'expose pas encore son identifiant de version (lotVersionId) côté collection geo.
                   </p>
                 {/if}
-                <div class="space-y-1">
-                  <textarea
-                    class="w-full resize-none rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-700 focus:border-teal-400 focus:outline-none"
-                    rows="2"
-                    placeholder="Ajouter une note d'équipe…"
-                    bind:value={noteDraft}
-                    disabled={prospectSaving}
-                    aria-label="Note d'équipe"
-                  ></textarea>
-                  <div class="flex justify-end">
-                    <button
-                      type="button"
-                      class="rounded-md bg-teal-600 px-3 py-1 text-xs font-medium text-white transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-40"
-                      disabled={!noteDraft.trim() || prospectSaving}
-                      on:click={submitNote}
-                    >
-                      {prospectSaving ? "Enregistrement…" : "Ajouter la note"}
-                    </button>
-                  </div>
-                </div>
               </div>
             {:else}
               <p class="text-xs text-slate-400" data-testid="fiche-prospect-readonly">
-                Édition réservée au poste de prospection.
+                Marquage pipeline/marché réservé au poste de prospection.
               </p>
             {/if}
           </div>
         {/if}
+
       </section>
 
       <!-- Section Lien Google Maps ─────────────────────────────────────────── -->

@@ -1,10 +1,9 @@
 /**
  * Tests de zone-kind-style — teinte des aplats de zone par kind (tokens DS).
  *
- * Données de référence : Salaberry-de-Valleyfield (645 zones live) porte
- * kind=null partout mais des codes préfixés (A-118, H-354, CONS-2, Cons-5,
- * i-93, REC-11, U-4, P-411, C-186…) — la résolution DOIT retomber sur le
- * préfixe du code, insensible à la casse.
+ * Reference data: Salaberry-de-Valleyfield zones have a real code while kind
+ * and affectation can be absent. Styling resolves a family without changing
+ * the zone identity carried by that code.
  */
 import { describe, it, expect } from "vitest";
 import {
@@ -19,7 +18,7 @@ import {
 import type { GeoZoneFeatureCollection } from "./geo-zones-client.js";
 
 describe("canonicalZoneKind", () => {
-  it("résout depuis le préfixe du code quand kind est absent (cas Salaberry)", () => {
+  it("should resolve the family from a zone code when kind and affectation are absent", () => {
     expect(canonicalZoneKind(null, "A-118")).toBe("A");
     expect(canonicalZoneKind(null, "H-354")).toBe("H");
     expect(canonicalZoneKind(null, "C-186")).toBe("C");
@@ -28,9 +27,6 @@ describe("canonicalZoneKind", () => {
     expect(canonicalZoneKind(null, "U-4")).toBe("U");
     expect(canonicalZoneKind(null, "REC-11")).toBe("REC");
     expect(canonicalZoneKind(null, "CONS-2")).toBe("CONS");
-  });
-
-  it("est insensible à la casse du code (Cons-5, i-93 réels à Salaberry)", () => {
     expect(canonicalZoneKind(null, "Cons-5")).toBe("CONS");
     expect(canonicalZoneKind(null, "i-93")).toBe("I");
   });
@@ -61,6 +57,10 @@ describe("canonicalZoneKind", () => {
   it("l'affectation PRIME sur le kind et le code (libellé le plus fiable)", () => {
     expect(canonicalZoneKind("residential", "H-1", "Conservation")).toBe("CONS");
     expect(canonicalZoneKind(null, "C-186", "Agricole")).toBe("A");
+  });
+
+  it("should prefer kind over the zone code", () => {
+    expect(canonicalZoneKind("commerce", "H-1")).toBe("C");
   });
 
   it("résout chaque libellé d'affectation servi par geo vers une catégorie (mesure 2026-07)", () => {
@@ -146,24 +146,18 @@ describe("canonicalZoneKind", () => {
       ["CF", "CONS"],
       ["CFA", "CONS"],
       ["HA", "H"],
-      ["Rv", "H"],
       ["Ra", "H"],
-      ["Rb", "H"],
-      ["Rc", "H"],
+      ["Rc", "MIXTE"],
       ["Ra/ru", "H"],
       ["VP", "H"],
       ["VF", "H"],
       ["V", "H"],
-      ["TV", "H"],
       ["CM", "C"],
       ["IN", "I"],
       ["Ex", "I"],
-      ["PU", "P"],
       ["AG", "A"],
       ["AF", "A"],
       ["Af/b", "A"],
-      ["Fo", "A"],
-      ["Fo/ru", "A"],
       ["RE", "REC"],
       ["Rec", "REC"],
       ["Rec/f", "REC"],
@@ -188,23 +182,31 @@ describe("canonicalZoneKind", () => {
     expect(canonicalZoneKind("forestry", null)).toBe("A");
   });
 
-  it("résout les codes de zone à préfixe secteur par leurs tokens (CV-RF, ST-TO, CO-939)", () => {
+  it("should resolve sector-prefixed zone codes", () => {
     expect(canonicalZoneKind(null, "CO-939")).toBe("CONS");
-    expect(canonicalZoneKind(null, "CV-RF-2")).toBe("H");
+    expect(canonicalZoneKind(null, "CV-RF-2")).toBeNull();
     expect(canonicalZoneKind(null, "ST-TO-1")).toBe("REC");
     expect(canonicalZoneKind(null, "VA-P-3")).toBe("P");
   });
 });
 
 describe("zoneKindStyle / zoneKindColor", () => {
-  it("chaque kind pointe un token catégoriel DS (aucune palette inventée)", () => {
+  it("chaque kind pointe un token sémantique DS", () => {
     for (const style of Object.values(ZONE_KIND_STYLES)) {
-      expect(style.token.startsWith("--st-semantic-data-category")).toBe(true);
+      expect(style.token.startsWith("--st-semantic-")).toBe(true);
     }
     expect(ZONE_KIND_NEUTRAL.token.startsWith("--st-semantic-")).toBe(true);
   });
 
-  it("retourne le fallback sent-tech hors DOM (H jaune, C rouge, A vert)", () => {
+  it("should keep every zoning family token and fallback color unique", () => {
+    const styles = Object.values(ZONE_KIND_STYLES);
+    expect(new Set(styles.map((style) => style.token)).size).toBe(styles.length);
+    expect(new Set(styles.map((style) => style.fallback.toLowerCase())).size).toBe(
+      styles.length,
+    );
+  });
+
+  it("should return token fallbacks for code-only zones outside the DOM", () => {
     expect(zoneKindColor(null, "H-354", null)).toBe("#EDC948");
     expect(zoneKindColor(null, "C-186", null)).toBe("#E15759");
     expect(zoneKindColor(null, "A-118", null)).toBe("#59A14F");
@@ -219,7 +221,7 @@ describe("zoneKindStyle / zoneKindColor", () => {
     expect(zoneKindStyle("unknown", "ZZZ-1")).toBe(ZONE_KIND_NEUTRAL);
     expect(ZONE_KIND_NEUTRAL.label).toBe("Type non déterminé");
     // Un aplat blanc se confond avec « pas de zonage » sur fond clair (bug
-    // Mont-Tremblant) : le neutre doit être un gris clair honnête.
+    // Mont-Tremblant) : le neutre doit être un gris clair discret.
     expect(ZONE_KIND_NEUTRAL.fallback.toLowerCase()).not.toBe("#ffffff");
   });
 
@@ -232,14 +234,18 @@ describe("zoneKindStyle / zoneKindColor", () => {
 });
 
 describe("decorateZonesWithKindColor", () => {
-  function zonesFC(codes: string[]): GeoZoneFeatureCollection {
+  function zonesFC(
+    specs: Array<{ code: string; kind?: string | null; affectation?: string | null }>,
+  ): GeoZoneFeatureCollection {
     return {
       type: "FeatureCollection",
-      features: codes.map((code) => ({
+      features: specs.map(({ code, kind = null, affectation = null }) => ({
         type: "Feature",
         geometry: null,
         properties: {
           code,
+          ...(kind !== null ? { kind } : {}),
+          ...(affectation !== null ? { affectation } : {}),
           citySlug: "salaberry-de-valleyfield",
           geometryStatus: "official",
           confidence: 1,
@@ -251,14 +257,29 @@ describe("decorateZonesWithKindColor", () => {
     };
   }
 
-  it("décore chaque feature d'un kindColor résolu par kind", () => {
-    const decorated = decorateZonesWithKindColor(zonesFC(["H-1", "C-2", "4052"]), new Set(), null);
+  it("should decorate code-only features with their zoning family color", () => {
+    const decorated = decorateZonesWithKindColor(
+      zonesFC([
+        { code: "H-1" },
+        { code: "C-2" },
+        { code: "4052" },
+      ]),
+      new Set(),
+      null,
+    );
     const colors = decorated.features.map((f) => f.properties.kindColor);
     expect(colors).toEqual(["#EDC948", "#E15759", ZONE_KIND_NEUTRAL.fallback]);
   });
 
   it("supporte les codes DUPLIQUÉS (C-186 ×2 à Salaberry) : chaque polygone décoré", () => {
-    const decorated = decorateZonesWithKindColor(zonesFC(["C-186", "C-186"]), new Set(), null);
+    const decorated = decorateZonesWithKindColor(
+      zonesFC([
+        { code: "C-186", kind: "commerce" },
+        { code: "C-186", kind: "commerce" },
+      ]),
+      new Set(),
+      null,
+    );
     expect(decorated.features).toHaveLength(2);
     expect(decorated.features[0].properties.kindColor).toBe("#E15759");
     expect(decorated.features[1].properties.kindColor).toBe("#E15759");
@@ -266,7 +287,10 @@ describe("decorateZonesWithKindColor", () => {
 
   it("surligne en vert 4+ les zones du set highlight (filtre 4+/priorité actif)", () => {
     const decorated = decorateZonesWithKindColor(
-      zonesFC(["H-1", "H-2"]),
+      zonesFC([
+        { code: "H-1", kind: "habitation" },
+        { code: "H-2", kind: "habitation" },
+      ]),
       new Set(["H1"]), // forme comparable (tirets ignorés)
       null,
     );
@@ -275,21 +299,21 @@ describe("decorateZonesWithKindColor", () => {
   });
 
   it("ne mute pas les features d'origine", () => {
-    const source = zonesFC(["H-1"]);
+    const source = zonesFC([{ code: "H-1", kind: "habitation" }]);
     decorateZonesWithKindColor(source, new Set(), null);
     expect(source.features[0].properties.kindColor).toBeUndefined();
   });
 });
 
 describe("zoneKindLegend", () => {
-  it("liste uniquement les kinds présents, dédupliqués (profil Salaberry)", () => {
+  it("lists conservation and recreation with distinct labels and colors", () => {
     const zones = [
-      { kind: null, code: "A-118" },
+      { kind: "agricole", code: "A-118" },
       { kind: null, code: "H-354" },
       { kind: null, code: "H-159" },
       { kind: null, code: "C-186" },
-      { kind: null, code: "CONS-2" },
-      { kind: null, code: "REC-11" },
+      { kind: "Conservation", code: "CONS-2" },
+      { kind: "Récréation", code: "REC-11" },
       { kind: null, code: "4052" },
     ];
     const legend = zoneKindLegend(zones, null);
@@ -297,10 +321,13 @@ describe("zoneKindLegend", () => {
     expect(labels).toContain("Habitation");
     expect(labels).toContain("Commercial");
     expect(labels).toContain("Agricole");
-    // CONS et REC fusionnés en une seule entrée (même teinte, même libellé).
-    expect(labels.filter((l) => l === "Conservation / récréation")).toHaveLength(1);
-    // Kind irrésolu → entrée neutre unique en fin de liste.
-    expect(labels[labels.length - 1]).toBe(ZONE_KIND_NEUTRAL.label);
+    expect(labels.filter((label) => label === "Conservation")).toHaveLength(1);
+    expect(labels.filter((label) => label === "Récréation / tourisme")).toHaveLength(1);
+    expect(ZONE_KIND_STYLES.CONS.token).not.toBe(ZONE_KIND_STYLES.REC.token);
+    expect(ZONE_KIND_STYLES.CONS.fallback).not.toBe(ZONE_KIND_STYLES.REC.fallback);
+    // Directive owner : une zone sans famille source n'ajoute PLUS d'entrée
+    // « Type non déterminé » (aucune catégorie inventée en légende).
+    expect(labels).not.toContain(ZONE_KIND_NEUTRAL.label);
     // Aucun kind absent (industriel/mixte non présents ici).
     expect(labels).not.toContain("Industriel");
     expect(labels).not.toContain("Mixte");

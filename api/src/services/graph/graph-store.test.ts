@@ -12,14 +12,20 @@
  */
 
 import { describe, it, expect } from "vitest";
+import { discardedSignalKey } from "./discarded-signals.js";
 import {
   buildNodeRow,
   buildEdgeRow,
+  materializeSeveredSources,
   mergeEdgeRows,
   graphifyGraphSchema,
   upsertGraph,
   upsertGraphAtomic,
   findMissingBusinessProperties,
+  findMissingSourceRefs,
+  checkDeclaredChanges,
+  evaluateRowGuards,
+  type DeclaredChanges,
   countCompleteSignals,
   isCompleteSignalProps,
   queryNeighbors,
@@ -110,6 +116,27 @@ describe("buildNodeRow", () => {
     const row = buildNodeRow(node, null);
     expect(row.type).toBe("concept");
     expect(row.citySlug).toBeNull();
+  });
+
+  // LOT 1 serving (A.2) — persist the DERIVED regulatoryStatus at materialisation (props.properties,
+  // recomputed here = single source of truth). firm iff statut/etape adopté/en-vigueur ; sinon
+  // anticipation ; aucune preuve → anticipation FAIL-SAFE ; nœud non-règlement → ABSENT (gate).
+  const props = (row: ReturnType<typeof buildNodeRow>) =>
+    ((row.props as Record<string, unknown>).properties ?? {}) as Record<string, unknown>;
+  it("LOT 1 serving — a lifecycle node with etape adoption/entree_vigueur → regulatoryStatus=firm", () => {
+    expect(props(buildNodeRow({ id: "b1", label: "R", type: "Bylaw", properties: { etape: "adoption" } } as GraphifyNode, "x")).regulatoryStatus).toBe("firm");
+    expect(props(buildNodeRow({ id: "b2", label: "R", type: "Bylaw", properties: { etape: "entree_vigueur" } } as GraphifyNode, "x")).regulatoryStatus).toBe("firm");
+  });
+  it("LOT 1 serving — an avis/projet lifecycle node → regulatoryStatus=anticipation", () => {
+    expect(props(buildNodeRow({ id: "e1", label: "A", type: "DesignationEvent", properties: { etape: "avis_motion" } } as GraphifyNode, "x")).regulatoryStatus).toBe("anticipation");
+    expect(props(buildNodeRow({ id: "e2", label: "P", type: "Signal", properties: { etape: "projet_reglement" } } as GraphifyNode, "x")).regulatoryStatus).toBe("anticipation");
+  });
+  it("LOT 1 serving — a node WITHOUT a stage (no etape/statut) → NO regulatoryStatus persisted (fail-safe = anticipation applied at consumer READ of an absent field)", () => {
+    expect(props(buildNodeRow({ id: "b3", label: "R", type: "Bylaw" } as GraphifyNode, "x")).regulatoryStatus).toBeUndefined();
+  });
+  it("LOT 1 serving — a NON-lifecycle node (concept/zone, no etape) gets NO regulatoryStatus (anti-invention gate)", () => {
+    expect(props(buildNodeRow({ id: "z1", label: "Zone", file_type: "concept", properties: { code_zone: "H-1" } } as GraphifyNode, "x")).regulatoryStatus).toBeUndefined();
+    expect(props(buildNodeRow({ id: "z2", label: "Zone" } as GraphifyNode, "x")).regulatoryStatus).toBeUndefined();
   });
 });
 
@@ -344,6 +371,201 @@ describe("business-property preservation gate", () => {
       missingKeys: ["notes"],
     }]);
   });
+
+  // ── intendedRemovals — removal-only reprojections (purge-avis-bylaws) ─────────
+  // The anti-silent-deletion rule treats a whole node absent from `after` as an
+  // empty prop map → all its business keys read as missing → regression. That is
+  // correct for an ACCIDENTAL drop, but a removal-only tool deletes nodes ON
+  // PURPOSE. `intendedRemovals` exempts exactly those nodeIds; the guard stays
+  // armed for every other node.
+  it("flags a business-bearing node that disappears entirely (anti-silent-deletion base case)", () => {
+    // saint-ours reproduction: deleting a Bylaw with business props aborts by
+    // default (no intendedRemovals) — its numero/stage/municipality vanish.
+    const before = [{
+      id: "bylaw-x-326-2026",
+      props: { properties: { numero: "326-2026", stage: "avis", municipality: "x" } },
+    }];
+    const after: { id: string; props: Record<string, unknown> }[] = [];
+    expect(findMissingBusinessProperties(before, after, "x")).toEqual([{
+      citySlug: "x",
+      nodeId: "bylaw-x-326-2026",
+      missingKeys: ["municipality", "numero", "stage"],
+    }]);
+  });
+
+  it("exempts a node listed in intendedRemovals from the disappearance check", () => {
+    const before = [{
+      id: "bylaw-x-326-2026",
+      props: { properties: { numero: "326-2026", stage: "avis", municipality: "x" } },
+    }];
+    const after: { id: string; props: Record<string, unknown> }[] = [];
+    expect(
+      findMissingBusinessProperties(before, after, "x", new Set(["bylaw-x-326-2026"])),
+    ).toEqual([]);
+  });
+
+  it("keeps the guard armed for a disappearing node NOT in intendedRemovals", () => {
+    // Only the explicitly-intended node is exempt; a different node dropping its
+    // business props is still a regression (accidental-drop / drift protection).
+    const before = [
+      { id: "bylaw-x-326-2026", props: { properties: { numero: "326-2026", stage: "avis" } } },
+      { id: "bylaw-x-999-2020", props: { properties: { numero: "999-2020", stage: "adopte" } } },
+    ];
+    const after: { id: string; props: Record<string, unknown> }[] = [];
+    expect(
+      findMissingBusinessProperties(before, after, "x", new Set(["bylaw-x-326-2026"])),
+    ).toEqual([{
+      citySlug: "x",
+      nodeId: "bylaw-x-999-2020",
+      missingKeys: ["numero", "stage"],
+    }]);
+  });
+});
+
+describe("source-ref provenance gate (gate3) — findMissingSourceRefs", () => {
+  const withRefs = (id: string, refs: unknown[]) => ({ id, props: { refs } });
+
+  it("no regression when the candidate preserves the node's source docSha", () => {
+    const before = [withRefs("sig:1", [{ docSha: "SHA_PV" }])];
+    const after = [withRefs("sig:1", [{ docSha: "SHA_PV" }])];
+    expect(findMissingSourceRefs(before, after, "x")).toEqual([]);
+  });
+
+  it("flags a node whose source docSha would DISAPPEAR (the PV-ref loss)", () => {
+    const before = [withRefs("sig:1", [{ docSha: "SHA_PV" }])];
+    const after = [withRefs("sig:1", [])];
+    expect(findMissingSourceRefs(before, after, "ste-martine")).toEqual([
+      { citySlug: "ste-martine", nodeId: "sig:1", missingDocShas: ["SHA_PV"] },
+    ]);
+  });
+
+  it("flags a count-preserving SWAP that gate2 misses (PV docSha replaced by another complete ref)", () => {
+    const before = [withRefs("sig:1", [{ docSha: "SHA_PV", excerpt: "x" }])];
+    // same node, ref swapped to a DIFFERENT docSha — the "complete" count is
+    // preserved (gate2 blind), but the PV provenance is lost.
+    const after = [withRefs("sig:1", [{ docSha: "SHA_OTHER", excerpt: "y" }])];
+    expect(findMissingSourceRefs(before, after, "x")).toEqual([
+      { citySlug: "x", nodeId: "sig:1", missingDocShas: ["SHA_PV"] },
+    ]);
+  });
+
+  it("allows ADDITIONS — keeping the source and adding a grounding ref does not regress", () => {
+    const before = [withRefs("sig:1", [{ docSha: "SHA_PV" }])];
+    const after = [withRefs("sig:1", [{ docSha: "SHA_PV" }, { docSha: "SHA_GROUNDING", excerpt: "cited" }])];
+    expect(findMissingSourceRefs(before, after, "x")).toEqual([]);
+  });
+
+  it("exempts a node listed in intendedRemovals", () => {
+    const before = [withRefs("sig:1", [{ docSha: "SHA_PV" }])];
+    const after = [withRefs("sig:1", [])];
+    expect(findMissingSourceRefs(before, after, "x", new Set(["sig:1"]))).toEqual([]);
+  });
+
+  it("recovers the docSha from the CAS rawRef path when the docSha field is absent", () => {
+    const before = [withRefs("sig:1", [{ rawRef: "raw/proces-verbaux-x/cas/SHA_FROM_PATH.pdf" }])];
+    const after = [withRefs("sig:1", [])];
+    expect(findMissingSourceRefs(before, after, "x")).toEqual([
+      { citySlug: "x", nodeId: "sig:1", missingDocShas: ["SHA_FROM_PATH"] },
+    ]);
+  });
+
+  it("excludes generated:// placeholder refs (gen_refs are not real provenance)", () => {
+    const before = [withRefs("sig:1", [{ rawRef: "generated://gen_refs/whatever" }])];
+    const after = [withRefs("sig:1", [])];
+    expect(findMissingSourceRefs(before, after, "x")).toEqual([]);
+  });
+
+  it("keys on docSha ALONE, not (docSha, page) — a page refinement for the same doc is not a regression", () => {
+    const before = [withRefs("sig:1", [{ docSha: "SHA_PV", page: 1 }])];
+    const after = [withRefs("sig:1", [{ docSha: "SHA_PV", page: 10 }])];
+    expect(findMissingSourceRefs(before, after, "x")).toEqual([]);
+  });
+
+  it("ignores nodes that carried no source ref before (nothing to protect)", () => {
+    const before = [withRefs("sig:1", [])];
+    const after = [withRefs("sig:1", [])];
+    expect(findMissingSourceRefs(before, after, "x")).toEqual([]);
+  });
+});
+
+// GH #817 (D7 brigham) — declared changes: intended removals (ids) and accepted
+// business-property losses (`id:key`), checked against the projection plan.
+describe("declared changes — checkDeclaredChanges + gate1 accepted losses", () => {
+  type Row = { id: string; props: Record<string, unknown> };
+  const node = (id: string, properties: Record<string, unknown> = {}, extra: Record<string, unknown> = {}): Row => ({
+    id,
+    props: { properties, ...extra },
+  });
+  const declared = (removals: string[], losses: Array<[string, string[]]> = []): DeclaredChanges => ({
+    removals: new Set(removals),
+    propertyLosses: new Map(losses.map(([id, keys]) => [id, new Set(keys)])),
+  });
+  // Shape of brigham: two PG-only nodes, one shared node losing `flag`, one new S3 node.
+  const current = [
+    node("lot-1", { no_lot: "1" }),
+    node("bylaw-foreign", { status: "adopte" }, { refs: [{ docSha: "SHA_OTHER_CITY" }] }),
+    node("muni", { flag: "x", name: "Brigham" }),
+  ];
+  const candidate = [node("muni", { name: "Brigham" }), node("lot-2", { no_lot: "2" })];
+
+  it("reports the exact plan: removals = current rows absent from the candidate, losses = gate1 keys of surviving rows", () => {
+    const report = checkDeclaredChanges(current, candidate, declared(["lot-1", "bylaw-foreign"], [["muni", ["flag"]]]));
+    expect(report).toEqual({
+      plannedRemovals: ["bylaw-foreign", "lot-1"],
+      plannedLosses: ["muni:flag"],
+      declaredNotInPlan: [],
+      undeclaredRemovals: [],
+    });
+  });
+
+  it("lists a declared removal of a node the candidate keeps as absent from the plan", () => {
+    const report = checkDeclaredChanges(current, candidate, declared(["lot-1", "bylaw-foreign", "muni"], [["muni", ["flag"]]]));
+    expect(report.declaredNotInPlan).toEqual(["remove:muni"]);
+  });
+
+  it("lists a declared removal of an id the city does not hold as absent from the plan", () => {
+    const report = checkDeclaredChanges(current, candidate, declared(["lot-1", "bylaw-foreign", "lot-404"]));
+    expect(report.declaredNotInPlan).toEqual(["remove:lot-404"]);
+  });
+
+  it("lists a declared loss of a key that survives, of a removed node, or of an unknown node as absent from the plan", () => {
+    const report = checkDeclaredChanges(
+      current,
+      candidate,
+      declared(["lot-1", "bylaw-foreign"], [["muni", ["flag", "name"]], ["lot-1", ["no_lot"]], ["ghost", ["k"]]]),
+    );
+    expect(report.declaredNotInPlan).toEqual(["lose:ghost:k", "lose:lot-1:no_lot", "lose:muni:name"]);
+  });
+
+  it("lists every planned removal that is not declared", () => {
+    const report = checkDeclaredChanges(current, candidate, declared(["lot-1"]));
+    expect(report.undeclaredRemovals).toEqual(["bylaw-foreign"]);
+  });
+
+  it("gate1 exempts exactly the accepted key of the accepted node", () => {
+    const losses = new Map([["muni", new Set(["flag"])]]);
+    expect(findMissingBusinessProperties(current, candidate, "b", new Set(["lot-1", "bylaw-foreign"]), losses)).toEqual([]);
+    // the same loss on another key, or on another node, stays a regression
+    const otherKey = new Map([["muni", new Set(["name"])]]);
+    expect(findMissingBusinessProperties(current, candidate, "b", new Set(["lot-1", "bylaw-foreign"]), otherKey)).toEqual([
+      { citySlug: "b", nodeId: "muni", missingKeys: ["flag"] },
+    ]);
+  });
+
+  it("evaluateRowGuards: declared removals and loss pass gate1 and gate3; an undeclared removal stays refused by gate1", () => {
+    const losses = new Map([["muni", new Set(["flag"])]]);
+    expect(evaluateRowGuards("b", current, candidate, new Set(["lot-1", "bylaw-foreign"]), losses)).toEqual({ verdict: "pass" });
+    const refused = evaluateRowGuards("b", current, candidate, new Set(["lot-1"]), losses);
+    expect(refused).toMatchObject({ verdict: "refused", gate: "gate1-business-property" });
+    expect(refused.verdict === "refused" && refused.reason).toContain("bylaw-foreign: status");
+  });
+
+  it("evaluateRowGuards: gate3 still refuses a surviving node whose own docSha would disappear", () => {
+    const cur = [node("sig", { k: "v" }, { refs: [{ docSha: "SHA_PV" }] })];
+    const cand = [node("sig", { k: "v" }, { refs: [] })];
+    const losses = new Map([["sig", new Set(["k"])]]);
+    expect(evaluateRowGuards("b", cur, cand, new Set(), losses)).toMatchObject({ verdict: "refused", gate: "gate3-source-ref" });
+  });
 });
 
 describe("Sutton immutable legacy projection", () => {
@@ -442,6 +664,154 @@ describe("B-prime residential-axis counts", () => {
     });
     // Empty annotations keep A's historic fallback to label-derived precocity.
     expect(isPrecoceSignal("", "Avis de motion — annotation invalide", null)).toBe(true);
+  });
+});
+
+describe("server-side signal date windows", () => {
+  const datedSignal = (id: string, props: Record<string, unknown>) => ({
+    id,
+    citySlug: "date-city",
+    type: "Signal",
+    category: "rezonage",
+    label: "Avis de motion — projet résidentiel",
+    nbUnitesMax: "8",
+    intensite: null,
+    description: null,
+    etapeAnnote: "avis_motion",
+    props: {
+      ...props,
+      properties: {
+        category: "rezonage",
+        etape: "avis_motion",
+        nb_unites_max: "8",
+        ...(typeof props.properties === "object" && props.properties !== null
+          ? props.properties
+          : {}),
+      },
+    },
+    sourceRef: null,
+  });
+
+  it("should retain archive class cubes without changing visible counters", () => {
+    const rows = [datedSignal("archive", { refs: [{ publishedAt: "2026-02-10" }] }),
+      datedSignal("old-archive", { refs: [{ publishedAt: "2025-02-10" }] })];
+    const keys = rows.map((row) => discardedSignalKey(row.citySlug, row.type, row.id));
+    const classement = new Map(keys.map((key) => [key, "ecarte" as const]));
+    const [city] = aggregateGraphSignalProjectionRows(rows,
+      { dateFrom: "2026-01-01", dateTo: "2026-03-31" }, classement, new Set(keys));
+    expect(city!.signalCount).toBe(0);
+    expect(city!.vivierV2Counts.total).toBe(0);
+    expect(city!.subsetCounts[""]).toBe(0);
+    expect(city!.filtreCube).toEqual({});
+    expect(city!.filtreCubesByClassement?.ecarte).toEqual({ "11100": 1 });
+  });
+
+  it("filters every projection rail on persisted documentary refs, with the stage date as fallback", () => {
+    const rows = [
+      datedSignal("root-ref-in", { refs: [{ publishedAt: "2026-01-10" }] }),
+      datedSignal("nested-ref-in", { properties: { refs: [{ publishedAt: "2026-02-10" }] } }),
+      datedSignal("inclusive-upper-in", {
+        refs: [{ publishedAt: "2026-03-31" }],
+      }),
+      datedSignal("proven-date-in", { refs: [{ documentDate: { status: "known", value: "2026-02-20", precision: "day" } }] }),
+      datedSignal("multi-doc-in", { refs: [{ publishedAt: "2025-01-01" }, { publishedAt: "2026-03-01" }] }),
+      datedSignal("out", { refs: [{ publishedAt: "2026-04-10" }] }),
+      // No documentary ref: the stage date read in the document places the result.
+      datedSignal("stage-date-only-in", { properties: { etape_date: "2026-02-10" } }),
+      datedSignal("node-publication-only", { publishedAt: "2026-02-20" }),
+      datedSignal("no-date", {}),
+      datedSignal("invalid-date", { refs: [{ publishedAt: "not-a-date" }] }),
+      datedSignal("ref-wins", {
+        properties: { etapeDate: "2026-02-01" },
+        refs: [{ publishedAt: "2025-12-01" }],
+      }),
+    ];
+
+    const aggregate = aggregateGraphSignalProjectionRows(rows, {
+      dateFrom: "2026-01-01",
+      dateTo: "2026-03-31",
+    })[0]!;
+
+    expect(aggregate.signalCount).toBe(6);
+    expect(aggregate.subsetCounts["z|m|p"]).toBe(6);
+    expect(aggregate.vivierV2Counts).toMatchObject({ total: 6, qualified: 6 });
+  });
+
+  it("uses the explicitly selected scrape calendar across all aggregate counters", () => {
+    const rows = [
+      datedSignal("before-quebec-midnight", { refs: [{ publishedAt: "2026-07-28", fetchedAt: "2026-09-29T00:49:00Z" }] }),
+      datedSignal("after-quebec-midnight", { refs: [{ publishedAt: "2026-07-28", fetchedAt: "2026-09-29T04:00:00Z" }] }),
+    ];
+    const period = { dateFrom: "2026-09-29", dateTo: "2026-09-30" };
+    expect(aggregateGraphSignalProjectionRows(rows, period)).toEqual([]);
+    const counts = aggregateGraphSignalProjectionRows(rows, { ...period, dateBasis: "scrap" })[0]!;
+    expect(counts.signalCount).toBe(1);
+    expect(counts.subsetCounts["z|m|p"]).toBe(1);
+    expect(counts.vivierV2Counts.total).toBe(1);
+  });
+
+  it("gates only the B counters with display exclusions while retaining cited residential PIIA projects", () => {
+    const refs = [{ publishedAt: "2026-09-29" }];
+    const piia = { ...datedSignal("piia-no-project", {}), category: "piia", nbUnitesMax: null,
+      label: "PIIA — secteur résidentiel", props: { refs, properties: { category: "piia", etape: "adoption" } } };
+    const linked = { ...piia, id: "piia-project", props: { ...piia.props,
+      refs: [{ ...refs[0], excerpt: "Projet de quatre logements" }] } };
+    const derogation = { ...datedSignal("derogation", {}), category: "derogation",
+      label: "Dérogation mineure — quatre logements", props: { refs, properties: { category: "derogation" } } };
+    const rows = [piia, linked, derogation];
+    const period = { dateFrom: "2026-09-29", dateTo: "2026-09-30" };
+    const counts = (extra: { excludePiia?: boolean; excludeDerogations?: boolean }) =>
+      aggregateGraphSignalProjectionRows(rows, { ...period, ...extra })[0]!;
+    const base = counts({});
+    expect(base.vivierV2Counts.total).toBe(3);
+    expect(counts({ excludePiia: true }).vivierV2Counts.total).toBe(2);
+    expect(counts({ excludeDerogations: true }).vivierV2Counts.total).toBe(2);
+    const both = counts({ excludePiia: true, excludeDerogations: true });
+    expect(both.vivierV2Counts.total).toBe(1);
+    // The A view never applies B display exclusions, in the detail or the rail.
+    expect(both.signalCount).toBe(3);
+    expect(both.subsetCounts).toEqual(base.subsetCounts);
+  });
+
+  it("counts an early zoning signal of unknown residential nature in the default B view", () => {
+    // Shape of production node event-26-220 (la-peche) as written by the
+    // recurring PV refresh: no description, no category, instrument `autre`.
+    const props = {
+      refs: [{ page: 4, publishedAt: "2026-07-29",
+        excerpt: "ET RÉSOLU QUE ce Conseil municipal adopte le premier projet de règlement numéro 113-006-2026",
+        documentDate: { kind: "document", value: "2026-07-29", method: "listing", status: "known", precision: "day" } }],
+      properties: { etape: "projet_reglement", status: "candidate", etape_date: "2026-07-29",
+        instrument: "autre", resolution: "26-220", reglement_number: "113-006-2026",
+        regulatoryStatus: "anticipation" },
+    };
+    const row = {
+      id: "event-26-220", citySlug: "la-peche", type: "DesignationEvent",
+      label: "Adoption du premier projet de règlement 113-006-2026",
+      category: null, description: null, etapeAnnote: "projet_reglement",
+      nbUnitesMax: null, intensite: null, props, sourceRef: null,
+    };
+    // Default view: period 3 months, PIIA and derogation exclusions, axes z/r/p.
+    const city = aggregateGraphSignalProjectionRows([row], {
+      dateFrom: "2026-07-05", dateTo: "2026-10-05", excludePiia: true, excludeDerogations: true,
+    })[0]!;
+    const v = city.vivierV2Counts;
+    expect(v.stageCounts.projet_reglement).toBe(1);
+    expect(v.stageCountsResEligible.avis_motion + v.stageCountsResEligible.projet_reglement).toBe(1);
+    expect(v.residentialUnknown).toBe(1);
+    expect(v.qualified).toBe(0);
+  });
+
+  it("keeps all rows when no date window is supplied", () => {
+    const rows = [
+      datedSignal("dated", { properties: { date: "2025-01-01" } }),
+      datedSignal("undated", {}),
+    ];
+
+    const aggregate = aggregateGraphSignalProjectionRows(rows)[0]!;
+
+    expect(aggregate.signalCount).toBe(2);
+    expect(aggregate.subsetCounts["z|m|p"]).toBe(2);
+    expect(aggregate.vivierV2Counts.total).toBe(2);
   });
 });
 
@@ -743,6 +1113,178 @@ describe("buildEdgeRow — idempotency key", () => {
   });
 });
 
+describe("materializeSeveredSources — conforming cited-source ref (§521-ét)", () => {
+  // Baseline shape (extraction): the source lives on the event's derived_from edge
+  // refs[0] = {docSha, page:1}; the raises_signal (event→signal) edge is EMPTY, so
+  // the signal inherits from its raising event.
+  const derivedFrom = (
+    event: string,
+    docSha = "SHA_PV",
+    page: number | undefined = 1,
+  ): GraphifyLink => ({
+    source: event,
+    target: "bylaw-x-026-511",
+    type: "derived_from",
+    refs: [page === undefined ? { docSha } : { docSha, page }],
+  });
+  const raises = (event: string, signal: string): GraphifyLink => ({
+    source: event,
+    target: signal,
+    type: "raises_signal",
+  });
+
+  it("materializes a CONFORMING ref on a DesignationEvent (docSha+rawRef+page+excerpt=label)", () => {
+    const rows = [
+      buildNodeRow(
+        { id: "event-adoption-026-511", label: "Adoption 026-511 — sainte-martine 2026-05-12", type: "DesignationEvent" },
+        "sainte-martine",
+      ),
+    ];
+    materializeSeveredSources(rows, [derivedFrom("event-adoption-026-511")], []);
+    expect(rows[0]!.sourceRef).toBe("SHA_PV");
+    expect(rows[0]!.props.refs).toEqual([
+      {
+        docSha: "SHA_PV",
+        rawRef: "raw/proces-verbaux-sainte-martine/cas/SHA_PV.pdf",
+        page: 1,
+        excerpt: "Adoption 026-511 — sainte-martine 2026-05-12",
+        linkSource: "projection-materialize-severed",
+      },
+    ]);
+  });
+
+  it("materializes a Signal from its RAISING event (raises_signal target), excerpt = event label", () => {
+    const rows = [
+      buildNodeRow(
+        { id: "event-zonage-0001", label: "Modification zonage règlement 026-511 — sainte-martine", type: "DesignationEvent" },
+        "sainte-martine",
+      ),
+      buildNodeRow({ id: "signal-rezonage-0001", label: "rezonage", type: "Signal" }, "sainte-martine"),
+    ];
+    const r = materializeSeveredSources(
+      rows,
+      [derivedFrom("event-zonage-0001"), raises("event-zonage-0001", "signal-rezonage-0001")],
+      [],
+    );
+    expect(r.raisedSignals).toBe(1);
+    expect(r.withSourcedEvent).toBe(1);
+    expect(r.materialized).toBe(1);
+    expect(rows.find((n) => n.id === "signal-rezonage-0001")!.props.refs).toEqual([
+      {
+        docSha: "SHA_PV",
+        rawRef: "raw/proces-verbaux-sainte-martine/cas/SHA_PV.pdf",
+        page: 1,
+        excerpt: "Modification zonage règlement 026-511 — sainte-martine",
+        linkSource: "projection-materialize-severed",
+      },
+    ]);
+  });
+
+  it("gate locator_without_page — NEVER fabricates a page (docSha but no page → skipped with reason)", () => {
+    const rows = [
+      buildNodeRow({ id: "event-zonage-0001", label: "Modification zonage", type: "DesignationEvent" }, "x"),
+      buildNodeRow({ id: "signal-rezonage-0001", label: "rezonage", type: "Signal" }, "x"),
+    ];
+    const noPageEdge: GraphifyLink = {
+      source: "event-zonage-0001",
+      target: "bylaw-x",
+      type: "derived_from",
+      refs: [{ docSha: "SHA_PV" }], // docSha but NO page
+    };
+    const r = materializeSeveredSources(
+      rows,
+      [noPageEdge, raises("event-zonage-0001", "signal-rezonage-0001")],
+      [],
+    );
+    expect(r.materialized).toBe(0);
+    expect(r.skipped.locator_without_page).toBe(1);
+    expect(rows.find((n) => n.id === "signal-rezonage-0001")!.props.refs).toBeUndefined();
+  });
+
+  it("gate no_event_source — a raised signal whose event has no sourced edge", () => {
+    const rows = [
+      buildNodeRow({ id: "event-zonage-0001", label: "Modification zonage", type: "DesignationEvent" }, "x"),
+      buildNodeRow({ id: "signal-rezonage-0001", label: "rezonage", type: "Signal" }, "x"),
+    ];
+    const r = materializeSeveredSources(rows, [raises("event-zonage-0001", "signal-rezonage-0001")], []);
+    expect(r.raisedSignals).toBe(1);
+    expect(r.withSourcedEvent).toBe(0);
+    expect(r.skipped.no_event_source).toBe(1);
+    expect(r.materialized).toBe(0);
+  });
+
+  it("gate evidence_absent — sourced edge + page but the event has no label", () => {
+    const rows = [
+      buildNodeRow({ id: "event-zonage-0001", label: "", type: "DesignationEvent" }, "x"),
+      buildNodeRow({ id: "signal-rezonage-0001", label: "rezonage", type: "Signal" }, "x"),
+    ];
+    const r = materializeSeveredSources(
+      rows,
+      [derivedFrom("event-zonage-0001"), raises("event-zonage-0001", "signal-rezonage-0001")],
+      [],
+    );
+    expect(r.skipped.evidence_absent).toBe(1);
+    expect(r.materialized).toBe(0);
+  });
+
+  it("idempotent — a raised signal already carrying a source is left untouched (alreadySourced)", () => {
+    const rows = [
+      buildNodeRow({ id: "event-zonage-0001", label: "Modification zonage", type: "DesignationEvent" }, "x"),
+      buildNodeRow({ id: "signal-rezonage-0001", label: "rezonage", type: "Signal", source_file: "PRE_EXISTING" }, "x"),
+    ];
+    const r = materializeSeveredSources(
+      rows,
+      [derivedFrom("event-zonage-0001"), raises("event-zonage-0001", "signal-rezonage-0001")],
+      [],
+    );
+    expect(r.alreadySourced).toBe(1);
+    expect(r.materialized).toBe(0);
+    expect(rows.find((n) => n.id === "signal-rezonage-0001")!.sourceRef).toBe("PRE_EXISTING");
+  });
+
+  it("CLOSED ENUMERATION — raisedSignals == alreadySourced + materialized + Σskipped", () => {
+    const rows = [
+      buildNodeRow({ id: "ev1", label: "Modification zonage 1", type: "DesignationEvent" }, "x"),
+      buildNodeRow({ id: "sig1", label: "rezonage", type: "Signal" }, "x"), // materialized
+      buildNodeRow({ id: "ev2", label: "Modification zonage 2", type: "DesignationEvent" }, "x"),
+      buildNodeRow({ id: "sig2", label: "rezonage", type: "Signal", source_file: "HAS" }, "x"), // alreadySourced
+      buildNodeRow({ id: "sig3", label: "rezonage", type: "Signal" }, "x"), // no_event_source
+    ];
+    const r = materializeSeveredSources(
+      rows,
+      [derivedFrom("ev1"), raises("ev1", "sig1"), derivedFrom("ev2"), raises("ev2", "sig2"), raises("ev3-missing", "sig3")],
+      [],
+    );
+    const sumSkipped =
+      r.skipped.no_event_source + r.skipped.locator_without_page + r.skipped.evidence_absent + r.skipped.other;
+    expect(r.raisedSignals).toBe(3);
+    expect(r.raisedSignals).toBe(r.alreadySourced + r.materialized + sumSkipped);
+  });
+
+  it("excludes generated:// placeholder edge refs (not a real PV → no usable source)", () => {
+    const rows = [
+      buildNodeRow({ id: "event-x", label: "e", type: "DesignationEvent" }, "x"),
+      buildNodeRow({ id: "sig-x", label: "rezonage", type: "Signal" }, "x"),
+    ];
+    const gen: GraphifyLink = {
+      source: "event-x",
+      target: "bylaw",
+      type: "derived_from",
+      refs: [{ docSha: "SHA", rawRef: "generated://node/x", page: 1 }],
+    };
+    const r = materializeSeveredSources(rows, [gen, raises("event-x", "sig-x")], []);
+    expect(r.skipped.no_event_source).toBe(1);
+    expect(r.materialized).toBe(0);
+  });
+
+  it("only touches Signal|DesignationEvent — never a Bylaw", () => {
+    const rows = [buildNodeRow({ id: "bylaw-x", label: "Règlement", type: "Bylaw" }, "x")];
+    const r = materializeSeveredSources(rows, [derivedFrom("bylaw-x")], []);
+    expect(r.materialized).toBe(0);
+    expect(rows[0]!.sourceRef).toBeNull();
+  });
+});
+
 describe("mergeEdgeRows", () => {
   it("merges duplicate natural keys and preserves distinct refs", () => {
     const rows = [
@@ -967,7 +1509,7 @@ describe("queryNeighbors — fix N+1 : un seul inArray pour les nœuds voisins",
     } as unknown;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const result = await queryNeighbors(db as any, "zone_a");
+    const result = await queryNeighbors(db as any, "valleyfield", "zone_a");
 
     // Un seul SELECT sur graphNodes pour tous les voisins
     expect(nodeSelectCount).toBe(1);
@@ -995,7 +1537,7 @@ describe("queryNeighbors — fix N+1 : un seul inArray pour les nœuds voisins",
     } as unknown;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const result = await queryNeighbors(db as any, "node_orphelin");
+    const result = await queryNeighbors(db as any, "valleyfield", "node_orphelin");
     // Aucune arête → pas de SELECT sur graphNodes (court-circuit)
     expect(callIdx).toBe(2); // seulement outEdges + inEdges
     expect(result).toHaveLength(0);
@@ -1181,6 +1723,7 @@ describe("isMulti4Plus — dimension 4+ détection", () => {
   });
 });
 
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 2. DB-bound tests — skipped when no POSTGRES_HOST env var
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1234,7 +1777,7 @@ describe.skipIf(!DB_AVAILABLE)("DB-bound: upsertGraph (integration)", () => {
   it("queryNeighbors returns outgoing and incoming edges for a node", async () => {
     const db = await getDb();
     await upsertGraph(db, "valleyfield", FIXTURE_GRAPH);
-    const neighbors = await queryNeighbors(db, "zone_a");
+    const neighbors = await queryNeighbors(db, "valleyfield", "zone_a");
     const outgoing = neighbors.filter((n) => n.direction === "out");
     const incoming = neighbors.filter((n) => n.direction === "in");
     expect(outgoing.length).toBeGreaterThan(0);
@@ -1259,6 +1802,62 @@ describe.skipIf(!DB_AVAILABLE)("DB-bound: upsertGraph (integration)", () => {
     const subgraph = await subgraphForCity(db, "__city_that_does_not_exist__");
     expect(subgraph.nodes).toHaveLength(0);
     expect(subgraph.edges).toHaveLength(0);
+  });
+
+  it("citation-safety — re-upsert (worker-live freshness) NEVER regresses props.refs (union, dedup)", async () => {
+    const db = await getDb();
+    const { graphNodes } = await import("../../db/schema.js");
+    const { eq } = await import("drizzle-orm");
+    const city = "test-refs-nonregress";
+    const nodeId = "event-adoption-026-511-refsafe";
+
+    // Deterministic start: drop any leftover from a prior run.
+    await db.delete(graphNodes).where(eq(graphNodes.id, nodeId));
+
+    // §521-ét conforming citation, as projection/materializeSeveredSources leaves it
+    // on the node (docSha + rawRef + page + excerpt + sourceUrl + linkSource).
+    const CITATION = {
+      docSha: "SHA_PV",
+      rawRef: "raw/proces-verbaux-sainte-martine/cas/SHA_PV.pdf",
+      page: 1,
+      excerpt: "Adoption 026-511 — sainte-martine 2026-05-12",
+      sourceUrl: "https://example.test/pv/SHA_PV.pdf",
+      linkSource: "projection-materialize-severed",
+    };
+
+    // 1) Materialized graph in PG: node bearing the citation.
+    await upsertGraph(db, city, {
+      nodes: [{ id: nodeId, label: "Adoption 026-511", type: "DesignationEvent", refs: [CITATION] }],
+      edges: [],
+    });
+
+    // 2) Fresh re-detection via the SAME pure-upsert path — same id, NO refs (the
+    //    materialized citation is projection-only, absent from detection output).
+    await upsertGraph(db, city, {
+      nodes: [{ id: nodeId, label: "Adoption 026-511 (re-détecté)", type: "DesignationEvent" }],
+      edges: [],
+    });
+
+    const [afterFresh] = await db.select().from(graphNodes).where(eq(graphNodes.id, nodeId));
+    const refsAfterFresh = (afterFresh!.props as { refs?: unknown[] }).refs ?? [];
+    // Citation preserved verbatim — all fields intact (excerpt, page, sourceUrl, linkSource, …).
+    expect(refsAfterFresh).toContainEqual(CITATION);
+    // …and the fresh detection fields DID update (freshness not blocked).
+    expect(afterFresh!.label).toBe("Adoption 026-511 (re-détecté)");
+
+    // 3) Re-upsert the SAME citation → union dedups, no duplicate.
+    await upsertGraph(db, city, {
+      nodes: [{ id: nodeId, label: "x", type: "DesignationEvent", refs: [CITATION] }],
+      edges: [],
+    });
+    const [afterDup] = await db.select().from(graphNodes).where(eq(graphNodes.id, nodeId));
+    const sameCitation = (
+      (afterDup!.props as { refs?: Array<Record<string, unknown>> }).refs ?? []
+    ).filter((r) => r.docSha === "SHA_PV" && r.rawRef === CITATION.rawRef);
+    expect(sameCitation).toHaveLength(1);
+
+    // Cleanup.
+    await db.delete(graphNodes).where(eq(graphNodes.id, nodeId));
   });
 });
 
@@ -1419,8 +2018,212 @@ describe.skipIf(!DB_AVAILABLE)("DB-bound: upsertGraphAtomic (atomique + gate)", 
 
     await cleanCity(db, city);
   });
+
+  // ── GH #817 (D7 brigham) — declared changes ────────────────────────────────
+  // June PG graph: two PG-only nodes (one carrying another city's docSha) and a
+  // shared municipality node; July S3 graph: the municipality without `flag`, one new lot.
+  const juneGraph = {
+    nodes: [
+      { id: "lot-june", type: "Lot", label: "Lot juin", properties: { no_lot: "1" } },
+      {
+        id: "bylaw-foreign",
+        type: "Bylaw",
+        label: "Bylaw",
+        properties: { status: "adopte" },
+        refs: [{ docSha: "SHA_OTHER_CITY", rawRef: "raw/proces-verbaux-danville/cas/SHA_OTHER_CITY.pdf" }],
+      },
+      { id: "muni", type: "Municipality", label: "Brigham", properties: { flag: "x", name: "Brigham" } },
+    ],
+    edges: [{ source: "lot-june", target: "muni", type: "in" }],
+  };
+  const julyGraph = {
+    nodes: [
+      { id: "muni", type: "Municipality", label: "Brigham", properties: { name: "Brigham" } },
+      { id: "lot-july", type: "Lot", label: "Lot juillet", properties: { no_lot: "2" } },
+    ],
+  };
+  const declare = (removals: string[], losses: Array<[string, string[]]> = []) => ({
+    removals: new Set(removals),
+    propertyLosses: new Map(losses.map(([id, keys]) => [id, new Set(keys)] as const)),
+  });
+  async function cityIds(db: Awaited<ReturnType<typeof getDb>>, city: string) {
+    const { graphNodes } = await import("../../db/schema.js");
+    const { eq } = await import("drizzle-orm");
+    const rows = await db.select().from(graphNodes).where(eq(graphNodes.citySlug, city));
+    return {
+      ids: rows.map((r) => r.id).sort(),
+      props: new Map(rows.map((r) => [r.id, (r.props ?? {}) as Record<string, unknown>])),
+    };
+  }
+
+  it("(d) declared removals + accepted loss → projected exactly as the candidate, plan reported", async () => {
+    const db = await getDb();
+    const city = "__test_declared_accept__";
+    await cleanCity(db, city);
+    expect((await upsertGraphAtomic(db, city, juneGraph)).aborted).toBe(false);
+
+    const r = await upsertGraphAtomic(db, city, julyGraph, undefined, {
+      declared: declare(["lot-june", "bylaw-foreign"], [["muni", ["flag"]]]),
+    });
+    expect(r.aborted).toBe(false);
+    expect(r.deletedNodes).toBe(2);
+    expect(r.declared).toEqual({
+      plannedRemovals: ["bylaw-foreign", "lot-june"],
+      plannedLosses: ["muni:flag"],
+      declaredNotInPlan: [],
+      undeclaredRemovals: [],
+    });
+    // rollback material: the June rows of the declared nodes and the deleted edge, read before writing
+    expect(r.declaredBaseline?.nodes.map((n) => n.id).sort()).toEqual(["bylaw-foreign", "lot-june", "muni"]);
+    expect(r.declaredBaseline?.nodes.find((n) => n.id === "muni")?.props).toMatchObject({ properties: { flag: "x" } });
+    expect(r.declaredBaseline?.edges.map((e) => `${e.srcId}>${e.dstId}`)).toEqual(["lot-june>muni"]);
+    const after = await cityIds(db, city);
+    expect(after.ids).toEqual(["lot-july", "muni"]);
+    expect(after.props.get("muni")?.properties).toEqual({ name: "Brigham" });
+
+    await cleanCity(db, city);
+  });
+
+  it("(e) an undeclared removal of a business-bearing node stays refused by gate1 — nothing written", async () => {
+    const db = await getDb();
+    const city = "__test_declared_undeclared_gate1__";
+    await cleanCity(db, city);
+    await upsertGraphAtomic(db, city, juneGraph);
+
+    const r = await upsertGraphAtomic(db, city, julyGraph, undefined, {
+      declared: declare(["lot-june"], [["muni", ["flag"]]]),
+    });
+    expect(r.aborted).toBe(true);
+    expect(r.reason).toContain("business-property regression");
+    expect(r.reason).toContain("bylaw-foreign: status");
+    expect((await cityIds(db, city)).ids).toEqual(["bylaw-foreign", "lot-june", "muni"]);
+
+    await cleanCity(db, city);
+  });
+
+  it("(e2) an undeclared removal of a node without business property is refused too", async () => {
+    const db = await getDb();
+    const city = "__test_declared_undeclared_bare__";
+    await cleanCity(db, city);
+    await upsertGraphAtomic(db, city, {
+      nodes: [...juneGraph.nodes, { id: "bare", type: "Concept", label: "No business property" }],
+    });
+
+    const r = await upsertGraphAtomic(db, city, julyGraph, undefined, {
+      declared: declare(["lot-june", "bylaw-foreign"], [["muni", ["flag"]]]),
+    });
+    expect(r.aborted).toBe(true);
+    expect(r.reason).toContain("undeclared removal");
+    expect(r.reason).toContain("bare");
+    expect((await cityIds(db, city)).ids).toEqual(["bare", "bylaw-foreign", "lot-june", "muni"]);
+
+    await cleanCity(db, city);
+  });
+
+  it("(f) a declaration absent from the plan fails the city — nothing written", async () => {
+    const db = await getDb();
+    const city = "__test_declared_not_in_plan__";
+    await cleanCity(db, city);
+    await upsertGraphAtomic(db, city, juneGraph);
+
+    for (const declared of [
+      declare(["lot-june", "bylaw-foreign", "lot-404"], [["muni", ["flag"]]]),
+      declare(["lot-june", "bylaw-foreign"], [["muni", ["flag"]], ["muni", ["name"]]]),
+      declare(["lot-june", "bylaw-foreign"], [["muni", ["flag", "name"]]]),
+    ]) {
+      const r = await upsertGraphAtomic(db, city, julyGraph, undefined, { declared });
+      expect(r.aborted).toBe(true);
+      expect(r.reason).toContain("absent from the plan");
+    }
+    expect((await cityIds(db, city)).ids).toEqual(["bylaw-foreign", "lot-june", "muni"]);
+
+    await cleanCity(db, city);
+  });
+
+  it("(g) without the option the same projection is refused exactly as before", async () => {
+    const db = await getDb();
+    const city = "__test_declared_none__";
+    await cleanCity(db, city);
+    await upsertGraphAtomic(db, city, juneGraph);
+
+    const r = await upsertGraphAtomic(db, city, julyGraph);
+    expect(r.aborted).toBe(true);
+    expect(r.declared).toBeUndefined();
+    expect(r.preview).toBeUndefined();
+    expect(r.reason).toMatch(/^business-property regression for __test_declared_none__: existing values would disappear or degrade \(/);
+    for (const part of ["lot-june: no_lot", "bylaw-foreign: status", "muni: flag"]) expect(r.reason).toContain(part);
+    expect((await cityIds(db, city)).ids).toEqual(["bylaw-foreign", "lot-june", "muni"]);
+
+    await cleanCity(db, city);
+  });
+
+  it("(h) preview runs the declared projection and rolls it back", async () => {
+    const db = await getDb();
+    const city = "__test_declared_preview__";
+    await cleanCity(db, city);
+    await upsertGraphAtomic(db, city, juneGraph);
+
+    const r = await upsertGraphAtomic(db, city, julyGraph, undefined, {
+      declared: declare(["lot-june", "bylaw-foreign"], [["muni", ["flag"]]]),
+      preview: true,
+    });
+    expect(r.aborted).toBe(false);
+    expect(r.preview).toBe(true);
+    expect(r.deletedNodes).toBe(2);
+    expect(r.declared?.plannedLosses).toEqual(["muni:flag"]);
+    const after = await cityIds(db, city);
+    expect(after.ids).toEqual(["bylaw-foreign", "lot-june", "muni"]);
+    expect(after.props.get("muni")?.properties).toEqual({ flag: "x", name: "Brigham" });
+
+    await cleanCity(db, city);
+  });
+
+  it("(j) declared mode refuses baseline exclusions (review SOL-853-01) — nothing written", async () => {
+    const db = await getDb();
+    const city = "__test_declared_exclusive__";
+    await cleanCity(db, city);
+    await upsertGraphAtomic(db, city, juneGraph);
+    const { projectCityInTransaction, prepareCityProjection } = await import("./graph-store.js");
+
+    await expect(
+      db.transaction((tx) =>
+        projectCityInTransaction(tx, prepareCityProjection(city, julyGraph), {
+          declared: declare(["lot-june", "bylaw-foreign"]),
+          baselineExcludeIds: new Set(["muni"]),
+        }),
+      ),
+    ).rejects.toThrow(/exclusive/);
+    const after = await cityIds(db, city);
+    expect(after.ids).toEqual(["bylaw-foreign", "lot-june", "muni"]);
+    expect(after.props.get("muni")?.properties).toEqual({ flag: "x", name: "Brigham" });
+
+    await cleanCity(db, city);
+  });
+
+  it("(i) gate2 is evaluated normally: a declared removal cannot lower the complete-signal count", async () => {
+    const db = await getDb();
+    const city = "__test_declared_gate2__";
+    await cleanCity(db, city);
+    await upsertGraphAtomic(db, city, {
+      nodes: [
+        { id: "sig", type: "Signal", label: "Signal complet", refs: [{ excerpt: "ADOPTION REGLEMENT 1", rawRef: "preuve.pdf" }] },
+        { id: "muni", type: "Municipality", label: "M" },
+      ],
+    });
+
+    const r = await upsertGraphAtomic(db, city, { nodes: [{ id: "muni", type: "Municipality", label: "M" }] }, undefined, {
+      declared: declare(["sig"]),
+    });
+    expect(r.aborted).toBe(true);
+    expect(r.reason).toContain("signaux complets 1 → 0");
+    expect((await cityIds(db, city)).ids).toEqual(["muni", "sig"]);
+
+    await cleanCity(db, city);
+  });
 });
 
+// GH #812 — the city key (city_slug, id) is covered end to end by
+// api/tests/integration/graph-city-key.spec.ts (two cities, same id).
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 5. Signal flag helpers — isPrecoceSignal, buildSubsetKey — pure tests
