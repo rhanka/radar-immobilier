@@ -39,6 +39,7 @@ import { createLogger } from "../logger.js";
 import {
   createRefreshMesh, refreshErrorDiagnostic, type RefreshProvider,
 } from "../services/graph/refresh-mesh.js";
+import { createRefreshFallbackGate, refreshFallbackGateOptions } from "../services/graph/refresh-fallback-gate.js";
 import { createRefreshModelPolicy, type RefreshModel } from "../services/graph/refresh-model-policy.js";
 import { loadRefreshProfileContext } from "../services/graph/refresh-profile.js";
 import { loadSinglePassPrompt } from "../services/graph/refresh-single-pass.js";
@@ -164,6 +165,11 @@ export async function main(): Promise<void> {
     maximumAttempts,
   };
   const controller = new AbortController();
+  // ONE gate for the whole run, given to BOTH policies below: detection (B) and
+  // classification (C) share its document cap and its in-flight limit. Both
+  // knobs are optional; unset, the gate limits nothing.
+  const fallbackLimits = refreshFallbackGateOptions();
+  const fallbackGate = createRefreshFallbackGate(fallbackLimits);
   // ONE instance for the whole run: the quota circuit it carries is what spares
   // the cities that follow a primary call already known to be refused.
   const documentModels = createRefreshModelPolicy({ primary, fallback, primaryQualityAttempts, timeoutMs,
@@ -171,6 +177,7 @@ export async function main(): Promise<void> {
     ...(city ? { citySlug: city } : {}),
     ...(verification ? { verification } : {}),
     forceFallback: process.env.REFRESH_FORCE_FALLBACK === "1",
+    fallbackGate,
     createClient: (model, signal) => {
       const client = createRefreshMesh({ ...common, provider: model.provider, model: model.model,
         reasoning: { effort: model.effort as "low" }, signal }).textClient;
@@ -244,6 +251,7 @@ export async function main(): Promise<void> {
     },
     models: createRefreshModelPolicy({ primary: classifyConfig!.primary, fallback: classifyConfig!.fallback,
       primaryQualityAttempts: 1, timeoutMs, signal: controller.signal, forceFallback: false,
+      fallbackGate,
       createClient: (model, signal) => runBudget!.wrap(createRefreshMesh({ ...common,
         provider: model.provider, model: model.model,
         reasoning: { effort: model.effort as "low" }, signal }).textClient, signal) }),
@@ -295,14 +303,17 @@ export async function main(): Promise<void> {
 
   logger.info({ mode: target.all ? "all" : "city", city, cities: cities.length, cycleId,
     modelPolicy: documentModels.policy, maximumAttempts, primaryQualityAttempts, timeoutMs,
-    maxDocumentBytes: runOptions.maxDocumentBytes, documentTimeoutMs: runOptions.documentTimeoutMs },
+    maxDocumentBytes: runOptions.maxDocumentBytes, documentTimeoutMs: runOptions.documentTimeoutMs,
+    fallbackMaxDocuments: fallbackLimits.maxDocuments ?? null,
+    fallbackConcurrency: fallbackLimits.concurrency ?? null },
   "refresh-pv: starting");
   const startedAt = new Date().toISOString();
   try {
     if (!target.all) {
       // `status` carries the outcome: `up-to-date` when the index answered and
       // the city owed nothing — no document downloaded, no model called, exit 0.
-      logger.info({ ...await refreshCity(city!), modelCalls, submissions }, "refresh-pv: completed");
+      logger.info({ ...await refreshCity(city!), modelCalls, submissions, fallback: fallbackGate.stats() },
+        "refresh-pv: completed");
       return;
     }
     const report = await runRefreshSweep({
@@ -338,7 +349,8 @@ export async function main(): Promise<void> {
     // enough to read in one log line even with 528 cities.
     const { entries: _entries, ...summary } = report;
     const health = assessRefreshSweepHealth(report, sweepOptions.maxFailureRate);
-    logger.info({ cycleId, ...summary, modelCalls, ...health }, "refresh-pv: sweep completed");
+    logger.info({ cycleId, ...summary, modelCalls, ...health, fallback: fallbackGate.stats() },
+      "refresh-pv: sweep completed");
     // The pod's logs are collected for a day; the rotation they describe takes
     // longer than that to come round. Persist the report or the question "which
     // cities were visited, and when" has no answer.
