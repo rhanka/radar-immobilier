@@ -45,7 +45,13 @@
     }
     const promise = (async () => {
       const pdfjs = await getPdfjs();
-      const task = pdfjs.getDocument({ url, isEvalSupported: false });
+      // isEvalSupported: false neutralise toute évaluation dynamique de chaînes JS.
+      // pdfjs-dist v4 n'embarque ni PDFScriptingManager ni couche interactive,
+      // ce qui prévient l'exécution d'actions scriptées malveillantes.
+      const task = pdfjs.getDocument({
+        url,
+        isEvalSupported: false,
+      });
       return task.promise;
     })();
     docCache.set(url, promise);
@@ -131,6 +137,7 @@
     type PdfTextIndex,
     type PdfTextMatch,
   } from "$lib/signals/pdf-text-search.js";
+  import { isPublicCanonicalUrl } from "$lib/maps/geo-provenance.js";
 
   export let title = "Document source";
   export let sourceUrl: string | null = null;
@@ -368,6 +375,19 @@
     hoverCardAnchor = null;
   }
 
+  // Refetch can remove a co-signal or change the evidence shown in its card.
+  $: reconcileHoverCard(signals, resolveHoverCard);
+  function reconcileHoverCard(
+    currentSignals: OverlaySignal[],
+    resolve: (id: string) => HoverCardData | null,
+  ): void {
+    if (!hoverCard) return;
+    const signal = currentSignals.find((candidate) => candidate.id === hoverCard!.id);
+    const current = signal?.inFilter === false ? resolve(signal.id) : null;
+    if (current) hoverCard = current;
+    else closeHoverCardNow();
+  }
+
   // Liste effective des signaux à surligner. Avec `signals` non vide on est en
   // mode multi (LOT 2) ; sinon on synthétise un signal unique « courant » à
   // partir des props scalaires (LOT 1) — garde-fou de non-régression.
@@ -398,6 +418,23 @@
     const path = `/api/documents/raw?rawRef=${encodeURIComponent(ref)}`;
     return base ? `${base.replace(/\/$/, "")}${path}` : path;
   }
+  function isSafeIframeUrl(candidate: string): boolean {
+    if (candidate.startsWith("//")) return false;
+    if (candidate.startsWith("/")) {
+      return !candidate.startsWith("/\\");
+    }
+    try {
+      const currentOrigin = typeof window !== "undefined" ? window?.location?.origin : "";
+      if (currentOrigin) {
+        const parsed = new URL(candidate, currentOrigin);
+        if (parsed.origin === currentOrigin) return true;
+      }
+    } catch {
+      return false;
+    }
+    return isPublicCanonicalUrl(candidate);
+  }
+
   // Source RENDUE par pdf.js : préfère TOUJOURS la route interne /api/documents/raw
   // (via rawRef) au `sourceUrl` public. pdf.js récupère les octets par fetch/XHR :
   // l'URL publique de la ville (ex. https://vdmt.ca/…/PV.pdf) est cross-origin et
@@ -406,8 +443,12 @@
   // same-origin + authentifiée et sert les octets depuis le bucket (preuve prouvée
   // 200 application/pdf). Le `sourceUrl` public reste utilisé pour le lien « Ouvrir »
   // (balise <a href>, non soumise au CORS) plus bas.
-  $: resolvedSourceUrl =
+  $: rawResolvedUrl =
     (rawRef ? rawDocumentUrl(rawRef) : null) ?? sourceUrl;
+  $: resolvedSourceUrl =
+    rawResolvedUrl && isSafeIframeUrl(rawResolvedUrl) ? rawResolvedUrl : null;
+  $: safePublicSourceUrl =
+    sourceUrl && isPublicCanonicalUrl(sourceUrl) ? sourceUrl : null;
   $: fallbackRef = rawRef ?? rawObjectKey ?? sourceRef;
   $: isPdfSource = looksLikePdf(resolvedSourceUrl, rawRef, sourceRef);
 
@@ -777,6 +818,11 @@
       );
       if (token !== loadToken) return;
 
+      // Page requests during dimension loading precede slot mounting.
+      // Initialize the window, scroll and render from the latest request.
+      const target = page && page >= 1 && page <= numPages ? page : initial;
+      currentPage = target;
+
       fitWidthScale = computeFitWidth(
         dimensions.length > 0
           ? Math.max(...dimensions.map((slot) => slot.baseWidth))
@@ -788,10 +834,10 @@
         width: slot.baseWidth * scale,
         height: slot.baseHeight * scale,
       }));
-      setRenderWindow(initial, false);
+      setRenderWindow(target, false);
       await tick();
-      pageSlotEls.get(initial)?.scrollIntoView({ behavior: "auto", block: "start" });
-      await renderPageSlot(initial);
+      pageSlotEls.get(target)?.scrollIntoView({ behavior: "auto", block: "start" });
+      await renderPageSlot(target);
       if (token !== loadToken) return;
       attachResizeObserver();
 
@@ -800,7 +846,7 @@
         recordPerf(url, performance.now() - startedAt, fromCache);
       }
       for (const pageNumber of renderWindow) {
-        if (pageNumber !== initial) schedulePageRender(pageNumber);
+        if (pageNumber !== target) schedulePageRender(pageNumber);
       }
     } catch (err) {
       if (token !== loadToken) return; // erreur d'un load dépassé : on ignore
@@ -1304,18 +1350,31 @@
     }
   }
 
-  // #91 — navigation vers un signal sur la MÊME page (ex. A16 → Rf51 page 2) :
-  // `page` ne change pas, mais le signal COURANT (signals[].current) change. On
-  // re-rend pour mettre à jour la mise en avant + recentrer sur le nouveau
-  // courant. Clé = id du signal marqué courant.
-  $: currentSignalId = effectiveSignals.find((s) => s.current)?.id ?? null;
-  let lastCurrentSignalId = currentSignalId;
-  $: if (currentSignalId !== lastCurrentSignalId) {
-    lastCurrentSignalId = currentSignalId;
-    // Ne re-rend que si la page ne va PAS changer (sinon double rendu) : le bloc
-    // `page` ci-dessus s'en charge quand la page diffère.
-    if (pdfDoc && (!page || page === currentPage)) {
-      schedulePageRender(currentPage);
+  // Highlight refresh when highlight inputs change (archived co-signal removed,
+  // citation edited on the same page, current switch without doc/page change).
+  // The previous current-only key missed removals and edits when the document,
+  // the page and the current id stayed identical, leaving stale badges and
+  // highlights on screen. Any highlight input change invalidates in-flight
+  // renders and re-renders the displayed window; in-flight slots abort on
+  // their render token.
+  $: highlightFingerprint = effectiveSignals
+    .map((item) =>
+      [
+        item.id,
+        item.excerpt ?? "",
+        item.page ?? "",
+        item.color,
+        item.current ? "1" : "0",
+        item.inFilter !== false ? "1" : "0",
+        item.label,
+      ].join("|"),
+    )
+    .join(";");
+  let lastHighlightFingerprint = highlightFingerprint;
+  $: if (highlightFingerprint !== lastHighlightFingerprint) {
+    lastHighlightFingerprint = highlightFingerprint;
+    if (pdfDoc) {
+      rerenderWindow();
     }
   }
 
@@ -1369,8 +1428,8 @@
       </div>
 
       <div class="pdf-overlay-actions" aria-label="Actions globales">
-        {#if sourceUrl}
-          <a class="pdf-open-link" href={sourceUrl} target="_blank" rel="noopener noreferrer">
+        {#if safePublicSourceUrl}
+          <a class="pdf-open-link" href={safePublicSourceUrl} target="_blank" rel="noopener noreferrer">
             Ouvrir <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
           </a>
         {/if}
@@ -1687,8 +1746,13 @@
         {/if}
       </div>
     {:else if resolvedSourceUrl && !loadError}
-      <!-- Source non-PDF (HTML…) : aperçu direct en iframe, sans éditeur. -->
-      <iframe class="pdf-frame" title={title} src={resolvedSourceUrl}></iframe>
+      <!-- Source non-PDF (HTML…) : aperçu direct en iframe sandboxée, sans éditeur. -->
+      <iframe
+        class="pdf-frame"
+        title={title}
+        sandbox="allow-same-origin allow-scripts"
+        src={resolvedSourceUrl}
+      ></iframe>
     {:else if loadError}
       <!-- #94 cas (b) — PROBLÈME TEMPORAIRE : un document est attendu (rawRef /
            sourceRef présent) mais le fetch/render a échoué. On le dit clairement,
@@ -1706,8 +1770,8 @@
             <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
             Réessayer
           </button>
-          {#if sourceUrl}
-            <a href={sourceUrl} target="_blank" rel="noopener noreferrer">
+          {#if safePublicSourceUrl}
+            <a href={safePublicSourceUrl} target="_blank" rel="noopener noreferrer">
               Ouvrir le document <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
             </a>
           {/if}
