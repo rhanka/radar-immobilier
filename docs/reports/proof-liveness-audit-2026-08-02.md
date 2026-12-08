@@ -32,7 +32,7 @@ Le lever #1 demande de **mesurer** l'état des URL de preuve, **ne jamais servir
    L'**archive S3** est indexée par `docSha` — une URL morte dont le nœud porte un `docSha` est
    **récupérable depuis l'archive** (le viewer peut pointer la copie S3 au lieu de l'URL morte).
 2. Sonde de chaque URL : `HEAD` (repli `GET Range: bytes=0-0` si 403/405/501), IPv4-first,
-   timeout 12 s, 2 retries, concurrence 24. Verdicts : `alive` (2xx/3xx) · `dead` (4xx/5xx) ·
+   timeout 12 s, 2 retries, concurrence 16. Verdicts : `alive` (2xx/3xx) · `dead` (4xx/5xx) ·
    `unknown` (timeout/réseau).
 
 Commande (reproductible) :
@@ -47,24 +47,34 @@ tsx api/src/scripts/audit-proof-liveness.ts --dir <snapshots> --format json --ou
 Toutes les 23 mortes sont **archive-recoverable** (`docSha` présent) → le viewer peut repointer
 l'archive S3 (lot 1c). Concentration : beloeil ×3, chambly ×4, mascouche ×2 (16 villes touchées).
 
-| Ville | Statut | URL |
+**Manifeste réutilisable** : le rapport JSON du §6 (`--format json --out report.json`).
+`probes[]` donne pour chaque URL : `url` complète, `verdict`, `status`, `method`, `cities`,
+`fields`, `archiveRecoverable`, `docShas`. Le JSON du run du 2026-08-02 n'a pas été commité.
+Le lot 1c le régénère via le §6 avant tout repointage — il ne reprend pas les URL depuis ce tableau.
+
+Le tableau ci-dessous sert d'orientation par ville. Les URL complètes y figurent quand elles ont
+pu être vérifiées dans les scrapers du dépôt (`packages/radar-sources`). Sinon seul le nom de
+fichier ou le fragment du doc d'origine figure. Un `…` signale un milieu absent du doc d'origine —
+le nom complet est dans le JSON.
+
+| Ville | Statut | URL (vérifiée en dépôt) ou nom de fichier |
 |---|---|---|
-| beloeil | 404 | `…/conseil_20260323_pv.pdf` (+ 20260427, 20260525) |
-| chambly | 404 | `…/projet-de-reglement-2026-1431-38a.pdf` (+ 1520-01, final 1506-06, 1542) |
-| mascouche | 404 | `…/20260609proces-verbaux-seances-du-conseil.pdf` (+ ppcmoi 1101) |
-| chute-saint-philippe | 404 | `…/20260417084418-seance-04-2026.pdf` |
-| dudswell | 404 | `…/ODJ_2026-05-25.pdf` |
-| la-prairie | 404 | `…/2026-05-19_pv_non_officiel.pdf` |
-| mont-saint-hilaire | 404 | `…/Proces_verbal-_2026-06-01_…pas-approuve.pdf` |
-| richmond | 404 | `…/pv-2026-04-07.pdf` |
-| saint-albert | 404 | `…/6a2acd8eed233.pdf` |
-| sainte-brigitte-des-saults | 404 | `…/3_2026-06-08_odj.pdf` |
-| sainte-catherine | 404 | `…/Odj-Cm-20251209-…pdf` |
-| saint-gabriel-lalemant | 404 | `…/…proces-verbal-2-juin-2026…pdf` |
-| saint-jean-de-matha | 404 | `…/20260401pv-seance-ordinaire.pdf` |
-| saint-pierre | 404 | `…/2026-06-Procès verbal 3 juin 2026.pdf` |
-| sutton | 404 | `…/WEB-Proces-verbal-2026-06-03-V3.pdf` |
-| saint-philippe-de-neri | 403 | `…/3-Proces-verbal-2-mars-2026.pdf` (+ 4-…7-avril) — HEAD+GET refusés (peut être anti-bot) |
+| beloeil | 404 | `https://beloeil.ca/wp-content/uploads/2026/03/conseil_20260323_pv.pdf`, `https://beloeil.ca/wp-content/uploads/2026/04/conseil_20260427_pv.pdf`, `https://beloeil.ca/wp-content/uploads/2026/05/conseil_20260525_pv_web.pdf` |
+| chambly | 404 | `projet-de-reglement-2026-1431-38a.pdf` (+ 1520-01, final 1506-06, 1542) |
+| mascouche | 404 | `https://mascouche.ca/storage/app/media/ville/vie-democratique/seances-du-conseil/proces-verbaux/20260609proces-verbaux-seances-du-conseil.pdf` (+ ppcmoi 1101) |
+| chute-saint-philippe | 404 | `20260417084418-seance-04-2026.pdf` |
+| dudswell | 404 | `ODJ_2026-05-25.pdf` |
+| la-prairie | 404 | `https://laprairie.ca/storage/app/media/ville/democratie/seances-du-conseil/PV_2026/2026-05-19_pv_non_officiel.pdf` |
+| mont-saint-hilaire | 404 | `https://www.villemsh.ca/wp-content/uploads/2026/06/Proces_verbal-_2026-06-01_site_Int._pas-approuve.pdf` |
+| richmond | 404 | `pv-2026-04-07.pdf` |
+| saint-albert | 404 | `6a2acd8eed233.pdf` |
+| sainte-brigitte-des-saults | 404 | `3_2026-06-08_odj.pdf` |
+| sainte-catherine | 404 | `Odj-Cm-20251209-…pdf` |
+| saint-gabriel-lalemant | 404 | `…proces-verbal-2-juin-2026…pdf` |
+| saint-jean-de-matha | 404 | `20260401pv-seance-ordinaire.pdf` |
+| saint-pierre | 404 | `2026-06-Procès verbal 3 juin 2026.pdf` |
+| sutton | 404 | `WEB-Proces-verbal-2026-06-03-V3.pdf` |
+| saint-philippe-de-neri | 403 | `3-Proces-verbal-2-mars-2026.pdf` (+ 4-…7-avril) — HEAD+GET refusés (peut être anti-bot) |
 
 **9 inconnues « fetch failed »** (réseau/DNS/TLS, à re-sonder) : armagh ×2, val-david ×4,
 saint-hyacinthe ×2, saint-alphonse-rodriguez ×1. À reclasser après re-sonde (transitoire vs mort).
@@ -99,8 +109,12 @@ récent (98,8 %) et le corpus complet (98,0 %) coïncident.
 ## 6. Reproduire
 
 ```
-# corpus complet S3 (autoritaire)
-tsx --env-file=.env api/src/scripts/audit-proof-liveness.ts --format json --out report.json
+# corpus complet S3 (autoritaire) — concurrence 16 (défaut du script)
+tsx --env-file=.env api/src/scripts/audit-proof-liveness.ts --format json --out report.json --concurrency 16
 # connectivité S3 + compte villes, sans sonde
 tsx --env-file=.env api/src/scripts/audit-proof-liveness.ts --list-only
 ```
+
+Schéma JSON : `{ generatedAt, source, summary, probes }`. Chaque `probes[]` :
+`{ url, verdict, status, method, error, cities, fields, archiveRecoverable, docShas }`.
+La sortie ne tronque jamais les URL (`api/src/scripts/audit-proof-liveness.ts:336`).
