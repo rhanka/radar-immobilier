@@ -56,7 +56,7 @@ for conf in "${CONFS[@]}"; do
   if ! grep -Fq "$RULE" "$conf"; then
     echo "FAIL: ${conf} misses the well-known OAuth 404 location" >&2; fail=1; continue
   fi
-  block="$(awk -v rule="$RULE" 'index($0, rule) {found = 1} found {print} found && /}/ {exit}' "$conf")"
+  block="$(RULE="$RULE" awk 'index($0, ENVIRON["RULE"]) {found = 1} found {print} found && /}/ {exit}' "$conf")"
   if ! printf '%s\n' "$block" | grep -Fq 'return 404;'; then
     echo "FAIL: ${conf} OAuth location block does not return 404" >&2; fail=1; continue
   fi
