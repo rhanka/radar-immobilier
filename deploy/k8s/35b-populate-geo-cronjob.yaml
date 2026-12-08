@@ -23,7 +23,11 @@ spec:
     spec:
       backoffLimit: 1
       activeDeadlineSeconds: 3600
-      ttlSecondsAfterFinished: 3600
+      ttlSecondsAfterFinished: 21600
+      # 21600 s (6 h, plancher commun des CronJobs) : le dernier pod en
+      # échec reste lisible après BackoffLimitExceeded (backoffLimit: 1
+      # conservé pour absorber un aléa transitoire, pas de podFailurePolicy
+      # FailJob qui supprimerait cette relance).
       template:
         metadata:
           labels:
@@ -32,9 +36,22 @@ spec:
         spec:
           restartPolicy: Never
           serviceAccountName: radar-app
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            fsGroup: 1001
+            seccompProfile:
+              type: RuntimeDefault
           containers:
             - name: populate-geo
-              image: rg.fr-par.scw.cloud/radar-immobilier/radar-api:latest
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: false
+                capabilities:
+                  drop:
+                    - ALL
+              image: ghcr.io/rhanka/radar-api:latest
               imagePullPolicy: Always
               workingDir: /workspace/api
               command: ["node", "dist/services/geo/run-populate-geo.js"]

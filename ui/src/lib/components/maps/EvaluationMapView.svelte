@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { activePageState, navigateToPageState } from "$lib/router/router.js";
+  import { readGeoFilters, writeLotFilters } from "$lib/router/geo-filter-state.js";
   /**
    * EvaluationMapView — Vue Évaluation (maille zone/lots) — WP B slice-2.
    *
@@ -47,9 +49,8 @@
   import MapLegend from "$lib/components/maps/MapLegend.svelte";
   import GrillesView from "$lib/components/scoring/GrillesView.svelte";
   import { fetchSignalDetail, type DesignationEventDetail } from "$lib/signals/signal-detail-client.js";
-  import { fetchGraphSignalsByCity } from "$lib/signals/graph-signals-by-city-client.js";
-  import { fetchGraphSignalDetail } from "$lib/signals/graph-signal-detail-client.js";
-  import { loadLiveSignals } from "$lib/signals/signals-live.js";
+  import { workspaceContext, workspaceUnavailableMessage } from "$lib/signals/workspace-client.js";
+  import { loadLiveSignals, scopedLiveSignalsClients } from "$lib/signals/signals-live.js";
   import {
     resolveToken,
     LOT_4PLUS_TOD_TOKEN,
@@ -86,7 +87,7 @@
     type ProspectMark,
     type ProspectStatus,
   } from "$lib/prospect/prospect-marks-client.js";
-  
+
 
   import { prioritizedCities } from "@radar/sources/municipalities";
   import type { SignalT } from "@radar/domain";
@@ -156,14 +157,33 @@
 
   let cityEntries: CitySignalEntry[] = [];
   let signalsLoading = true;
+  let signalsError: string | null = null;
+  let signalsMounted = false;
 
-  // Chargement des signaux réels au montage (pipeline graph_nodes, ~197 villes)
-  async function loadSignalEntries(): Promise<void> {
+  // 6H : lecture scopée dans l'espace de travail EXPLICITE. Sans espace, aucune
+  // requête scopée ne part ; un refus ou un scope indisponible s'affiche comme
+  // « indisponible », jamais comme une liste vide.
+  $: workspaceState = $workspaceContext;
+  $: signalsWorkspaceId = workspaceState.context.workspaceId;
+  $: signalsUnavailable = signalsWorkspaceId === null
+    ? workspaceUnavailableMessage(workspaceState)
+    : signalsError;
+  let signalsLoadedFor: string | null | undefined = undefined;
+  $: if (signalsMounted && signalsWorkspaceId !== signalsLoadedFor) void loadSignalEntries(signalsWorkspaceId);
+
+  // Chargement des signaux réels (pipeline graph_nodes, ~197 villes)
+  async function loadSignalEntries(workspaceId: string | null): Promise<void> {
+    signalsLoadedFor = workspaceId;
+    cityEntries = [];
+    signalsError = null;
+    if (workspaceId === null) {
+      signalsLoading = false;
+      return;
+    }
+    signalsLoading = true;
     try {
-      const allSignals = await loadLiveSignals({
-        fetchGraphSignalsByCity,
-        fetchGraphSignalDetail,
-      });
+      const allSignals = await loadLiveSignals(scopedLiveSignalsClients({ workspaceId }));
+      if (signalsLoadedFor !== workspaceId) return;
       // Grouper par ville depuis l'index des villes prioritisées
       // L'id des signaux graph_nodes est "gn-{citySlug}-{index}"
       const allCities = prioritizedCities();
@@ -185,9 +205,10 @@
       }
       cityEntries = entries;
     } catch {
-      // En cas d'erreur, on laisse cityEntries vide (état honnête)
+      // Refus ou scope indisponible : état « indisponible », jamais une liste vide.
+      if (signalsLoadedFor === workspaceId) signalsError = "Lecture scopée des signaux impossible.";
     } finally {
-      signalsLoading = false;
+      if (signalsLoadedFor === workspaceId) signalsLoading = false;
     }
   }
 
@@ -221,12 +242,41 @@
     evalUsages = evalUsages.includes(usage)
       ? evalUsages.filter((u) => u !== usage)
       : [...evalUsages, usage];
+    syncEvaluationUrl();
   }
 
   function resetEvalFilter(): void {
     evalCategory = "all";
     evalUsages = [];
     superficieMin = 0;
+    syncEvaluationUrl();
+  }
+
+  let restoredPageState: unknown = null;
+  $: if ($activePageState !== restoredPageState) {
+    restoredPageState = $activePageState;
+    const filters = $activePageState.filters;
+    const lots = readGeoFilters(filters).lots;
+    evalCategory = lots.category;
+    evalUsages = [...lots.usages];
+    superficieMin = lots.superficieMin;
+    prospectFilter = PROSPECT_FILTERS.find(({ value }) => value === filters.prospect?.[0])?.value ?? "all";
+    sourceFilter = filters.lotSource?.[0] === "mrnf" ? "mrnf" : "steve";
+    activeTab = filters.evaluationTab?.[0] === "grilles" ? "grilles" : initialTab;
+    const citySlug = $activePageState.selected.find(({ kind }) => kind === "municipality")?.id;
+    const city = EVAL_CITIES.find((entry) => entry.slug === citySlug && entry.source === sourceFilter);
+    if (city && city.slug !== selectedEvalCity?.slug) selectEvalCity(city, false);
+  }
+
+  function syncEvaluationUrl(): void {
+    const filters = writeLotFilters({ category: evalCategory, usages: new Set(evalUsages), superficieMin });
+    filters.lotSource = [sourceFilter];
+    filters.evaluationTab = [activeTab];
+    if (prospectFilter !== "all") filters.prospect = [prospectFilter];
+    navigateToPageState("evaluation", {
+      mode: "data", filters,
+      selected: selectedEvalCity ? [{ kind: "municipality", id: selectedEvalCity.slug }] : [],
+    });
   }
 
   // ── State changements de zonage ──────────────────────────────────────────
@@ -281,12 +331,17 @@
   // ET avortées (signal). Chaque couche garde son propre waiter/erreur : l'échec
   // de l'une n'affecte pas l'affichage des autres. Timeout borné côté clients.
   const evalGuard = new RequestGuard();
+  // Gardes DÉDIÉES aux sections rechargeables indépendamment : un reload de
+  // section mint SON propre bail (n'avorte ni n'invalide les baux des autres
+  // couches, contrairement au bail partagé evalGuard). Le changement de ville
+  // supersède quand même chaque garde (selectEvalCity mint tous les baux).
+  const lotsGuard = new RequestGuard();
+  const zonageGuard = new RequestGuard();
 
   async function loadProspectMarks(citySlug: string, lease: RequestLease): Promise<void> {
     prospectMarksLoading = true;
     prospectMarksError = null;
     prospectMarks = [];
-    prospectFilter = "all";
     try {
       const marks = await fetchProspectMarksForZone(citySlug, undefined, { signal: lease.signal });
       if (!lease.isCurrent()) return;
@@ -364,15 +419,27 @@
     }
   }
 
-  function selectEvalCity(city: (typeof EVAL_CITIES)[0]): void {
+  function selectEvalCity(city: (typeof EVAL_CITIES)[0], syncUrl = true): void {
     selectedEvalCity = city;
-    resetEvalFilter();
+    if (syncUrl) syncEvaluationUrl();
     // Supersède TOUTE requête en vol de la ville précédente.
     const lease = evalGuard.lease();
-    void loadLots(city.slug, lease);
-    void loadZonage(city.slug, lease);
+    void loadLots(city.slug, lotsGuard.lease());
+    void loadZonage(city.slug, zonageGuard.lease());
     void loadProspectMarks(city.slug, lease);
     void loadZones(city.slug, lease);
+  }
+
+  // ── Reload par section (déclenché par les warnings compacts d'entête) ───────
+  /** Recharge UNIQUEMENT la couche lots (bail dédié → n'affecte pas les autres). */
+  function reloadLots(): void {
+    if (!selectedEvalCity) return;
+    void loadLots(selectedEvalCity.slug, lotsGuard.lease());
+  }
+  /** Recharge UNIQUEMENT la couche des changements de zonage. */
+  function reloadZonage(): void {
+    if (!selectedEvalCity) return;
+    void loadZonage(selectedEvalCity.slug, zonageGuard.lease());
   }
 
   // ── Sélection automatique de la 1re ville lors du changement de filtre ────
@@ -385,11 +452,11 @@
 
   onMount(() => {
     const first = filteredCities[0];
-    if (first) {
+    if (first && !selectedEvalCity) {
       // Passe par selectEvalCity → garde anti-course commune (evalGuard).
       selectEvalCity(first);
     }
-    void loadSignalEntries();
+    signalsMounted = true;
   });
 
   // ── Projection SVG des polygones GeoJSON ──────────────────────────────────
@@ -588,7 +655,7 @@
               ? "border-teal-600 text-teal-700"
               : "border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700"
           }`}
-          on:click={() => { activeTab = tab.id; }}
+          on:click={() => { activeTab = tab.id; syncEvaluationUrl(); }}
         >
           {tab.label}
         </button>
@@ -620,7 +687,7 @@
               ? "border-orange-400 bg-orange-50 text-orange-800"
               : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
           }`}
-          on:click={() => { sourceFilter = "steve"; }}
+          on:click={() => { sourceFilter = "steve"; syncEvaluationUrl(); }}
           aria-pressed={sourceFilter === "steve"}
         >
           Steve (rôle 2022 + zonage + TOD)
@@ -632,7 +699,7 @@
               ? "border-teal-400 bg-teal-50 text-teal-800"
               : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
           }`}
-          on:click={() => { sourceFilter = "mrnf"; }}
+          on:click={() => { sourceFilter = "mrnf"; syncEvaluationUrl(); }}
           aria-pressed={sourceFilter === "mrnf"}
         >
           Nos signaux (MRNF)
@@ -650,7 +717,7 @@
         <button
           type="button"
           aria-label="Actualiser"
-          class="rounded p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+          class="rounded-sm p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
           on:click={() => { if (selectedEvalCity) selectEvalCity(selectedEvalCity); }}
           disabled={isLoadingEval}
         >
@@ -728,7 +795,11 @@
       Signaux réels · Villes suivies
     </div>
 
-    {#if signalsLoading}
+    {#if signalsUnavailable}
+      <div class="p-4">
+        <Alert tone="warning" title="Signaux indisponibles." message={signalsUnavailable} />
+      </div>
+    {:else if signalsLoading}
       <div class="p-4 text-xs text-slate-400">Chargement des signaux…</div>
     {:else if cityEntries.length === 0}
       <div class="p-4">
@@ -815,7 +886,7 @@
 
     <!-- ─── Panneau côte à côte : Zonage + Lots ───────────────────────────── -->
     {#if selectedEvalCity}
-      <div class="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+      <div class="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
         <!-- En-tête ville avec résumé -->
         <div class="border-b border-slate-100 px-4 py-3 flex items-center justify-between bg-teal-50">
           <div>
@@ -863,11 +934,31 @@
 
           <!-- ── Colonne gauche : Changements de zonage ───────────────────── -->
           <div class="flex-1 min-w-0 p-4" data-testid="zonage-panel">
-            <div class="flex items-center gap-2 mb-3">
-              <FileText class="h-4 w-4 text-amber-500 shrink-0" aria-hidden="true" />
-              <span class="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Changements de zonage
-              </span>
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <div class="flex items-center gap-2 min-w-0">
+                <FileText class="h-4 w-4 text-amber-500 shrink-0" aria-hidden="true" />
+                <span class="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Changements de zonage
+                </span>
+              </div>
+              {#if zonageError}
+                <div class="flex items-center gap-1 shrink-0" data-testid="zonage-warning">
+                  <span class="inline-flex items-center gap-1 text-xs font-medium text-amber-600" title={zonageError}>
+                    <AlertCircle class="h-3.5 w-3.5" aria-hidden="true" />
+                    n/d
+                  </span>
+                  <button
+                    type="button"
+                    class="rounded-sm p-1 text-slate-400 transition-colors hover:bg-amber-50 hover:text-amber-700"
+                    on:click={reloadZonage}
+                    aria-label="Recharger les changements de zonage"
+                    title="Recharger"
+                    data-testid="zonage-reload"
+                  >
+                    <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              {/if}
             </div>
 
             {#if zonageLoading}
@@ -876,11 +967,9 @@
                 Chargement…
               </div>
             {:else if zonageError}
-              <Alert
-                tone="warning"
-                title="Données de zonage non disponibles"
-                message={zonageError}
-              />
+              <p class="text-xs text-slate-400" data-testid="zonage-error-inline">
+                {zonageError} Utilisez ↻ dans l'en-tête pour réessayer.
+              </p>
             {:else if !hasZonage}
               <div class="rounded-lg border border-slate-100 bg-slate-50 p-3 text-center" data-testid="zonage-empty">
                 <p class="text-xs text-slate-400">Aucun changement de zonage disponible.</p>
@@ -940,6 +1029,23 @@
                 <span class="text-xs text-slate-400">
                   {filteredPolygonFeatures.length}/{polygonFeatures.length} lot{polygonFeatures.length !== 1 ? "s" : ""} · {isCarteSteve ? "Steve" : "CC-BY"}
                 </span>
+              {:else if lotsError}
+                <div class="flex items-center gap-1 shrink-0" data-testid="lots-warning">
+                  <span class="inline-flex items-center gap-1 text-xs font-medium text-amber-600" title={lotsError}>
+                    <AlertCircle class="h-3.5 w-3.5" aria-hidden="true" />
+                    n/d
+                  </span>
+                  <button
+                    type="button"
+                    class="rounded-sm p-1 text-slate-400 transition-colors hover:bg-amber-50 hover:text-amber-700"
+                    on:click={reloadLots}
+                    aria-label="Recharger les lots"
+                    title="Recharger"
+                    data-testid="lots-reload"
+                  >
+                    <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
               {/if}
             </div>
 
@@ -962,7 +1068,7 @@
                           ? "border-teal-300 bg-teal-50 font-semibold text-teal-800"
                           : "border-slate-200 bg-white text-slate-500 hover:border-slate-300"
                       }`}
-                      on:click={() => { prospectFilter = filter.value; }}
+                      on:click={() => { prospectFilter = filter.value; syncEvaluationUrl(); }}
                       aria-pressed={prospectFilter === filter.value}
                     >
                       {filter.label} <span class="tabular-nums text-slate-400">{prospectCounterFor(filter.value)}</span>
@@ -1010,7 +1116,7 @@
                           ? "border-teal-300 bg-teal-50 font-semibold text-teal-800"
                           : "border-slate-200 bg-white text-slate-500 hover:border-slate-300"
                       }`}
-                      on:click={() => { evalCategory = cat.id; }}
+                      on:click={() => { evalCategory = cat.id; syncEvaluationUrl(); }}
                       aria-pressed={evalCategory === cat.id}
                       data-testid={`eval-filter-${cat.id}`}
                     >
@@ -1052,6 +1158,7 @@
                     max="5000"
                     step="50"
                     bind:value={superficieMin}
+                    on:input={syncEvaluationUrl}
                     class="min-w-0 flex-1 accent-teal-600"
                     data-testid="eval-superficie-slider"
                   />
@@ -1069,13 +1176,9 @@
               </div>
 
             {:else if lotsError}
-              <div class="px-4 pb-4">
-                <Alert
-                  tone="warning"
-                  title="Données de lots non disponibles"
-                  message={lotsError}
-                />
-              </div>
+              <p class="px-4 pb-4 text-xs text-slate-400" data-testid="lots-error-inline">
+                {lotsError} Utilisez ↻ dans l'en-tête pour réessayer.
+              </p>
 
             {:else if !hasLots}
               <div class="px-4 pb-4" data-testid="lots-empty">
@@ -1218,7 +1321,7 @@
       </div>
     {:else}
       <!-- En-tête signal -->
-      <div class="rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+      <div class="rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
         <div class="flex items-center justify-between gap-3 flex-wrap">
           <div>
             <h2 class="text-base font-semibold text-slate-900">
@@ -1250,7 +1353,7 @@
 
       {#if evalAvailable}
         <!-- Grille d'évaluation (5 axes) -->
-        <div class="rounded-xl border border-teal-200 bg-white shadow-sm overflow-hidden">
+        <div class="rounded-xl border border-teal-200 bg-white shadow-xs overflow-hidden">
           <div class="border-b border-teal-100 px-4 py-3 bg-teal-50 flex items-center gap-2">
             <BarChart3 class="h-4 w-4 text-teal-600" aria-hidden="true" />
             <span class="text-sm font-semibold text-teal-900">Grille d'évaluation /100</span>
@@ -1320,7 +1423,7 @@
         />
 
       {:else}
-        <div class="rounded-xl border border-slate-100 bg-white shadow-sm p-6">
+        <div class="rounded-xl border border-slate-100 bg-white shadow-xs p-6">
           <div class="flex items-start gap-3">
             <Info class="h-5 w-5 shrink-0 mt-0.5 text-slate-400" aria-hidden="true" />
             <div>

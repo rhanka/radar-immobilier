@@ -1,4 +1,4 @@
-# scrape-job.yaml — Job DÉTERMINISTE de scrape live des PV municipaux → SCW.
+# scrape-job.yaml — deterministic live municipal-document scrape Job.
 #
 # Exécute le worker-live (api/dist/scripts/worker-live.js) : pour chaque ville
 # config-only, fenêtre 183 j, fetch des PDF/HTML nouveaux, PUT raw/<city>/pv/cas/
@@ -19,9 +19,9 @@
 #   kubectl logs -l job-name=radar-scrape -n radar-immobilier
 #   kubectl delete job radar-scrape -n radar-immobilier
 #
-# Cibler des villes / limiter : surcharger args + LIVE_SCRAPE_LIMIT via un patch,
-#   command: ["node", "dist/scripts/worker-live.js", "carignan", "delson"]
-#   env: LIVE_SCRAPE_LIMIT=2
+# Chunking : SCRAPE_CHUNK_SIZE=25 par défaut (plancher mesuré ~439 MiB cgroup,
+# 768 MiB de limite, heap 512 MiB). La boucle relance jusqu'au JSON terminal
+# `newDocuments: 0`, au plus 100 fois; le Job garde backoffLimit=1 et 2 h.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -34,7 +34,7 @@ metadata:
 spec:
   # Le scrape touche le réseau (sites municipaux fragiles) : 1 relance tolérée.
   backoffLimit: 1
-  # Garde-fou : un run complet 549 villes peut être long ; coupe à 2 h.
+  # Garde-fou : un run complet ~528 villes config-only peut être long ; coupe à 2 h.
   activeDeadlineSeconds: 7200
   template:
     metadata:
@@ -44,39 +44,73 @@ spec:
     spec:
       restartPolicy: Never
       serviceAccountName: radar-app
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        fsGroup: 1001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: scrape
-          image: rg.fr-par.scw.cloud/radar-immobilier/radar-api:latest
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop:
+                - ALL
+          image: ghcr.io/rhanka/radar-api:latest
           imagePullPolicy: Always
           workingDir: /workspace/api
-          command: ["node", "dist/scripts/worker-live.js"]
+          command: ["sh", "/opt/scrape/run-chunks.sh", "node", "dist/scripts/worker-live.js"]
           envFrom:
             - configMapRef:
                 name: radar-api
           env:
             - name: NODE_OPTIONS
-              value: "--max-old-space-size=200 --dns-result-order=ipv4first"
+              value: "--max-old-space-size=512 --dns-result-order=ipv4first"
             # Active PARSE+EXPLOIT après RECUEIL (pdftotext → project-state).
             - name: LIVE_SCRAPE_EXPLOIT
               value: "1"
-            - name: S3_ACCESS_KEY
-              valueFrom: { secretKeyRef: { name: radar-s3-credentials, key: S3_ACCESS_KEY } }
-            - name: S3_SECRET_KEY
-              valueFrom: { secretKeyRef: { name: radar-s3-credentials, key: S3_SECRET_KEY } }
-            # Bucket scraping SCW (radar-immobilier-docs). Le worker écrit raw/,
-            # parsed/, runs/ ; getScrapeObjectStore lit SCRAPE_S3_* → S3_*.
+            # Direct PG feed (design a): worker-live upserts the per-city graph into
+            # Postgres during EXPLOITATION. HOST/PORT come from the radar-api
+            # ConfigMap (envFrom); credentials from the DB secret. Absent → S3-only
+            # ("PG feed: OFF") — see api/src/scripts/pg-feed-decision.ts.
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: radar-db-credentials, key: POSTGRES_USER } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: radar-db-credentials, key: POSTGRES_PASSWORD } }
+            - name: POSTGRES_DB
+              valueFrom: { secretKeyRef: { name: radar-db-credentials, key: POSTGRES_DB } }
+            # Complete required SCRAPE_S3 bindings prevent resolver fallbacks.
             - name: SCRAPE_S3_ENDPOINT
-              valueFrom: { secretKeyRef: { name: radar-scrape-s3-credentials, key: SCRAPE_S3_ENDPOINT, optional: true } }
+              valueFrom: { configMapKeyRef: { name: radar-api, key: SCRAPE_S3_ENDPOINT } }
             - name: SCRAPE_S3_BUCKET
-              valueFrom: { secretKeyRef: { name: radar-scrape-s3-credentials, key: SCRAPE_S3_BUCKET, optional: true } }
+              valueFrom: { configMapKeyRef: { name: radar-api, key: SCRAPE_S3_BUCKET } }
             - name: SCRAPE_S3_REGION
-              valueFrom: { secretKeyRef: { name: radar-scrape-s3-credentials, key: SCRAPE_S3_REGION, optional: true } }
-            - name: SCRAPE_S3_ACCESS_KEY
-              valueFrom: { secretKeyRef: { name: radar-scrape-s3-credentials, key: SCRAPE_S3_ACCESS_KEY, optional: true } }
-            - name: SCRAPE_S3_SECRET_KEY
-              valueFrom: { secretKeyRef: { name: radar-scrape-s3-credentials, key: SCRAPE_S3_SECRET_KEY, optional: true } }
+              valueFrom: { configMapKeyRef: { name: radar-api, key: SCRAPE_S3_REGION } }
             - name: SCRAPE_S3_FORCE_PATH_STYLE
-              value: "false"
+              valueFrom: { configMapKeyRef: { name: radar-api, key: SCRAPE_S3_FORCE_PATH_STYLE } }
+            - name: SCRAPE_S3_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: radar-scrape-s3-credentials, key: SCRAPE_S3_ACCESS_KEY } }
+            - name: SCRAPE_S3_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: radar-scrape-s3-credentials, key: SCRAPE_S3_SECRET_KEY } }
+            - name: SCRAPE_CHUNK_SIZE
+              value: "25"
+            - name: SCRAPE_CHUNK_MAX_ITERATIONS
+              value: "100"
+          volumeMounts:
+            - name: scrape-chunk-loop
+              mountPath: /opt/scrape
+              readOnly: true
           resources:
-            requests: { cpu: 50m, memory: 96Mi }
-            limits: { cpu: 150m, memory: 256Mi }
+            # 256Mi structurally too low (node heap ~240-280Mi + poppler/pdftotext
+            # in the same cgroup); 512Mi floor / 768Mi comfort from extraction runs.
+            # NODE_OPTIONS max-old-space-size=512 pairs with the 768Mi limit.
+            requests: { cpu: 50m, memory: 256Mi }
+            limits: { cpu: 150m, memory: 768Mi }
+      volumes:
+        - name: scrape-chunk-loop
+          configMap:
+            name: radar-scrape-chunk-loop
+            defaultMode: 0555
