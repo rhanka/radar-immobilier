@@ -319,10 +319,11 @@ export function projectPrecoceVivierNodes(
  *
  * Base = nodes not excluded by the server (`exclusion_reason === null`); an
  * excluded node remains outside B for every combination. On that base, `z`
- * requires zonage `oui`, `r` requires residential ELIGIBILITY (`oui`, or a
- * rezoning/reform whose residential nature is simply unstated — a reform ranks,
- * it never gates), and `p` requires an early stage. Unchecking any axis relaxes
- * its filter without reclassification.
+ * requires zonage `oui`, `r` requires residential ELIGIBILITY (`oui`; or an
+ * unknown residential nature on a rezoning/reform or on an early-stage signal
+ * other than an individual authorisation — unknown is not non-residential),
+ * and `p` requires an early stage. Unchecking any axis relaxes its filter
+ * without reclassification.
  *
  * One missing classification makes the projection unavailable rather than
  * partial.
@@ -339,8 +340,9 @@ export function projectComposedVivierB(
     if (c.exclusion_reason !== null) return false;
     if (axes.z && c.zonage.valeur !== "oui") return false;
     // `r` reads the SHARED server predicate (isResidentialEligible), so this
-    // list and the rail badge can never diverge: residential `oui` and
-    // rezoning/reform left unstated are kept, explicit non-residential is not.
+    // list and the rail badge can never diverge: residential `oui`, unstated
+    // rezoning/reform and early-stage unknowns are kept, explicit
+    // non-residential is not.
     if (axes.r && !isResidentialEligible(c)) return false;
     if (axes.p && !isPrecoceVivierNode(node)) return false;
     return true;
@@ -397,7 +399,8 @@ export function validateVivierProjectionAuthority(
  *
  * A lit `subsetCounts[clé]` (clé composée par les axes cochés). B recompose
  * les trois axes à partir des compteurs serveur : `r` sélectionne
- * `stageCountsResEligible` (résidentiel `oui` + rezonage/refonte non précisé)
+ * `stageCountsResEligible` (résidentiel `oui` + rezonage/refonte non précisé
+ * + précoce au résidentiel inconnu)
  * ou `stageCounts` (tout indéterminé gardé), `z` ajoute le pendant
  * hors-zonage quand décoché, `p`
  * restreint aux étapes précoces. Toujours bulk : `vivierV2Counts` n'est
@@ -458,8 +461,12 @@ export function sumVivierBCounts(
 export function routeSubsetKey(route: GeoRoute): string | null {
   const values = route.state.filters["subset"];
   if (!values || values.length === 0) return null;
-  const raw = values.join("|");
-  return subsetKeyForMode(modeFromSubsetKey(raw));
+  // The A rail is retired: any deep-linked subset — including the legacy A
+  // vocabulary (`z|m|p`, `z|p`, …) — resolves to the sole B mode. `modeFromSubsetKey`
+  // still DETECTS A keys downstream (the projection safety net), only this
+  // URL→mode resolution is coerced so a bookmarked A link lands on B, never a
+  // removed view.
+  return B_SUBSET_KEY;
 }
 
 export function initialVivierSubsetKey(
@@ -468,8 +475,12 @@ export function initialVivierSubsetKey(
 ): string {
   const explicit = route ? routeSubsetKey(route) : null;
   if (explicit !== null) return explicit;
-  const stored = storedSubsetKey?.trim();
-  return stored ? subsetKeyForMode(modeFromSubsetKey(stored)) : A_SUBSET_KEY;
+  // The A rail is retired: a fresh default AND any persisted legacy key (the old
+  // A default `z|m|p`, a residual `z|p`, …) both migrate to B — a returning user
+  // never lands on a removed A view or a blank rail. `storedSubsetKey` is read
+  // only to keep the call site stable; every non-route path now resolves to B.
+  void storedSubsetKey;
+  return B_SUBSET_KEY;
 }
 
 export function reconcileVivierRouteSubset(
@@ -478,7 +489,10 @@ export function reconcileVivierRouteSubset(
 ): string {
   const routeKey = routeSubsetKey(route);
   if (routeKey === null) {
-    return subsetKeyForMode(modeFromSubsetKey(currentSubsetKey));
+    // No subset on the route → collapse the live sub-selection to the sole B
+    // mode default. A residual A `currentSubsetKey` coerces to B too — the rail
+    // is gone, so no key ever normalizes back to an A default.
+    return B_SUBSET_KEY;
   }
   // La route ne porte QUE la clé de MODE (la sous-sélection LIVE — axes A
   // décochés, axes B relâchés / précoce — n'est jamais persistée). Une simple
