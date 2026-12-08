@@ -451,6 +451,14 @@ jobs:
             echo "radar-immo-mcp Deployment absent — skipping mcp roll"
           fi
 
+      # RECEIVER BINDINGS (prod, lot mcp-fix/A): merge the operator-owned
+      # receiver env entries from deploy/k8s/30-api.yaml into the live
+      # Deployment/radar-api by name. Runs AFTER set-image (it never touches
+      # image) and BEFORE rollout status so the roll covers the merged template.
+      # Never applies the receiver ConfigMap itself.
+      - name: Apply radar-api receiver bindings
+        run: bash deploy/ci/apply-prod-api-receiver-bindings.sh
+
       - name: Wait for rollouts
         run: |
           set -eu
@@ -1360,6 +1368,17 @@ jobs:
           NAMESPACE: radar-immobilier
           EXPECTED_KUBE_APISERVER_HOST_PROD: ${{ vars.EXPECTED_KUBE_APISERVER_HOST_PROD || vars.EXPECTED_KUBE_APISERVER_HOST }}
         run: bash deploy/ci/apply-prod-immo-mcp-config.sh
+
+      # RECEIVER BINDINGS (prod, lot mcp-fix/A) — same reconcile as the legacy
+      # deploy job: merge the operator-owned receiver env entries from
+      # deploy/k8s/30-api.yaml into the live Deployment/radar-api by name
+      # (image untouched, rollout follows). Runs after cutover and before the
+      # read-only drift check. Never applies the receiver ConfigMap itself.
+      - name: Apply radar-api receiver bindings (prod)
+        env:
+          NAMESPACE: radar-immobilier
+          EXPECTED_KUBE_APISERVER_HOST_PROD: ${{ vars.EXPECTED_KUBE_APISERVER_HOST_PROD || vars.EXPECTED_KUBE_APISERVER_HOST }}
+        run: bash deploy/ci/apply-prod-api-receiver-bindings.sh
 
       - name: Check production non-Deployment drift against main (read-only)
         env:
