@@ -37,6 +37,7 @@ import { scopedEpochFor } from "./activation.js";
 import { resolveStream, type StreamRef } from "./scoped-reader.js";
 import { appendScopedTransition, assertScopedExpectations } from "./scoped-transition.js";
 import type { Basket, FacetCommand } from "./writer.js";
+import { assertNoMcpSharedArchive } from "../graph/signal-mcp.js";
 
 /** Pre-6B payload: no displayed fingerprint, recovery only, never a new command. */
 export type HistoricalScopedCommand = Omit<FacetCommand, "expectedHeadId" | "displayedFingerprint"> & {
@@ -58,9 +59,10 @@ export async function writeScopedPersonalFacet(
 /** Shared BASE executor; the caller owns commit, rollback, and isolation. */
 export async function writeScopedPersonalFacetInTx(
   tx: ScopedTx, sub: string, workspaceId: string, command: FacetCommand,
+  options: { validatedAiFeedbackId?: string } = {},
 ) {
   if (command.expectedHeadId === undefined) {
-    throw new FacetError(400, "invalid_facet_command");
+    throw new FacetError(400, "invalid_facet_command", "invalid_fields:expectedHeadId");
   }
   const key = command.commandKey.toLowerCase();
     await lockWorkspace(tx, workspaceId);
@@ -88,6 +90,7 @@ export async function writeScopedPersonalFacetInTx(
     if (contextRow?.commandDigest === originalDigest) commandDigest = originalDigest;
     const replay = await readCommand(tx, accountId, key, commandDigest);
     if (replay !== undefined) return replay;
+    if (command.action === "select" || command.action === "deselect") await assertNoMcpSharedArchive(tx, sub, workspaceId, command.target);
     await lockCityGraph(tx, command.target.citySlug);
     const fingerprint = await resolveTarget(tx, command.target);
     if (fingerprint !== command.displayedFingerprint) {
@@ -134,7 +137,7 @@ export async function writeScopedPersonalFacetInTx(
       }
       throw new FacetHeadConflictError({ target: command.target, version: null, heads });
     }
-    if (command.action === "discard" && command.reasonCode === undefined) {
+    if (command.action === "discard" && command.reasonCode === undefined && !options.validatedAiFeedbackId) {
       throw new FacetError(422, "reason_code_required");
     }
     if (command.action === "select" && basket === null) {
@@ -147,7 +150,7 @@ export async function writeScopedPersonalFacetInTx(
       nodeId: command.target.id, facet, basket,
     }).returning())[0]!.id : main.id;
     const event = await appendScopedTransition(tx, accountId, command, streamId,
-      facet, basket, active ? "active" : "inactive", fingerprint);
+      facet, basket, active ? "active" : "inactive", fingerprint, options.validatedAiFeedbackId);
     const touched = new Map<string, string | null>([[streamId, main.headEventId ?? null]]);
     for (const [entry, ref] of removed) {
       const targetId = ref.id === "" ? (await tx.insert(facetStreams).values({
@@ -215,7 +218,7 @@ async function recoverScopedHistoricalFacet(
       throw new FacetError(409, "idempotency_key_conflict");
     }
     const replay = await readCommand(tx, accountId, key, commandDigest);
-    if (replay === undefined) throw new FacetError(400, "invalid_facet_command");
+    if (replay === undefined) throw new FacetError(400, "invalid_facet_command", "historical_receipt_not_found");
     return replay;
   });
 }

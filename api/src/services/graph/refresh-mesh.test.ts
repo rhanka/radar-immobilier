@@ -1,13 +1,14 @@
 import { createServer } from "node:http";
 
 import {
-  createGraphifyMesh,
-  meshTextJsonClient,
-  type GraphifyMesh,
-} from "@sentropic/engram/llm-mesh";
+  createRefreshRoutedMesh as createGraphifyMesh,
+  refreshTextJsonClient as meshTextJsonClient,
+  type RefreshRoutedMesh as GraphifyMesh,
+} from "./refresh-routed-mesh.js";
 import {
   CloudCodeRuntimeClient,
   CodexRuntimeClient,
+  MuseAdapter,
   DEFAULT_ROUTE_POLICY,
   type GenerateRequest,
   type GenerateResponse,
@@ -20,8 +21,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   bindRefreshAbortSignal, bindRefreshFetchSignal, createRefreshMesh,
-  createRefreshRoutePolicyProfiles, refreshErrorDiagnostic,
+  createRefreshRoutePolicyProfiles, refreshErrorDiagnostic, refreshRouteReasoning,
 } from "./refresh-mesh.js";
+import { Graphify34ApplyInterrupted } from "./graphify-34-snapshot.js";
 
 const response = {
   id: "response-1",
@@ -211,6 +213,35 @@ describe("refresh mesh", () => {
     expect(bundle.textClient.model).toBe("gemini-3.8-flash");
   });
 
+  it("should not forward the reasoning effort on a muse route", async () => {
+    // A full createRefreshMesh call needs a routable seat account; the seam
+    // under test is the composition createRefreshMesh performs: MuseAdapter
+    // over the injected client, bound with the route reasoning.
+    const seen: GenerateRequest[] = [];
+    const museAdapter = new MuseAdapter({ client: { async generate(request: GenerateRequest) {
+      seen.push(request);
+      return { ...response, providerId: "muse" as const, modelId: "muse-wonder-1.0" };
+    } } as never });
+    const museMesh: GraphifyMesh = {
+      listProviders: () => [],
+      listModels: () => [],
+      generate: (request) => museAdapter.generate(request),
+      generateValidated: async (request, validate) => {
+        const result = await museAdapter.generate(request);
+        await validate(result);
+        return result;
+      },
+      stream: () => { throw new Error("not used"); },
+    };
+    const bound = bindRefreshAbortSignal(museMesh, new AbortController().signal,
+      refreshRouteReasoning("muse", { effort: "low" }));
+    await bound.generate({ providerId: "muse", modelId: "muse-wonder-1.0", messages: [] });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.reasoning).toBeUndefined();
+    // Contrast: a non-muse route keeps the requested effort.
+    expect(refreshRouteReasoning("gemini", { effort: "low" })).toEqual({ effort: "low" });
+  });
+
   it("should propagate the run signal through validated generation", async () => {
     const seen: AbortSignal[] = [];
     const efforts: unknown[] = [];
@@ -269,6 +300,37 @@ describe("refresh mesh", () => {
     expect(diagnostic).toMatchObject({ errorName: "TypeError", statusCode: 502,
       requestId: "req:test-1", causeName: "Error", causeCode: "UND_ERR_SOCKET" });
     expect(JSON.stringify(diagnostic)).not.toContain(secret);
+  });
+
+  it("should log the root cause and the apply stage of a three-level chain, never a message", () => {
+    const secret = "duplicate key value violates unique constraint on node secret-node-id";
+    // pg DatabaseError (node-postgres sets name "error") -> DrizzleQueryError (name left
+    // as "Error", no code) -> apply wrapper.
+    const database = Object.assign(new Error(secret), { name: "error", code: "23505" });
+    const query = Object.assign(new Error(`Failed query: ${secret}`), { cause: database });
+    const error = new Graphify34ApplyInterrupted({ backupId: "refresh-018-test", applied: [],
+      interruptedCity: "mont-tremblant", restoreFrom: "graph-backups/test/", stage: "projection",
+      remaining: [], cause: query });
+    const diagnostic = refreshErrorDiagnostic(error);
+    expect(diagnostic).toMatchObject({ errorName: "Graphify34ApplyInterrupted", stage: "projection",
+      causeName: "Error", rootCauseName: "error", rootCauseCode: "23505" });
+    expect(diagnostic.causeCode).toBeUndefined();
+    expect(JSON.stringify(diagnostic)).not.toContain(secret);
+  });
+
+  it("should stop a two-link cause cycle on its last new link", () => {
+    const first = Object.assign(new Error("first"), { name: "FirstError", code: "FIRST" }) as Error & { cause?: unknown };
+    const second = Object.assign(new Error("second"), { name: "SecondError", code: "SECOND", cause: first });
+    first.cause = second;
+    const diagnostic = refreshErrorDiagnostic(Object.assign(new Error("top"), { cause: first }));
+    expect(diagnostic).toMatchObject({ causeName: "FirstError", causeCode: "FIRST",
+      rootCauseName: "SecondError", rootCauseCode: "SECOND" });
+  });
+
+  it("should stop a cycle back to the logged error itself", () => {
+    const top = new Error("top") as Error & { cause?: unknown };
+    top.cause = Object.assign(new Error("cause"), { code: "ONLY", cause: top });
+    expect(refreshErrorDiagnostic(top)).toMatchObject({ causeCode: "ONLY", rootCauseCode: "ONLY" });
   });
 
   it("should expose the route diagnostic code of a no-route error, never its message", () => {

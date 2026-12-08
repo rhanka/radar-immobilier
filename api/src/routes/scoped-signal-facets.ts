@@ -15,6 +15,7 @@ import {
 import { ScopeError } from "../services/facets/scope.js";
 import { readScopedPersonalHeads } from "../services/facets/scoped-reader.js";
 import { writeScopedPersonalFacet } from "../services/facets/scoped-writer.js";
+import { restoreClassement } from "../services/facets/restore-classement.js";
 import { privateSignalResponse } from "../services/facets/private-response.js";
 import { facetEventResponse } from "../services/facets/response.js";
 import { WorkspaceError, WorkspaceRevisionConflictError } from "../services/workspaces/types.js";
@@ -46,13 +47,79 @@ const headSchemas = {
   restore: historicalSchemas.restore.extend({ expectedHeadId }),
 };
 
+const CLOSED_FACET_DETAILS = new Set([
+  "expected_selection_heads_forbidden_without_deselect",
+  "expected_selection_heads_keys_must_match_deselect",
+]);
+
+function facetCommandDetail(error: z.ZodError): string {
+  for (const issue of error.issues) {
+    if (issue.code === "custom" && CLOSED_FACET_DETAILS.has(issue.message)) {
+      return issue.message;
+    }
+  }
+  const fields = new Set<string>();
+  for (const issue of error.issues) {
+    const safeSegments = issue.path
+      .map((segment) => String(segment))
+      .filter((segment) => /^[a-zA-Z0-9_]+$/.test(segment));
+    if (safeSegments.length > 0) {
+      fields.add(safeSegments.join("."));
+    } else if (issue.code === "unrecognized_keys") {
+      fields.add("unrecognized_keys");
+    } else {
+      fields.add("body");
+    }
+  }
+  const sorted = [...fields].sort();
+  return `invalid_fields:${sorted.length > 0 ? sorted.join(",") : "body"}`;
+}
+
+const discardSchema = z.object({
+  target, reasonCode, deselect: z.array(basket).max(2).optional(),
+  expectedHeadId, expectedSelectionHeads, displayedFingerprint,
+}).strict().superRefine((value, ctx) => {
+  const removals = [...new Set(value.deselect ?? [])].sort();
+  if (removals.length === 0) {
+    if (value.expectedSelectionHeads !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["expectedSelectionHeads"],
+        message: "expected_selection_heads_forbidden_without_deselect",
+      });
+    }
+    return;
+  }
+  const expected = value.expectedSelectionHeads;
+  if (expected === undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["expectedSelectionHeads"],
+      message: "expected_selection_heads_keys_must_match_deselect",
+    });
+    return;
+  }
+  const keys = Object.keys(expected).sort();
+  if (keys.length !== removals.length || keys.some((key, index) => key !== removals[index])) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["expectedSelectionHeads"],
+      message: "expected_selection_heads_keys_must_match_deselect",
+    });
+  }
+});
+
 const schemas = {
+  reclassify: z.object({
+    target, displayedFingerprint,
+    archives: z.object({ personal: z.string().guid().optional(), workspace: z.string().guid().optional() })
+      .strict().refine((value) => value.personal || value.workspace),
+    selectionHeads: z.object({ pertinent: expectedHeadId, a_surveiller: expectedHeadId }).strict(),
+    nextClass: z.enum(["non_classe", "pertinent", "a_surveiller"]), reasonCode,
+  }).strict(),
   select: z.object({ target, basket, reasonCode, expectedHeadId, displayedFingerprint }).strict(),
   deselect: z.object({ target, basket, expectedHeadId, displayedFingerprint }).strict(),
-  discard: z.object({
-    target, reasonCode, deselect: z.array(basket).max(2).optional(),
-    expectedHeadId, expectedSelectionHeads, displayedFingerprint,
-  }).strict(),
+  discard: discardSchema,
   restore: z.object({ target, expectedHeadId, displayedFingerprint }).strict(),
 };
 
@@ -77,24 +144,33 @@ export function scopedSignalFacetsRoute(deps: ScopedSignalFacetsDeps): Hono {
     }
     return next();
   });
-  for (const action of ["select", "deselect", "discard", "restore"] as const) {
+  for (const action of ["select", "deselect", "discard", "restore", "reclassify"] as const) {
     app.post(`/api/v1/workspaces/:workspaceId/signal-facets/personal/${action}`, async (c) => {
       const body = await c.req.json().catch(() => null);
       const parsed = schemas[action].safeParse(body);
       const key = z.string().guid().transform((value) => value.toLowerCase())
         .safeParse(c.req.header("Idempotency-Key"));
-      if (!key.success) return c.json({ error: "invalid_facet_command" }, 400);
-      const previousHead = parsed.success ? null : headSchemas[action].safeParse(body);
+      if (!key.success) return c.json({ error: "invalid_facet_command", detail: "missing_or_invalid_idempotency_key" }, 400);
+      if (action === "reclassify" && !parsed.success) {
+        return c.json({ error: "invalid_facet_command", detail: facetCommandDetail(parsed.error) }, 400);
+      }
+      const previousHead = parsed.success || action === "reclassify" ? null : headSchemas[action].safeParse(body);
       const historical = parsed.success ? null : previousHead!.success
-        ? previousHead : historicalSchemas[action].safeParse(body);
+        ? previousHead : action === "reclassify" ? null : historicalSchemas[action].safeParse(body);
       if (!parsed.success && !historical!.success) {
-        return c.json({ error: "invalid_facet_command" }, 400);
+        return c.json({ error: "invalid_facet_command", detail: facetCommandDetail(parsed.error) }, 400);
       }
       const session = c.get("session" as never) as { sub: string };
       try {
+        if (action === "reclassify") {
+          const command = schemas.reclassify.parse(body);
+          await restoreClassement(deps.db, session.sub, c.req.param("workspaceId"),
+            { ...command, commandKey: key.data });
+          return c.json({ ok: true });
+        }
         const event = parsed.success
           ? await writeScopedPersonalFacet(deps.db, session.sub,
-            c.req.param("workspaceId"), { ...parsed.data, action, commandKey: key.data })
+            c.req.param("workspaceId"), { ...schemas[action].parse(body), action, commandKey: key.data })
           : await writeScopedPersonalFacet(deps.db, session.sub,
             c.req.param("workspaceId"), { ...historical!.data!, action, commandKey: key.data });
         return c.json({ ok: true, event: event ? facetEventResponse(event) : null });
@@ -105,7 +181,9 @@ export function scopedSignalFacetsRoute(deps: ScopedSignalFacetsDeps): Hono {
         if (error instanceof FacetTargetVersionConflictError) {
           return c.json({ error: error.message, current: error.current }, error.status);
         }
-        if (error instanceof FacetError) return c.json({ error: error.message }, error.status);
+        if (error instanceof FacetError) {
+          return c.json({ error: error.message, ...(error.detail ? { detail: error.detail } : {}) }, error.status);
+        }
         if (error instanceof WorkspaceRevisionConflictError) {
           return c.json({ error: error.message, current: error.current }, error.status);
         }
@@ -126,7 +204,9 @@ export function scopedSignalFacetsRoute(deps: ScopedSignalFacetsDeps): Hono {
       if (error instanceof WorkspaceError || error instanceof ScopeError) {
         return c.json({ error: error.message }, error.status);
       }
-      if (error instanceof FacetError) return c.json({ error: error.message }, error.status);
+      if (error instanceof FacetError) {
+        return c.json({ error: error.message, ...(error.detail ? { detail: error.detail } : {}) }, error.status);
+      }
       throw error;
     }
   });

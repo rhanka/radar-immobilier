@@ -87,6 +87,11 @@ export interface DataSourceCallContext {
   accessToken?: string | undefined;
 }
 
+export interface SignalSearchResult {
+  signals: MockSignal[];
+  workspaceId?: string | undefined;
+}
+
 /**
  * The contract every backing source must satisfy. v0 ships `MockDataSource`;
  * phase 2 swaps in `HttpDataSource` (radar API) WITHOUT touching the tool
@@ -96,7 +101,7 @@ export interface ImmoDataSource {
   readonly mode: "mock" | "http";
   searchLots(args: SearchLotsArgs): Promise<MockLot[]>;
   getLotCard(args: GetLotCardArgs): Promise<LotCard | null>;
-  searchSignals(args: SearchSignalsArgs, ctx?: DataSourceCallContext): Promise<MockSignal[]>;
+  searchSignals(args: SearchSignalsArgs, ctx?: DataSourceCallContext): Promise<SignalSearchResult>;
   getOpportunityDossier(args: GetOpportunityDossierArgs): Promise<OpportunityDossier | null>;
   listDocuments(args: ListDocumentsArgs): Promise<MockDocument[]>;
   /** Returns the RAW document body (redaction is applied by the tool layer). */
@@ -130,10 +135,10 @@ export class MockDataSource implements ImmoDataSource {
 
   // Mock fixtures carry no discard dimension: showDiscarded is accepted and
   // ignored here; hiding and reveal are enforced server-side in http mode.
-  async searchSignals(args: SearchSignalsArgs): Promise<MockSignal[]> {
+  async searchSignals(args: SearchSignalsArgs): Promise<SignalSearchResult> {
     const city = norm(args.city);
     const q = args.query ? norm(args.query) : null;
-    return MOCK_SIGNALS.filter((s) => norm(s.city) === city)
+    const signals = MOCK_SIGNALS.filter((s) => norm(s.city) === city)
       .filter((s) => (args.etape ? norm(s.etape) === norm(args.etape) : true))
       .filter((s) =>
         q
@@ -141,6 +146,7 @@ export class MockDataSource implements ImmoDataSource {
           : true,
       )
       .slice(0, args.limit);
+    return { signals };
   }
 
   async getOpportunityDossier(
@@ -194,7 +200,7 @@ export interface HttpDataSourceOptions {
  * is surfaced as a typed authentication or authorization error.
  *
  * The other v0 domain tools (lots, opportunities, documents) are NOT wired yet:
- * they throw `not_wired_yet`. Real lots/zones/PV are already served by the
+ * they throw `not_wired`. Real lots/zones/PV are already served by the
  * raw-data tools; wiring the remaining domain tools is tracked separately.
  */
 export class HttpDataSource implements ImmoDataSource {
@@ -209,8 +215,9 @@ export class HttpDataSource implements ImmoDataSource {
 
   private notWired(endpoint: string): never {
     throw new Error(
-      `not_wired_yet:http_data_source ${endpoint} base=${this.baseUrl} ` +
-        "(only search_signals is wired to the real radar API in this seam)",
+      `not_wired:http_data_source ${endpoint} ` +
+        "(only search_signals is wired to the real radar API in this seam; " +
+        "for PV documents use get_pv_pdf, for zoning events use query_zoning_events)",
     );
   }
 
@@ -225,7 +232,7 @@ export class HttpDataSource implements ImmoDataSource {
   async searchSignals(
     args: SearchSignalsArgs,
     ctx: DataSourceCallContext = {},
-  ): Promise<MockSignal[]> {
+  ): Promise<SignalSearchResult> {
     const slug = citySlug(args.city);
     const params = new URLSearchParams({ city: slug, limit: String(args.limit) });
     if (args.etape !== undefined) params.set("etape", args.etape);
@@ -266,7 +273,7 @@ export class HttpDataSource implements ImmoDataSource {
  * radar API); unset → `MockDataSource` (deterministic fixtures). Mirrors
  * `createRawDataSource` so BOTH the domain and raw seams flip on the SAME env
  * var — no more `IMMO_MCP_DATA_MODE=http` gate that left `searchSignals` a
- * `not_wired_yet` stub in prod (root cause of the MCP-returns-0-signals bug).
+ * `not_wired` stub in prod (root cause of the MCP-returns-0-signals bug).
  */
 export function createDataSource(env: NodeJS.ProcessEnv): ImmoDataSource {
   const base = env.RADAR_API_BASE_URL;

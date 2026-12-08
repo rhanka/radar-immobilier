@@ -20,7 +20,7 @@ import { eq, or, sql, inArray, notInArray, and, isNotNull } from "drizzle-orm";
 import type { Database } from "../../db/client.js";
 import { graphNodes, graphEdges } from "../../db/schema.js";
 import { QC_MUNICIPALITIES } from "@radar/sources";
-import { classifyBPrime, deriveRegulatoryStatus, isHiddenByVivierBExclusions, matchesDocumentDateWindow, type DocumentDateWindow, type RegulatoryStageKindT } from "@radar/domain";
+import { addToVivierFiltreCube, classifyBPrime, countVivierClassifications, deriveRegulatoryStatus, isHiddenByVivierBExclusions, matchesDocumentDateWindow, resultCivilDates, type DocumentDateWindow, type RegulatoryStageKindT, type VivierFiltreCube, type VivierV2 } from "@radar/domain";
 import {
   computeLegacySubsetCounts,
   computeVivierV2,
@@ -29,7 +29,7 @@ import {
   classifyVivierSignal,
   type VivierSignalInput,
 } from "./vivier-v2.js";
-import { filterDiscardedSignals, type DiscardedSignalKey } from "./discarded-signals.js";
+import { discardedSignalKey, type DiscardedSignalKey } from "./discarded-signals.js";
 import { bumpGraphSourceRevision } from "../facets/projection-revisions.js";
 
 export {
@@ -163,6 +163,9 @@ export interface NodeRow {
   citySlug: string | null;
   props: Record<string, unknown>;
   sourceRef: string | null;
+  /** #872: effective civil dates per basis, from `resultCivilDates(props)`. */
+  documentDates: string[];
+  scrapDates: string[];
 }
 
 export interface EdgeRow {
@@ -195,22 +198,20 @@ export function buildNodeRow(node: GraphifyNode, citySlug?: string | null): Node
   const enrichedProperties = isLifecycle
     ? { ...(rawProps ?? {}), regulatoryStatus: deriveRegulatoryStatus({ statut, etape }) }
     : properties;
+  const props: Record<string, unknown> = {
+    ...(community !== undefined ? { community } : {}),
+    ...(community_name !== undefined ? { community_name } : {}),
+    ...(source_file !== undefined ? { source_file } : {}),
+    // v2 extras — kept in props for forward compatibility
+    ...(status !== undefined ? { status } : {}),
+    ...(description !== undefined ? { description } : {}),
+    ...(refs !== undefined ? { refs } : {}),
+    ...(enrichedProperties !== undefined ? { properties: enrichedProperties } : {}),
+  };
   return {
-    id,
-    label,
-    type,
-    citySlug: citySlug ?? null,
-    sourceRef: source_file ?? null,
-    props: {
-      ...(community !== undefined ? { community } : {}),
-      ...(community_name !== undefined ? { community_name } : {}),
-      ...(source_file !== undefined ? { source_file } : {}),
-      // v2 extras — kept in props for forward compatibility
-      ...(status !== undefined ? { status } : {}),
-      ...(description !== undefined ? { description } : {}),
-      ...(refs !== undefined ? { refs } : {}),
-      ...(enrichedProperties !== undefined ? { properties: enrichedProperties } : {}),
-    },
+    id, label, type, citySlug: citySlug ?? null, sourceRef: source_file ?? null, props,
+    documentDates: resultCivilDates(props, "document"),
+    scrapDates: resultCivilDates(props, "scrap"),
   };
 }
 
@@ -477,10 +478,11 @@ export function mergeNodeRows(rows: NodeRow[]): NodeRow[] {
       continue;
     }
 
+    const mergedProps = mergeProps(current.props, row.props);
     byId.set(row.id, {
-      ...current,
-      ...row,
-      props: mergeProps(current.props, row.props),
+      ...current, ...row, props: mergedProps,
+      documentDates: resultCivilDates(mergedProps, "document"),
+      scrapDates: resultCivilDates(mergedProps, "scrap"),
     });
   }
 
@@ -1038,16 +1040,39 @@ export async function upsertGraph(
   await db.transaction(async (tx) => {
     await lockCityGraph(tx, citySlug);
     if (nodeRows.length > 0) {
+      // #872 parity: the conflict path unions existing and incoming root
+      // refs into the final props, so the materialized dates must be
+      // computed from those final props — not from the incoming graph
+      // alone, which would drop dates carried only by pre-existing refs
+      // and let the SQL window discard nodes the JS filter would keep.
+      // The city lock is already held, so this read is race-free.
+      const existing = await tx
+        .select({ id: graphNodes.id, props: graphNodes.props })
+        .from(graphNodes)
+        .where(and(eq(graphNodes.citySlug, citySlug), inArray(graphNodes.id, nodeRows.map((r) => r.id))));
+      const existingProps = new Map(existing.map((row) => [row.id, row.props as Record<string, unknown>]));
+      const effectiveRows = nodeRows.map((r) => {
+        const prev = existingProps.get(r.id);
+        const prevRefs = Array.isArray(prev?.refs) ? prev.refs : [];
+        if (prevRefs.length === 0) return r;
+        const incomingRefs = Array.isArray(r.props.refs) ? r.props.refs : [];
+        const seen = new Set<string>();
+        const union: unknown[] = [];
+        for (const ref of [...prevRefs, ...incomingRefs]) {
+          const key = JSON.stringify(ref);
+          if (!seen.has(key)) { seen.add(key); union.push(ref); }
+        }
+        const props = { ...r.props, refs: union };
+        return { ...r, props,
+          documentDates: resultCivilDates(props, "document"),
+          scrapDates: resultCivilDates(props, "scrap") };
+      });
       await tx
         .insert(graphNodes)
         .values(
-          nodeRows.map((r) => ({
-            id: r.id,
-            type: r.type,
-            label: r.label,
-            citySlug,
-            props: r.props,
-            sourceRef: r.sourceRef,
+          effectiveRows.map((r) => ({
+            id: r.id, type: r.type, label: r.label, citySlug, props: r.props, sourceRef: r.sourceRef,
+            effectiveDocumentDates: r.documentDates, effectiveScrapDates: r.scrapDates,
           })),
         )
         .onConflictDoUpdate({
@@ -1055,6 +1080,8 @@ export async function upsertGraph(
           set: {
             label: sql`excluded.label`,
             type: sql`excluded.type`,
+            effectiveDocumentDates: sql`excluded.effective_document_dates`,
+            effectiveScrapDates: sql`excluded.effective_scrap_dates`,
             // Citation-safety — the worker-live FRESHNESS path (exploitation.ts →
             // this PURE upsert) has NONE of upsertGraphAtomic's gates (gate3 /
             // materializeSeveredSources / completeness). A wholesale
@@ -1294,12 +1321,8 @@ export async function projectCityInTransaction(
       .insert(graphNodes)
       .values(
         nodeRows.map((r) => ({
-          id: r.id,
-          type: r.type,
-          label: r.label,
-          citySlug,
-          props: r.props,
-          sourceRef: r.sourceRef,
+          id: r.id, type: r.type, label: r.label, citySlug, props: r.props, sourceRef: r.sourceRef,
+          effectiveDocumentDates: r.documentDates, effectiveScrapDates: r.scrapDates,
         })),
       )
       .onConflictDoUpdate({
@@ -1309,6 +1332,8 @@ export async function projectCityInTransaction(
           type: sql`excluded.type`,
           props: sql`excluded.props`,
           sourceRef: sql`excluded.source_ref`,
+          effectiveDocumentDates: sql`excluded.effective_document_dates`,
+          effectiveScrapDates: sql`excluded.effective_scrap_dates`,
         },
       });
   }
@@ -1546,7 +1571,7 @@ export interface Subgraph {
   // consommateur (nodeFromDb/edgeFromDb/routes/enrichment) et la colonne peut
   // être absente sur certains déploiements (drift schema OVH). On ne
   // sélectionne donc que les colonnes réellement lues.
-  nodes: Omit<typeof graphNodes.$inferSelect, "createdAt">[];
+  nodes: Omit<typeof graphNodes.$inferSelect, "createdAt" | "effectiveDocumentDates" | "effectiveScrapDates">[];
   edges: Omit<typeof graphEdges.$inferSelect, "createdAt">[];
 }
 
@@ -2226,12 +2251,24 @@ export interface CitySignalCounts {
   signalCount: number;
   subsetCounts: Record<SubsetKey, number>;
   vivierV2Counts: ReturnType<typeof computeVivierV2>["counts"];
+  /**
+   * B Filtre cube (`@radar/domain` filtre-cube): count per combination of the
+   * Zonage / Résidentiel / Précoce axes and the PIIA / dérogation exclusions,
+   * over the date-scoped, non-discarded B universe. It never depends on the
+   * `excludePiia` / `excludeDerogations` query flags, so the client can derive
+   * the Filtre dropdown counts for any Filtre state.
+   */
+  filtreCube: VivierFiltreCube;
+  /** Full date-scoped population, including archives; visible counters above exclude them. */
+  filtreCubesByClassement?: import("@radar/domain").VivierFiltreCubesByClassement;
 }
 
 /** Aggregate one projection in both rails. Pure so A/B parity is testable. */
 export function aggregateGraphSignalProjectionRows(
   rows: readonly GraphSignalProjectionRow[],
   dateRange?: GraphSignalDateRange,
+  classement?: ReadonlyMap<DiscardedSignalKey, keyof import("@radar/domain").VivierFiltreCubesByClassement>,
+  discarded?: ReadonlySet<DiscardedSignalKey>,
 ): CitySignalCounts[] {
   function emptySubsetCounts(): Record<SubsetKey, number> {
     const out = {} as Record<SubsetKey, number>;
@@ -2242,7 +2279,9 @@ export function aggregateGraphSignalProjectionRows(
   const byCity = new Map<string, {
     signalCount: number;
     subsetCounts: Record<SubsetKey, number>;
-    signals: VivierSignalInput[];
+    classifications: VivierV2[];
+    filtreCube: VivierFiltreCube;
+    filtreCubesByClassement: import("@radar/domain").VivierFiltreCubesByClassement;
     legacySignals: VivierSignalInput[];
     bPrimeEligibleSignals: VivierSignalInput[];
   }>();
@@ -2250,13 +2289,21 @@ export function aggregateGraphSignalProjectionRows(
   for (const row of rows) {
     if (!row.citySlug) continue;
     if (!matchesDocumentDateWindow(row.props, dateRange)) continue;
+    const key = discardedSignalKey(row.citySlug, row.type, row.id);
+    // Legacy reads must not create cities from discarded-only populations.
+    // Class-aware reads still need those rows for archive relevance facets.
+    if (!classement && discarded?.has(key)) continue;
+    // One vivier_v2 classification per row, shared by the B display
+    // exclusions, the Filtre cube and the vivier counts (what computeVivierV2
+    // would recompute from the same row).
+    const classification = classifyGraphNodeVivierV2({ ...row, category: row.category ?? null,
+      description: row.description ?? null, etapeAnnote: row.etapeAnnote ?? null });
+    const displayNode = { label: row.label, description: row.description ?? null,
+      props: (row.props ?? {}) as Record<string, unknown>, classification };
     // B display exclusions only gate the B (vivier_v2) path, exactly like the
     // client detail; legacy A counts keep the full date-scoped projection.
     const hiddenInB = (dateRange?.excludePiia || dateRange?.excludeDerogations)
-      ? isHiddenByVivierBExclusions({ label: row.label, description: row.description ?? null,
-        props: (row.props ?? {}) as Record<string, unknown>,
-        classification: classifyGraphNodeVivierV2({ ...row, category: row.category ?? null,
-          description: row.description ?? null, etapeAnnote: row.etapeAnnote ?? null }) }, {
+      ? isHiddenByVivierBExclusions(displayNode, {
         piiaSansProjetResidentiel: dateRange.excludePiia === true,
         derogationsMineures: dateRange.excludeDerogations === true,
       })
@@ -2265,12 +2312,20 @@ export function aggregateGraphSignalProjectionRows(
       byCity.set(row.citySlug, {
         signalCount: 0,
         subsetCounts: emptySubsetCounts(),
-        signals: [],
+        classifications: [],
+        filtreCube: {},
+        filtreCubesByClassement: { pertinent: {}, a_surveiller: {}, non_classe: {}, ecarte: {} },
         legacySignals: [],
         bPrimeEligibleSignals: [],
       });
     }
     const entry = byCity.get(row.citySlug)!;
+    // Relevance facets cover every class, including targets absent from detail.
+    if (classement) {
+      const classe = classement.get(key) ?? "non_classe";
+      addToVivierFiltreCube(entry.filtreCubesByClassement[classe], displayNode);
+    }
+    if (discarded?.has(key)) continue;
     entry.signalCount += 1;
     const signal: VivierSignalInput = {
       id: row.id,
@@ -2284,7 +2339,8 @@ export function aggregateGraphSignalProjectionRows(
       props: row.props,
       sourceRef: row.sourceRef,
     };
-    if (!hiddenInB) entry.signals.push(signal);
+    if (!hiddenInB) entry.classifications.push(classification);
+    addToVivierFiltreCube(entry.filtreCube, displayNode);
 
     // Legacy A (z|m|p) is derived from the full projection. B′ only gates
     // the new residential axis `r`; it must not rewrite legacy membership.
@@ -2325,19 +2381,30 @@ export function aggregateGraphSignalProjectionRows(
       }
     }
 
-    const v2 = computeVivierV2(data.signals);
     return {
       citySlug,
       signalCount: data.signalCount,
       subsetCounts: data.subsetCounts,
-      vivierV2Counts: v2.counts,
+      vivierV2Counts: countVivierClassifications(data.classifications),
+      filtreCube: data.filtreCube,
+      ...(classement ? { filtreCubesByClassement: data.filtreCubesByClassement } : {}),
     };
   });
 }
 
 export interface ListCitiesWithSignalNodesOptions {
-  /** Native discard keys for this viewer; applied before aggregation. */
+  /** Native discard keys; excluded from visible counters, retained in class cubes. */
   discarded?: ReadonlySet<DiscardedSignalKey>;
+  classement?: ReadonlyMap<DiscardedSignalKey, keyof import("@radar/domain").VivierFiltreCubesByClassement>;
+}
+
+/** SQL window predicate on the materialized dates (#872); JS re-checks. */
+export function effectiveDateWindowCondition(dateRange?: GraphSignalDateRange) {
+  if (!dateRange?.dateFrom && !dateRange?.dateTo) return undefined;
+  const col = dateRange.dateBasis === "scrap" ? graphNodes.effectiveScrapDates : graphNodes.effectiveDocumentDates;
+  const from = dateRange.dateFrom ?? null;
+  const to = dateRange.dateTo ?? null;
+  return sql`EXISTS (SELECT 1 FROM unnest(${col}) AS d WHERE (${from}::text IS NULL OR d >= ${from}) AND (${to}::text IS NULL OR d <= ${to}))`;
 }
 
 export async function listCitiesWithSignalNodes(
@@ -2347,6 +2414,7 @@ export async function listCitiesWithSignalNodes(
 ): Promise<CitySignalCounts[]> {
   // One row per individual signal node (no count grouping in SQL) so both
   // contracts are derived from the same source projection.
+  const windowCondition = effectiveDateWindowCondition(dateRange);
   const rows = await db
     .select({
       id: graphNodes.id,
@@ -2366,15 +2434,11 @@ export async function listCitiesWithSignalNodes(
       and(
         inArray(graphNodes.type, ["Signal", "DesignationEvent"]),
         isNotNull(graphNodes.citySlug),
+        ...(windowCondition ? [windowCondition] : []),
       ),
     );
 
-  // `filterDiscardedSignals` already short-circuits on an empty set, so the
-  // size guard lives in that single fast path instead of being repeated here.
-  const kept = options.discarded !== undefined
-    ? filterDiscardedSignals(rows, options.discarded)
-    : rows;
-  return aggregateGraphSignalProjectionRows(kept, dateRange);
+  return aggregateGraphSignalProjectionRows(rows, dateRange, options.classement, options.discarded);
 }
 
 /**
@@ -2384,9 +2448,19 @@ export async function listCitiesWithSignalNodes(
 export async function getSignalNodesForCity(
   db: Database,
   citySlug: string,
-): Promise<Array<typeof graphNodes.$inferSelect>> {
+): Promise<Array<Omit<typeof graphNodes.$inferSelect, "effectiveDocumentDates" | "effectiveScrapDates">>> {
+  // Card reads never consume the materialized SQL-window columns (#872);
+  // selecting them would inflate every detail payload for no reader.
   return db
-    .select()
+    .select({
+      id: graphNodes.id,
+      type: graphNodes.type,
+      label: graphNodes.label,
+      citySlug: graphNodes.citySlug,
+      props: graphNodes.props,
+      sourceRef: graphNodes.sourceRef,
+      createdAt: graphNodes.createdAt,
+    })
     .from(graphNodes)
     .where(
       and(

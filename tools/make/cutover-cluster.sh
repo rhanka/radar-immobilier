@@ -31,7 +31,15 @@ lock_acquire() {
   fi
   OWNED=1
   ACQUIRED=1
-  lock_read; record_read
+  if ! lock_read; then
+    # The create above succeeded but the lock cannot be read back (missing
+    # get on configmaps): release what this call created instead of leaving
+    # an orphan lock that no later step can identify or drop.
+    "${k[@]}" delete configmap radar-change-lock --ignore-not-found >/dev/null 2>&1 || true
+    OWNED=0; ACQUIRED=0
+    fail 'Lock acquisition failed; created lock released'
+  fi
+  record_read
   if [[ ${1:-cutover} == writer ]]; then
     "${k[@]}" get jobs -o json > "$WORK/writer-jobs.json"
     jq --slurpfile jobs "$WORK/writer-jobs.json" '.originalJobs=[$jobs[0].items[].metadata.uid]' "$WORK/record.json" > "$WORK/next.json"
@@ -120,7 +128,11 @@ writer_release() {
   "${k[@]}" get pods -o json | jq -e --slurpfile r "$WORK/record.json" --slurpfile jobs "$WORK/writer-jobs.json" '
     all(.items[]|select(.status.phase!="Succeeded" and .status.phase!="Failed")|
       .metadata.ownerReferences[]?|select(.kind=="Job" and .controller==true);
-      .uid as $uid|($r[0].originalJobs|index($uid))!=null and any($jobs[0].items[];.metadata.uid==$uid))' \
+      .uid as $uid|any($jobs[0].items[];
+        .metadata.uid==$uid and (
+          ($r[0].originalJobs|index($uid))!=null or
+          any(.metadata.ownerReferences[]?;.controller==true and .kind=="CronJob")
+        )))' \
     >/dev/null || fail 'Writer Job Pods have not terminated; lock retained for resume'
   lock_delete
 }

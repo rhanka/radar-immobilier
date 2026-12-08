@@ -5,6 +5,8 @@ import { createSharedReaderTickets } from "../../src/artifacts/reader-tickets.js
 import { startHarness, cookie, type Harness } from "./artifacts-h2.helpers.js";
 import { publishedBaskets } from "./artifacts-baskets.helpers.js";
 import { fingerprintReaderProfile } from "../../src/artifacts/reader-profile.js";
+import { APPROVAL_BASE_CSP, APPROVAL_STYLE_HASH, approvalDesignAssetUrl } from "../../src/artifacts/reader-opening.js";
+import { DESIGN_KIT_ASSETS } from "@radar/artifacts-host";
 import { createStoredReader } from "../../src/artifacts/reader-storage.js";
 import { createReaderContentApp } from "../../src/artifacts/content-serve.js";
 import { GRANT_SECRET, SESSION_SECRET, ISSUER } from "../../src/artifacts/reader-test-fixture.js";
@@ -18,9 +20,9 @@ describeDb("stored reader approval and single-use exchange", () => {
       [h.config.storageScope, "author-alice"]);
   });
   afterAll(async () => { await h?.close(); });
-  it("should retain already issued pinned credentials independently of the current publication pointer", async () => {
+  it("should retain already issued exact credentials independently of the current publication pointer", async () => {
     const f = await publishedBaskets(h);
-    const host = `${f.releaseId}.pinned.pages.example.test`;
+    const host = `${f.releaseId}.pages.example.test`;
     const credential = await f.credentials(f.data.contributor.sub, f.releaseId, host);
     const publication = await h.control.handle("publish", "author-alice", { artifactId: f.artifactId,
       files: f.files.map((file) => ({ ...file, text: file.text + "\n" })), idempotencyKey: `${f.releaseId}-next` });
@@ -38,7 +40,7 @@ describeDb("stored reader approval and single-use exchange", () => {
 
   it("should restart disconnected opening through existing login with a fresh binding", async () => {
     const f = await publishedBaskets(h), app = f.runtime();
-    const origin = `https://${f.releaseId}.pinned.pages.example.test`;
+    const origin = `https://${f.releaseId}.pages.example.test`;
     const request = (url: string, cookieHeader = "") => app.request(url, { headers: { host: new URL(url).host, cookie: cookieHeader } });
     const first = await request(origin + "/__reader/start");
     const login = await request(first.headers.get("location")!);
@@ -54,6 +56,52 @@ describeDb("stored reader approval and single-use exchange", () => {
     expect((await request(fresh.headers.get("location")!, await cookie(f.data.contributor.sub))).status).toBe(200);
     resume.searchParams.set("origin", "https://foreign.test");
     expect((await request(resume.href)).status).toBe(404);
+  });
+
+  it("should answer the same 404 for unknown, colliding and retired labels without leaking the kind", async () => {
+    const f = await publishedBaskets(h), app = f.runtime();
+    const unknownId = "123e4567-e89b-12d3-a456-426614174099";
+    const unknown = await app.request(`https://${unknownId}.pages.example.test/__reader/start`, {
+      headers: { host: `${unknownId}.pages.example.test` } });
+    expect(unknown.status).toBe(404);
+    expect(await unknown.json()).toEqual({ error: "not_found" });
+    // Manufacture an id collision: a release row reusing another artifact's id.
+    const second = await h.control.handle("ensure", "author-alice",
+      { bindingName: `collision-${f.releaseId}`, idempotencyKey: `collision-${f.releaseId}` });
+    expect(second.status).toBe(201);
+    const otherId = (second.body as { artifactId: string }).artifactId;
+    await h.pool.query(
+      "INSERT INTO artifacts.releases (id, artifact_id, manifest_digest, manifest, state) VALUES ($1, $2, 'deadbeef', '{}', 'ready')",
+      [f.artifactId, otherId]);
+    try {
+      const collided = await app.request(`https://${f.artifactId}.pages.example.test/__reader/start`, {
+        headers: { host: `${f.artifactId}.pages.example.test` } });
+      expect(collided.status).toBe(404);
+      expect(await collided.json()).toEqual({ error: "not_found" });
+    } finally {
+      await h.pool.query("DELETE FROM artifacts.releases WHERE id=$1 AND artifact_id=$2", [f.artifactId, otherId]);
+    }
+    // The retired pinned form is never a content host.
+    const retired = await app.request(`https://${f.releaseId}.pinned.pages.example.test/__reader/start`, {
+      headers: { host: `${f.releaseId}.pinned.pages.example.test` } });
+    expect(retired.status).toBe(404);
+  });
+
+  it("should 301 both retired immo-pages hosts to the same label on the new base", async () => {
+    const f = await publishedBaskets(h), app = f.runtime();
+    const stable = await app.request(`http://${f.artifactId}.preprod.immo-pages.sent-tech.ca/__reader/start?x=1`, {
+      headers: { host: `${f.artifactId}.preprod.immo-pages.sent-tech.ca` } });
+    expect(stable.status).toBe(301);
+    expect(stable.headers.get("location"))
+      .toBe(`https://${f.artifactId}.pages.example.test/__reader/start?x=1`);
+    const exact = await app.request(`http://${f.releaseId}.pinned.preprod.immo-pages.sent-tech.ca/main.js?grant=abc`, {
+      headers: { host: `${f.releaseId}.pinned.preprod.immo-pages.sent-tech.ca` } });
+    expect(exact.status).toBe(301);
+    expect(exact.headers.get("location"))
+      .toBe(`https://${f.releaseId}.pages.example.test/main.js?grant=abc`);
+    const malformed = await app.request("http://not-a-uuid.preprod.immo-pages.sent-tech.ca/", {
+      headers: { host: "not-a-uuid.preprod.immo-pages.sent-tech.ca" } });
+    expect(malformed.status).toBe(404);
   });
 
   it("should keep a delayed read open across unrelated account and ACL changes", async () => {
@@ -74,7 +122,7 @@ describeDb("stored reader approval and single-use exchange", () => {
   });
   it("should require app confirmation and exchange once across independently composed readers", async () => {
     const f = await publishedBaskets(h);
-    const contentHost = `${f.releaseId}.pinned.pages.example.test`;
+    const contentHost = `${f.releaseId}.pages.example.test`;
     const app = f.runtime();
     const request = (url: string, init?: RequestInit) => app.request(url, {
       ...init, headers: { host: new URL(url).host, ...init?.headers },
@@ -85,11 +133,11 @@ describeDb("stored reader approval and single-use exchange", () => {
     const start = await request(`https://${f.host}/__reader/start`);
     expect(start.status).toBe(303);
     expect(start.headers.get("location")).toBe(`https://${contentHost}/__reader/start`);
-    const pinned = await request(`https://${f.releaseId}.pinned.pages.example.test/__reader/start`);
+    const pinned = await request(`https://${f.releaseId}.pages.example.test/__reader/start`);
     expect(pinned.status).toBe(303);
     expect(new URL(pinned.headers.get("location")!).searchParams.get("artifactId")).toBe(f.artifactId);
     expect(new URL(pinned.headers.get("location")!).searchParams.get("origin"))
-      .toBe(`https://${f.releaseId}.pinned.pages.example.test`);
+      .toBe(`https://${f.releaseId}.pages.example.test`);
     const initialCookie = pinned.headers.get("set-cookie")!.split(";")[0]!;
     expect(pinned.headers.get("set-cookie")).toContain("Secure; HttpOnly; SameSite=Lax");
     const approvalUrl = pinned.headers.get("location")!;
@@ -98,24 +146,35 @@ describeDb("stored reader approval and single-use exchange", () => {
     expect(summary.status).toBe(200);
     expect(summary.headers.get("referrer-policy")).toBe("same-origin");
     expect(summary.headers.get("content-security-policy"))
-      .toBe(`default-src 'none'; form-action 'self' https://${contentHost}; frame-ancestors 'none'; base-uri 'none'`);
-    expect(await summary.text()).toContain("Autoriser et ouvrir");
+      .toBe(`default-src 'none'; style-src 'self' '${APPROVAL_STYLE_HASH}'; ` +
+        `form-action 'self' https://${contentHost}; frame-ancestors 'none'; base-uri 'none'`);
+    const approvalHtml = await summary.text();
+    expect(approvalHtml).toContain("Autoriser et ouvrir");
+    expect(approvalHtml).toContain('data-st-theme="sent-tech"');
+    expect(approvalHtml).toContain("st-card");
+    expect(approvalHtml).toContain("st-button--primary");
+    expect(approvalHtml).toContain("/api/v1/artifacts/reader/design/");
+    expect(approvalHtml).toContain("<style>");
     const pinnedSummary = await request(pinned.headers.get("location")!, { headers: { cookie: appCookie } });
     expect(pinnedSummary.status).toBe(200);
     expect(pinnedSummary.headers.get("content-security-policy"))
-      .toContain(`form-action 'self' https://${f.releaseId}.pinned.pages.example.test;`);
-    for (const origin of ["https://foreign.test", `https://${f.host}.foreign.test`]) {
+      .toContain(`form-action 'self' https://${f.releaseId}.pages.example.test;`);
+    for (const origin of ["https://foreign.test", `https://${f.host}.foreign.test`,
+      `https://${f.releaseId}.pinned.pages.example.test`,
+      `https://${f.artifactId}.preprod.immo-pages.sent-tech.ca`,
+      "https://preprod.immo.sent-tech.ca", "https://preprod.auth.sent-tech.ca"]) {
       const forged = new URL(approvalUrl);
       forged.searchParams.set("origin", origin);
       const rejected = await request(forged.href, { headers: { cookie: appCookie } });
-      expect(rejected.status).toBe(401);
-      expect(rejected.headers.get("content-security-policy"))
-        .toBe("default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+      expect(rejected.status, origin).toBe(401);
+      expect(rejected.headers.get("content-security-policy")).toBe(APPROVAL_BASE_CSP);
     }
     expect((await h.pool.query("SELECT count(*) FROM artifacts.reader_tickets")).rows[0].count).toBe("0");
     const fields = new URL(approvalUrl).searchParams;
     fields.set("releaseId", f.releaseId);
     fields.set("profileFingerprint", fingerprintReaderProfile((await f.stored().authority.getProfile(f.artifactId))!));
+    // J1.3a: only an explicit choice records the consent and opens.
+    fields.set("decision", "grant");
     const body = fields.toString();
     const approve = (origin: string, cookieHeader = appCookie) => request(new URL(approvalUrl).origin + new URL(approvalUrl).pathname, {
       method: "POST", headers: { cookie: cookieHeader, origin, "content-type": "application/x-www-form-urlencoded" }, body,
@@ -147,6 +206,23 @@ describeDb("stored reader approval and single-use exchange", () => {
     expect(page.status).toBe(200);
     expect(await page.text()).toContain('src="/main.js"');
     expect((await request(exchangeUrl, { headers: { cookie: initialCookie } })).status).toBe(401);
+  });
+  it("should serve the official kit stylesheets publicly on the approval origin", async () => {
+    const f = await publishedBaskets(h);
+    const app = f.runtime();
+    for (const asset of DESIGN_KIT_ASSETS) {
+      const res = await app.request(`https://app.example.test${approvalDesignAssetUrl(asset)}`, {
+        headers: { host: "app.example.test" },
+      });
+      expect(res.status, asset.file).toBe(200);
+      expect(res.headers.get("content-type")).toContain("text/css");
+      expect(res.headers.get("cache-control")).toContain("immutable");
+      expect(await res.text()).toContain("--st-");
+    }
+    const unknown = await app.request("https://app.example.test/api/v1/artifacts/reader/design/ds-0.00.00-r9/x/y.css", {
+      headers: { host: "app.example.test" },
+    });
+    expect(unknown.status).toBe(404);
   });
   it("should retain single-use semantics on separate PostgreSQL connections and expire by DB time", async () => {
     const f = await publishedBaskets(h);

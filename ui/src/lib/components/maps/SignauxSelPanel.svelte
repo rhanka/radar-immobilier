@@ -2,7 +2,7 @@
   /**
    * SignauxSelPanel — right selection bucket for the Signaux map.
    *
-   * The left rail keeps navigation light (cities list + signal facets); this
+   * The left rail keeps navigation light (cities list + signal filters); this
    * panel owns the SELECTION context: active city header + detailed cards for
    * graph signals, zones and lots.
    *
@@ -19,10 +19,11 @@
    * reste affiché pour signaler un filtre actif.
    */
   import { tick } from "svelte";
-  import { Alert, Badge, Button, Checkbox, Search } from "@sentropic/design-system-svelte";
+  import { Badge, IconButton, Search } from "@sentropic/design-system-svelte";
+  import BucketReloadAction from "$lib/components/maps/BucketReloadAction.svelte";
   import { normalizeLotKey, zoneSearchKey } from "@radar/domain";
   import { rankBySearch } from "$lib/maps/entity-search.js";
-  import { ExternalLink, FileText, FileX, RefreshCw, X } from "@lucide/svelte";
+  import { ExternalLink, FileText, FileX, RefreshCw, TriangleAlert, X } from "@lucide/svelte";
   import type { CityMapEntry } from "$lib/maps/maps-data.js";
   import {
     extractDocRefs,
@@ -31,21 +32,8 @@
     type SignalDocRef,
     type SignalEvidence,
   } from "$lib/signals/graph-signal-detail-client.js";
-  import SignalFacetControls from "$lib/components/maps/SignalFacetControls.svelte";
-  import {
-    buildFacetTarget,
-    emptyTargetFacetState,
-    facetStateKey,
-    refuseUnscopedFacetCommand,
-    type FacetCommandPoster,
-    type FacetAction,
-    type FacetCommandLaunch,
-    type FacetConflictNotice,
-    type FacetHeadsStatus,
-    type FacetTarget,
-    type ReasonCode,
-    type TargetFacetState,
-  } from "$lib/signals/signal-facets-client.js";
+  // Signal triage (facet baskets) and team notes were removed from the
+  // signal card: the card is read-only (evidence + proof links only).
   import { nodeMatchesSubset } from "$lib/signals/graph-signal-filter.js";
   import {
     isPiiaLie,
@@ -106,10 +94,22 @@
     zoneMatchesMillesime,
     type ZoneMillesimeFilter,
   } from "$lib/maps/zone-millesime-filter.js";
+  import SignalClassementMenu from "$lib/components/maps/SignalClassementMenu.svelte";
+  import SignalClassFeedback from "$lib/components/maps/SignalClassFeedback.svelte";
+  import type { FeedbackChoice } from "$lib/signals/class-feedback-client.js";
+  import { classAnnotationLabel } from "$lib/signals/class-annotation-label.js";
+  import { mcpBadge } from "$lib/signals/signal-mcp-client.js";
+  import SignalMcpNotes from "./SignalMcpNotes.svelte";
+  import {
+    classementKey,
+    EMPTY_CLASSEMENT_ENTRY,
+    type ClassementEntry,
+    type ReasonCodeEntry,
+    type SignalClass,
+  } from "$lib/signals/signal-classement.js";
+  import { reasonEntryLabel } from "$lib/signals/signal-reason-labels.js";
   import LotFilterHeader from "$lib/components/maps/LotFilterHeader.svelte";
   import ZoneFilterHeader from "$lib/components/maps/ZoneFilterHeader.svelte";
-  import SignalAnnotations from "$lib/components/collab/SignalAnnotations.svelte";
-  import AnnotationBadge from "$lib/components/collab/AnnotationBadge.svelte";
   import {
     aggregateReglements,
     applyDemoReglementPdfUrls,
@@ -139,6 +139,7 @@
    * masqués par la plage de dates / les filtres).
    */
   export let unfilteredSignalCount = 0;
+  export let onClassFeedback: (node: GraphSignalNode, choice: FeedbackChoice) => Promise<boolean> = async () => false;
   export let detailLoading = false;
   export let detailError: string | null = null;
   // Waiters PAR COUCHE : zones et lots ont chacun leur propre état
@@ -170,9 +171,9 @@
     () => {};
   export let onClear: () => void = () => {};
   export let onToggleKey: (key: SelectionKey) => void = () => {};
-  /** « Réessayer » — recharge le détail signaux (couche panneau droit). */
+  /** « Recharger » (menu de l'icône !) — recharge le détail signaux. */
   export let onRetryDetail: () => void = () => {};
-  /** « Réessayer » — recharge les couches géo (zones + lots). */
+  /** « Recharger » (menu de l'icône !) — recharge les couches géo (zones + lots). */
   export let onRetryGeo: () => void = () => {};
   // onFocusKey retiré (#9) : SignauxSelPanel n'appelle plus directement le focus ;
   // c'est toggleBucketKey dans le parent qui gère focus + sélection atomiquement.
@@ -202,73 +203,24 @@
    */
   export let hoveredSignalId: string | null = null;
   export let onHoverSignal: (id: string | null) => void = () => {};
-
-  // ── Personal baskets (lot 4) ──────────────────────────────────────────────
-  // City facet heads, indexed by the parent as `<type>/<id>`.
-  export let facetHeads: Map<string, TargetFacetState> = new Map();
-  /**
-   * Read state of the city's heads. Badges stay hidden and controls stay
-   * inactive until `ready`; an unknown city never renders as untagged.
-   */
-  export let facetHeadsState: FacetHeadsStatus = "ready";
-  /** Silent post-write re-read in flight: controls stay visible but inactive. */
-  export let facetReloading = false;
-  export let reasonCodes: ReasonCode[] | null = null;
-  export let facetCodesError: string | null = null;
-  export let facetCodesLoading = false;
-  // Calls, controls and reveal require an authenticated, approved account
-  // with authentication enabled; otherwise show an explicit note.
-  export let facetsAllowed = false;
-  export let facetsNote: string | null = null;
-  export let showDiscarded = false;
-  export let onToggleShowDiscarded: (show: boolean) => void = () => {};
-  export let facetPostCommand: FacetCommandPoster = refuseUnscopedFacetCommand;
-  /** Context identity forwarded through each command's onSaved callback. */
-  export let facetViewerKey: FacetCommandLaunch["viewerKey"] = null;
-  export let onFacetSaved: (
-    action: FacetAction,
-    target: FacetTarget,
-    launch?: FacetCommandLaunch,
-  ) => void | Promise<void> = () => {};
-  export let facetReloadError: string | null = null;
-  /** Only confirmed writes get the recorded-write error title. */
-  export let facetReloadAfterWrite = false;
-  export let onRetryFacetReads: () => void = () => {};
-  /**
-   * Reload heads/detail/by-city after a 409 head conflict in the controls.
-   * Carries the launched target, its launch context and the refusal copy.
-   */
-  export let onFacetHeadsStale: (
-    target: FacetTarget,
-    launch: FacetCommandLaunch,
-    message: string,
+  /** Classement (spec 2026-11-08): per-signal class map + Steve reason codes. */
+  export let classementMap: ReadonlyMap<string, ClassementEntry> = new Map();
+  export let classementReasonCodes: ReasonCodeEntry[] = [];
+  export let classementInFlight: ReadonlySet<string> = new Set();
+  /** Global classement load failure (reason codes), shown as a caption. */
+  export let classementError: string | null = null;
+  /** Per-card write failures, keyed by classementKey: icon on the card. */
+  export let classementErrors: ReadonlyMap<string, string> = new Map();
+  let openClassementErrorKey: string | null = null;
+  export let onApplyClassement: (
+    node: GraphSignalNode,
+    nextClass: SignalClass,
+    reasonCode: string | null,
   ) => void = () => {};
-  /**
-   * Parent-owned 409 refusal: survives the removal of the signal card from
-   * the detail list. Rendered in the single live region below.
-   */
-  export let facetConflictNotice: FacetConflictNotice | null = null;
-  export let onDismissFacetConflict: () => void = () => {};
-  export let discardedNotice: { target: FacetTarget; label: string } | null = null;
-  export let discardedActionError: string | null = null;
-  export let undoBusy = false;
-  export let onUndoDiscard: (target: FacetTarget) => void = () => {};
-  export let onDismissDiscardedNotice: () => void = () => {};
-
-  function facetStateFor(node: GraphSignalNode): TargetFacetState {
-    return facetHeads.get(facetStateKey(node)) ?? emptyTargetFacetState();
-  }
-
-  $: facetHeadsReady = facetHeadsState === "ready";
-
-  /** Focus the discard notice on mount so undo is keyboard-accessible. */
-  function focusOnMount(node: HTMLElement): void {
-    node.focus();
-  }
 
   /**
-   * Focus the head button of a restored signal card (after a successful
-   * undo). No-op when the card is absent (city changed since the undo).
+   * Focus the head button of a signal card. No-op when the card is absent
+   * (city changed since the call).
    */
   export function focusSignalCard(id: string): void {
     void tick().then(() => {
@@ -289,8 +241,6 @@
 
   // Conteneur scrollable des fiches (pour amener en vue la fiche cross-survolée).
   let entityListEl: HTMLDivElement | null = null;
-  // §2 — nombre de notes par signal (renseigné à l'ouverture de la fiche → badge).
-  let annotationCounts: Record<string, number> = {};
 
   // #86 — quand le viewer survole un badge, scrolle la fiche correspondante en
   // vue (sans la focaliser : on n'ouvre pas le détail, on signale juste). Le
@@ -1109,15 +1059,15 @@
   <div class="sel-head">
     <span class="sel-kicker">Sélection</span>
     {#if selectedCity}
-      <button
-        type="button"
-        class="sel-clear"
-        on:click={onClear}
+      <IconButton
+        size="sm"
+        variant="ghost"
+        onclick={onClear}
         aria-label="Fermer la sélection"
+        title="Fermer la sélection"
       >
-        <X class="h-3.5 w-3.5" aria-hidden="true" />
-        Fermer
-      </button>
+        <X size={15} aria-hidden="true" />
+      </IconButton>
     {/if}
   </div>
 
@@ -1201,111 +1151,9 @@
          épinglé. L'actif épinglé = Ville OU Zone uniquement ; le lot s'ouvre
          dans son DRAWER (fiche ci-dessous), jamais un header « Lot actif ». -->
 
-    {#if detailError}
-      <div class="sel-alert">
-        <Alert tone="error" title="Signaux indisponibles" message={detailError} />
-        <button type="button" class="sel-retry" on:click={onRetryDetail}>
-          <RefreshCw class="h-3 w-3" aria-hidden="true" />
-          Réessayer
-        </button>
-      </div>
+    {#if classementError}
+      <p class="sel-classement-load-error" data-testid="classement-load-error">{classementError}</p>
     {/if}
-    {#if facetReloadError}
-      <div class="sel-alert" data-testid="facet-reload-error">
-        <Alert
-          tone="error"
-          title={facetReloadAfterWrite
-            ? "Classement enregistré, rechargement impossible"
-            : "Classement illisible, rechargement impossible"}
-          message={facetReloadError}
-        />
-        <Button variant="secondary" size="sm" type="button" disabled={facetReloading} onclick={onRetryFacetReads}>
-          <RefreshCw class="h-3 w-3" aria-hidden="true" />
-          Réessayer
-        </Button>
-      </div>
-    {/if}
-    {#if facetConflictNotice}
-      {@const conflict = facetConflictNotice}
-      <!-- The design-system error Alert provides the single live region
-           with role="alert". Parent-owned, so the refusal
-           outlives the signal card removed by the post-409 reload. -->
-      <div class="sel-notice" data-testid="facet-conflict-notice">
-        <Alert
-          tone="error"
-          title="Écriture refusée"
-          message={`${conflict.target.type} ${conflict.target.id} (${conflict.target.citySlug}) — ${conflict.message}`}
-        />
-        <div class="sel-notice-actions">
-          <Button
-            variant="secondary"
-            size="sm"
-            type="button"
-            onclick={onDismissFacetConflict}
-          >
-            Fermer
-          </Button>
-        </div>
-      </div>
-    {/if}
-    {#if discardedNotice}
-      {@const notice = discardedNotice}
-      {#key notice}
-        <!-- Single live region: the design-system Alert already carries
-             role="status", so the wrapper carries none. The key block
-             remounts (and refocuses) on every new notice, not just on mount. -->
-        <div
-          class="sel-notice"
-          tabindex="-1"
-          use:focusOnMount
-          data-testid="discarded-notice"
-        >
-          <Alert tone="info" title="Signal écarté" message={`« ${notice.label} » est écarté.`} />
-          {#if discardedActionError}
-            <p class="sel-notice-error" data-testid="discarded-action-error">{discardedActionError}</p>
-          {/if}
-          <div class="sel-notice-actions">
-            <Button
-              variant="secondary"
-              size="sm"
-              type="button"
-              disabled={undoBusy}
-              onclick={() => onUndoDiscard(notice.target)}
-            >
-              Annuler
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              type="button"
-              disabled={undoBusy}
-              onclick={onDismissDiscardedNotice}
-            >
-              Fermer
-            </Button>
-          </div>
-        </div>
-      {/key}
-    {/if}
-    {#if zonesError}
-      <div class="sel-alert">
-        <Alert tone="warning" title="Zones indisponibles" message={zonesError} />
-        <button type="button" class="sel-retry" on:click={onRetryGeo}>
-          <RefreshCw class="h-3 w-3" aria-hidden="true" />
-          Réessayer
-        </button>
-      </div>
-    {/if}
-    {#if lotsError}
-      <div class="sel-alert">
-        <Alert tone="warning" title="Lots indisponibles" message={lotsError} />
-        <button type="button" class="sel-retry" on:click={onRetryGeo}>
-          <RefreshCw class="h-3 w-3" aria-hidden="true" />
-          Réessayer
-        </button>
-      </div>
-    {/if}
-
     <div class="sel-buckets" bind:this={bucketsEl}>
       <!-- #8 : replié par défaut ; s'ouvre aussi via un lien croisé zone→signal -->
       <details class="sel-bucket" bind:open={signalsBucketOpen}>
@@ -1315,40 +1163,20 @@
           data-testid="signals-bucket-head"
         >
           <span class="sel-bucket-name">Signaux</span>
-          <!-- #6 : "–" pendant le chargement ; N/M quand la liste est restreinte
-               (zone active — 01KZGM07 item 2 — ou filtre subset). -->
-          <span class="rail-row-count">
-            {#if detailLoading}–{:else if detailError}n/d{:else if focusedZoneCode}{zoneScopedDetailNodes.length}/{totalSignalCount}{:else if signalIsFiltered}{filteredSignalCount}/{totalSignalCount}{:else}{totalSignalCount}{/if}
-          </span>
-        </summary>
-        {#if facetsAllowed}
-          <div class="sel-reveal-row" data-testid="show-discarded-row">
-            <Checkbox
-              label="Montrer les écartés"
-              checked={showDiscarded}
-              onchange={(event) => onToggleShowDiscarded(event.currentTarget.checked)}
-            />
-          </div>
-          {#if !facetHeadsReady}
-            {#if facetHeadsState === "loading"}
-              <p class="sel-muted" data-testid="facet-heads-loading">Chargement du classement…</p>
-            {:else if facetHeadsState === "error"}
-              <div class="sel-alert" data-testid="facet-heads-error">
-                <Alert
-                  tone="error"
-                  title="Classement indisponible"
-                  message="Les paniers de cette ville n'ont pas pu être lus."
-                />
-                <Button variant="secondary" size="sm" type="button" disabled={facetReloading} onclick={onRetryFacetReads}>
-                  <RefreshCw class="h-3 w-3" aria-hidden="true" />
-                  Réessayer
-                </Button>
-              </div>
-            {/if}
+          <!-- Échec : icône ! + menu « Recharger » en haut à droite (à la
+               place de « n/d ») ; rechargement : wheel ; succès : compteur
+               N/M quand la liste est restreinte (zone active — 01KZGM07
+               item 2 — ou filtre subset). -->
+          {#if detailLoading}
+            <BucketReloadAction loading testId="signaux" menuId="signaux-reload-menu" menuLabel="Actions Signaux" onRetry={onRetryDetail} />
+          {:else if detailError}
+            <BucketReloadAction error={detailError} testId="signaux" menuId="signaux-reload-menu" menuLabel="Actions Signaux" onRetry={onRetryDetail} />
+          {:else}
+            <span class="rail-row-count">
+              {#if focusedZoneCode}{zoneScopedDetailNodes.length}/{totalSignalCount}{:else if signalIsFiltered}{filteredSignalCount}/{totalSignalCount}{:else}{totalSignalCount}{/if}
+            </span>
           {/if}
-        {:else if facetsNote}
-          <p class="sel-muted" data-testid="facets-unavailable-note">{facetsNote}</p>
-        {/if}
+        </summary>
         <div class="sel-entities" bind:this={entityListEl}>
           {#if detailLoading}
             <div class="sel-loading">
@@ -1358,46 +1186,38 @@
           {:else if detailError}
             <p class="sel-empty">Projection des signaux indisponible.</p>
           {:else if zoneScopedDetailNodes.length === 0}
-            {#if facetsAllowed && facetHeadsReady && !showDiscarded && unfilteredSignalCount === 0 && !focusedZoneCode && [...facetHeads.values()].some((state) => state.archived)}
-              <!-- Active archive heads explain an empty default detail read. -->
-              <div class="sel-empty" data-testid="facet-all-archived">
-                <p class="sel-empty">Tous les signaux sont écartés.</p>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  type="button"
-                  onclick={() => onToggleShowDiscarded(true)}
-                >
-                  Montrer les écartés
-                </Button>
-              </div>
-            {:else}
-              <!-- Zone active sans signal rattaché, plage de dates qui masque tout,
-                   ou ville sans rien d'indexé : messages distincts (jamais
-                   prétendre que la ville n'a rien quand c'est le scope zone). -->
-              <p class="sel-empty">
-                {#if focusedZoneCode && filteredDetailNodes.length > 0}
-                  Aucun signal rattaché à la zone active.
-                {:else if unfilteredSignalCount > 0}
-                  Aucun signal dans la plage de dates sélectionnée.
-                {:else}
-                  Aucun signal indexé pour cette ville.
-                {/if}
-              </p>
-            {/if}
+            <!-- Zone active sans signal rattaché, plage de dates qui masque tout,
+                 ou ville sans rien d'indexé : messages distincts (jamais
+                 prétendre que la ville n'a rien quand c'est le scope zone). -->
+            <p class="sel-empty">
+              {#if focusedZoneCode && filteredDetailNodes.length > 0}
+                Aucun signal rattaché à la zone active.
+              {:else if unfilteredSignalCount > 0}
+                Aucun signal dans la plage de dates sélectionnée.
+              {:else}
+                Aucun signal indexé pour cette ville.
+              {/if}
+            </p>
           {:else}
             {#each zoneScopedDetailNodes as node (node.id)}
               {@const key = signalKey(node)}
               {#if key}
                 {@const nodeVisual = visual(selectionState, key)}
                 {@const stageLabel = signalStageLabel(node)}
-                {@const facetState = facetStateFor(node)}
+                {@const classementEntry = classementMap.get(classementKey(node.type, node.id, node.citySlug)) ?? EMPTY_CLASSEMENT_ENTRY}
+                {@const cardClassementKey = classementKey(node.type, node.id, node.citySlug)}
+                {@const cardClassementError = classementErrors.get(cardClassementKey)}
+                {@const hasManualClass = classementEntry.annotationSource === "manual" || !!(classementEntry.pertinentExpectedHeadId || classementEntry.aSurveillerExpectedHeadId || classementEntry.archiveHeadId || classementEntry.archiveRestores.length)}
+                {@const annotationLabel = classAnnotationLabel(node, hasManualClass)}
                 <!-- #86 — fiche : ancre de scroll (data-signal-node) + état
                      cross-survolé quand le viewer survole ce signal. Survoler
                      la fiche notifie le parent (→ le surlignage PDF pulse). -->
                 <div
                   class="sel-entity-bar"
                   class:sel-entity-bar--xhover={hoveredSignalId === node.id}
+                  class:sel-entity-bar--selected={nodeVisual.selected}
+                  class:sel-entity-bar--focused={nodeVisual.focused}
+                  class:sel-entity-bar--dimmed={nodeVisual.dimmed}
                   data-signal-node={node.id}
                   role="presentation"
                   on:mouseenter={() => onHoverSignal(node.id)}
@@ -1405,6 +1225,7 @@
                   on:focusin={() => onHoverSignal(node.id)}
                   on:focusout={() => onHoverSignal(null)}
                 >
+                  <div class="sel-entity-head-row">
                   <button
                     type="button"
                     class="sel-entity-head"
@@ -1414,6 +1235,16 @@
                     on:click={() => toggleEntity(key)}
                   >
                     <span class="sel-entity-label">{node.label}</span>
+                    {#if annotationLabel && (node.classAnnotation?.source === "ai" || node.signalAnnotations?.current?.source !== "mcp" || hasManualClass)}
+                    <span class="signal-stage-badge" data-testid="signal-annotation-badge" title={node.classAnnotation?.source === "ai" && !hasManualClass ? node.classAnnotation.reason : undefined}>
+                      {annotationLabel}
+                    </span>
+                    {/if}
+                    {#if node.signalAnnotations?.current?.source === "mcp" && !hasManualClass}
+                      <span class="signal-stage-badge" title={node.signalAnnotations.current.reason}>
+                        {mcpBadge(node.signalAnnotations.current)}
+                      </span>
+                    {/if}
                     {#if isPiiaLie(node)}
                       <!-- PIIA porteur d'un projet résidentiel prouvé : gardé,
                            mais annoncé comme instrument indirect (confiance
@@ -1436,27 +1267,78 @@
                         {stageLabel}
                       </span>
                     {/if}
-                    {#if facetHeadsReady && facetState.pertinent}
-                      <Badge tone="success" size="sm" data-testid="facet-badge-pertinent">Pertinent</Badge>
-                    {/if}
-                    {#if facetHeadsReady && facetState.watching}
-                      <Badge tone="info" size="sm" data-testid="facet-badge-watching">À surveiller</Badge>
-                    {/if}
-                    {#if facetHeadsReady && facetState.archived}
-                      <Badge tone="neutral" size="sm" data-testid="facet-badge-archived">Écarté{#if facetState.archiveCode} · {facetState.archiveCode}{/if}</Badge>
-                    {/if}
-                    {#if facetHeadsReady && facetState.archived && facetState.changedSinceArchive}
-                      <Badge tone="warning" size="sm" data-testid="facet-badge-changed">modifié depuis l'écart</Badge>
-                    {/if}
-                    <AnnotationBadge count={annotationCounts[node.id] ?? 0} />
                   </button>
+                  {#if node.signalAnnotations?.current?.source === "mcp" && node.signalAnnotations.canConfirm && !hasManualClass}
+                    <button type="button" aria-label="Confirmer la classification MCP" disabled={classementInFlight.has(cardClassementKey) || !!classementEntry.restoreBlockedReason}
+                      on:click={() => onApplyClassement(node, classementEntry.classe, classementEntry.reasonCode)}>👍</button>
+                  {/if}
+                  {#if node.classAnnotation?.source === "ai" && !hasManualClass && !node.classFeedback && node.signalAnnotations?.current?.source !== "mcp"}
+                    <div class="signal-feedback-control">
+                      <SignalClassFeedback classe={node.classAnnotation.classe} reasonCodes={classementReasonCodes}
+                        disabled={classementInFlight.has(cardClassementKey)} restoreBlockedReason={classementEntry.restoreBlockedReason}
+                        onBeginCorrection={() => {
+                          const judgedNode = { ...node };
+                          return (choice) => onClassFeedback(judgedNode, choice);
+                        }}
+                        onSubmit={(choice) => onClassFeedback(node, choice)} />
+                    </div>
+                  {/if}
+                  <span class="sel-entity-classement">
+                    <SignalClassementMenu
+                      classe={classementMap.get(classementKey(node.type, node.id, node.citySlug))?.classe ?? EMPTY_CLASSEMENT_ENTRY.classe}
+                      reasonCodes={classementReasonCodes}
+                      restoreBlockedReason={classementEntry.restoreBlockedReason}
+                      disabled={classementInFlight.has(classementKey(node.type, node.id, node.citySlug))}
+                      onApply={(nextClass, reasonCode) => onApplyClassement(node, nextClass, reasonCode)}
+                    />
+                  </span>
+                  {#if cardClassementError}
+                    <span class="sel-entity-classement-error">
+                      <button
+                        type="button"
+                        class="classement-error-icon"
+                        data-testid="classement-error-icon"
+                        title={cardClassementError}
+                        aria-label="Classement — afficher le détail"
+                        on:click={() => { openClassementErrorKey = openClassementErrorKey === cardClassementKey ? null : cardClassementKey; }}
+                      >
+                        <TriangleAlert class="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </span>
+                  {/if}
+                  </div>
+                  {#if node.signalAnnotations && node.annotationsWorkspaceId && node.citySlug}
+                    <SignalMcpNotes annotations={node.signalAnnotations} workspaceId={node.annotationsWorkspaceId}
+                      target={{ citySlug: node.citySlug, type: node.type, id: node.id }} />
+                  {/if}
+                  {#if node.signalAnnotations?.current?.source === "mcp" && !hasManualClass}
+                    <p class="classement-error-detail">{node.signalAnnotations.current.reason}</p>
+                  {/if}
+                  {#if node.classAnnotation?.source === "ai" && !hasManualClass && node.classAnnotation.reason}
+                    <p class="classement-error-detail">{node.classAnnotation.reason}</p>
+                  {/if}
+                  {#if cardClassementError && openClassementErrorKey === cardClassementKey}
+                    <p class="classement-error-detail" data-testid="classement-error-detail">{cardClassementError}</p>
+                  {/if}
+                  {#if formatDate(signalPublishedAt(node)) || formatDocumentDate(signalEvidence(node).documentDate)}
+                    <div class="sel-entity-dates" data-testid="signal-card-dates">
+                      {#if formatDate(signalPublishedAt(node))}
+                        <span>Publié {formatDate(signalPublishedAt(node))}</span>
+                      {/if}
+                      {#if formatDocumentDate(signalEvidence(node).documentDate)}
+                        <span>Date doc. {formatDocumentDate(signalEvidence(node).documentDate)}</span>
+                      {/if}
+                    </div>
+                  {/if}
+                  {#if classementEntry.reasonCode}
+                    <div class="sel-entity-reason-row">
+                      <span class="classement-reason-chip" data-testid="classement-reason-chip" title={classementEntry.reasonCode}>{reasonEntryLabel(classementReasonCodes.find((entry) => entry.code === classementEntry.reasonCode) ?? { code: classementEntry.reasonCode })}</span>
+                    </div>
+                  {/if}
 
                   {#if nodeVisual.focused}
                     {@const evidence = signalEvidence(node)}
                     {@const coPv = coPvSignalCount(node)}
-                    {@const facetCardState = facetStateFor(node)}
-                    {@const facetCardTarget = buildFacetTarget(node)}
-                    {@const facetCardFingerprint = node.facetFingerprint ?? null}
                     <div class="sel-entity-detail">
                       <!-- ID du signal + pastille couleur : lien visuel avec le
                            surlignage de la preuve (#84). La pastille reprend la
@@ -1622,30 +1504,6 @@
                           {/if}
                         </div>
                       </div>
-                      {#if facetsAllowed && facetCardTarget}
-                        <SignalFacetControls
-                          target={facetCardTarget}
-                          state={facetCardState}
-                          displayedFingerprint={facetCardFingerprint}
-                          codes={reasonCodes}
-                          codesError={facetCodesError}
-                          codesLoading={facetCodesLoading}
-                          disabled={facetReloading || !facetHeadsReady}
-                          postCommand={facetPostCommand}
-                          viewerKey={facetViewerKey}
-                          onSaved={(action, launch) => onFacetSaved(action, facetCardTarget, launch)}
-                          onRetryCodes={onRetryFacetReads}
-                          onHeadsStale={onFacetHeadsStale}
-                        />
-                      {:else if facetsNote}
-                        <p class="sel-muted" data-testid="facet-card-note">{facetsNote}</p>
-                      {/if}
-                      <!-- §2 Domaine collaboratif : notes d'équipe sur ce signal,
-                           chargées à l'ouverture de la fiche (lazy). -->
-                      <SignalAnnotations
-                        target={{ type: "signal", id: node.id, citySlug: node.citySlug ?? "" }}
-                        onCount={(n) => (annotationCounts = { ...annotationCounts, [node.id]: n })}
-                      />
                     </div>
                   {/if}
                 </div>
@@ -1664,9 +1522,17 @@
       <details class="sel-bucket" bind:open={reglementsBucketOpen}>
         <summary class="sel-bucket-head">
           <span class="sel-bucket-name">Règlement et Normes</span>
-          <!-- 01KZGM07 item 2 : N/M quand la liste est restreinte à la zone active. -->
-          <span class="rail-row-count" data-testid="reglements-bucket-count">
-            {#if detailLoading}–{:else if detailError}n/d{:else if focusedZoneCode}{zoneScopedReglements.length}/{reglements.length}{:else}{reglements.length}{/if}
+          <!-- Même patron que Signaux (même lecture détail) : icône ! +
+               menu « Recharger » sur échec, wheel pendant le rechargement,
+               compteur au succès (01KZGM07 item 2 : N/M en zone active). -->
+          <span data-testid="reglements-bucket-count">
+            {#if detailLoading}
+              <BucketReloadAction loading testId="reglements" menuId="reglements-reload-menu" menuLabel="Actions Règlement et Normes" onRetry={onRetryDetail} />
+            {:else if detailError}
+              <BucketReloadAction error={detailError} testId="reglements" menuId="reglements-reload-menu" menuLabel="Actions Règlement et Normes" onRetry={onRetryDetail} />
+            {:else}
+              <span class="rail-row-count">{#if focusedZoneCode}{zoneScopedReglements.length}/{reglements.length}{:else}{reglements.length}{/if}</span>
+            {/if}
           </span>
         </summary>
         <div class="sel-entities">
@@ -1842,22 +1708,27 @@
 
       <!-- #8 : replié par défaut ; s'ouvre aussi via le badge zone d'un lot -->
       <details class="sel-bucket" bind:open={zonesBucketOpen}>
-        <summary class="sel-bucket-head">
+        <summary class="sel-bucket-head" data-testid="zones-bucket-head">
           <span class="sel-bucket-name">Zones</span>
-          <!-- #6 : "–" pendant le chargement de la couche ZONES -->
-          <span class="rail-row-count">
-            {zonesLoading
-              ? "–"
-              : zonesError
-              ? "n/d"
-              : zonesUnavailableReason
-              ? "n/d"
-              : zonesResponse?.resolutionStatus === "fallback" && configuredZoneCount === 0
-              ? "fallback"
-              : zoneListFiltered
-              ? `${visibleZoneCount}/${configuredZoneCount}`
-              : configuredZoneCount}
-          </span>
+          <!-- Échec couche ZONES : icône ! + menu « Recharger » en haut à
+               droite (à la place de « n/d ») ; rechargement : wheel ;
+               succès : compteur. « n/d » subsiste pour le seul état non
+               configuré (zonesUnavailableReason, non rechargeable). -->
+          {#if zonesLoading}
+            <BucketReloadAction loading testId="zones" menuId="zones-reload-menu" menuLabel="Actions Zones" onRetry={onRetryGeo} />
+          {:else if zonesError}
+            <BucketReloadAction error={zonesError} testId="zones" menuId="zones-reload-menu" menuLabel="Actions Zones" onRetry={onRetryGeo} />
+          {:else}
+            <span class="rail-row-count">
+              {zonesUnavailableReason
+                ? "n/d"
+                : zonesResponse?.resolutionStatus === "fallback" && configuredZoneCount === 0
+                ? "fallback"
+                : zoneListFiltered
+                ? `${visibleZoneCount}/${configuredZoneCount}`
+                : configuredZoneCount}
+            </span>
+          {/if}
         </summary>
         <div class="sel-entities">
           {#if zonesLoading}
@@ -1868,7 +1739,6 @@
           {:else if zonesError}
             <div class="sel-loading">
               <span>Zones indisponibles.</span>
-              <button type="button" class="sel-retry sel-retry--inline" on:click={onRetryGeo}>Réessayer</button>
             </div>
           {:else if zonesUnavailableReason}
             <p class="sel-empty">{zonesUnavailableReason}</p>
@@ -2094,21 +1964,25 @@
       </details>
 
       <details class="sel-bucket" bind:open={lotsBucketOpen}>
-        <summary class="sel-bucket-head">
+        <summary class="sel-bucket-head" data-testid="lots-bucket-head">
           <span class="sel-bucket-name">Lots</span>
-          <!-- #6 : "–" pendant le chargement ; « N/M » quand le filtre lots
-               est actif (reste visible accordéon fermé — état persistant). -->
-          <span class="rail-row-count">
-            {lotsLoading
-              ? "–"
-              : lotsError
-              ? "n/d"
-              : lotsUnavailableReason
-              ? "n/d"
-              : lotFilterActive
-              ? `${formatNumber(lotMatchedCount)}/${formatNumber(lots.length)}`
-              : formatNumber(lotTotalCount)}
-          </span>
+          <!-- Même patron que Zones : icône ! + menu « Recharger » sur
+               échec, wheel pendant le rechargement, compteur au succès
+               (« N/M » quand le filtre lots est actif — reste visible
+               accordéon fermé, état persistant). -->
+          {#if lotsLoading}
+            <BucketReloadAction loading testId="lots" menuId="lots-reload-menu" menuLabel="Actions Lots" onRetry={onRetryGeo} />
+          {:else if lotsError}
+            <BucketReloadAction error={lotsError} testId="lots" menuId="lots-reload-menu" menuLabel="Actions Lots" onRetry={onRetryGeo} />
+          {:else}
+            <span class="rail-row-count">
+              {lotsUnavailableReason
+                ? "n/d"
+                : lotFilterActive
+                ? `${formatNumber(lotMatchedCount)}/${formatNumber(lots.length)}`
+                : formatNumber(lotTotalCount)}
+            </span>
+          {/if}
         </summary>
         <div class="sel-entities">
           {#if lotsLoading}
@@ -2119,7 +1993,6 @@
           {:else if lotsError}
             <div class="sel-loading">
               <span>Lots indisponibles.</span>
-              <button type="button" class="sel-retry sel-retry--inline" on:click={onRetryGeo}>Réessayer</button>
             </div>
           {:else if lotsUnavailableReason}
             <p class="sel-empty">{lotsUnavailableReason}</p>
@@ -2344,23 +2217,6 @@
     color: var(--st-semantic-text-muted, #94a3b8);
   }
 
-  .sel-clear {
-    display: flex;
-    align-items: center;
-    gap: 0.3rem;
-    font-size: var(--signaux-fs-small);
-    padding: 0.2rem 0.5rem;
-    border: 1px solid var(--st-semantic-border-subtle, #e2e8f0);
-    border-radius: var(--st-radius-sm, 4px);
-    background: transparent;
-    color: var(--st-semantic-text-secondary, #64748b);
-    cursor: pointer;
-  }
-
-  .sel-clear:hover {
-    background: var(--st-semantic-surface-subtle, #f8fafc);
-  }
-
   .sel-muted,
   .sel-empty {
     padding: 0.6rem 0.85rem;
@@ -2373,34 +2229,6 @@
     margin: 0.35rem 0.85rem;
     color: #92400e;
     font-size: var(--signaux-fs-small);
-  }
-
-  .sel-alert {
-    padding: 0.5rem 0.85rem 0;
-  }
-
-  /* « Réessayer » par couche : action neutre, discrète, sous l'alerte. */
-  .sel-retry {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    margin: 0.35rem 0 0;
-    padding: 0.2rem 0.5rem;
-    border: 1px solid var(--st-semantic-border-subtle, #e2e8f0);
-    border-radius: var(--st-radius-sm, 4px);
-    background: transparent;
-    color: var(--st-semantic-text-secondary, #64748b);
-    font-size: var(--signaux-fs-small);
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .sel-retry:hover {
-    background: var(--st-semantic-surface-subtle, #f8fafc);
-  }
-
-  .sel-retry--inline {
-    margin: 0;
   }
 
   .sel-city-head {
@@ -2543,11 +2371,102 @@
     border-bottom: none;
   }
 
+  /* Fond + liseré portés par la ligne entière : le bouton de classement,
+     posé dans la ligne, partage le même fond (aucune colonne séparée). */
+  .sel-entity-bar:hover:not(.sel-entity-bar--selected) {
+    background: var(--st-semantic-surface-subtle, #f8fafc);
+    box-shadow: inset 3px 0 0 var(--st-semantic-border-strong, #0ea5e9);
+  }
+
   /* #86 — cross-highlight : la fiche correspondant au surlignage PDF survolé
      prend un état SÉLECTIONNÉ visible (liseré + fond) sans ouvrir le détail. */
-  .sel-entity-bar--xhover {
+  .sel-entity-bar--xhover:not(.sel-entity-bar--selected) {
     background: var(--st-semantic-surface-selected, #e0f2fe);
     box-shadow: inset 3px 0 0 var(--st-semantic-border-strong, #0ea5e9);
+  }
+
+  .sel-entity-bar--selected {
+    background: #ecfdf5;
+    box-shadow: inset 3px 0 0 var(--st-semantic-border-strong, #0ea5e9);
+  }
+
+  .sel-entity-head-row {
+    display: flex;
+    align-items: flex-start;
+  }
+
+  .sel-entity-head-row .sel-entity-head {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+  }
+
+  .sel-entity-classement {
+    flex-shrink: 0;
+    padding: 0.34rem 0.6rem 0 0;
+  }
+
+  .sel-classement-load-error {
+    margin: 0;
+    padding: 0.34rem 0.85rem;
+    font-size: var(--signaux-fs-caption);
+    color: var(--st-semantic-feedback-warning, #b45309);
+  }
+
+  .sel-entity-classement-error {
+    flex-shrink: 0;
+    padding-top: 0.34rem;
+  }
+
+  .classement-error-icon {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.15rem;
+    border: none;
+    border-radius: var(--st-radius-sm, 4px);
+    background: transparent;
+    color: var(--st-semantic-feedback-warning, #b45309);
+    cursor: pointer;
+  }
+
+  .classement-error-icon:hover,
+  .classement-error-icon:focus-visible {
+    background: var(--st-semantic-action-secondaryHover, var(--st-semantic-surface-subtle));
+  }
+
+  .classement-error-detail {
+    margin: 0;
+    padding: 0 0.85rem 0.34rem;
+    font-size: var(--signaux-fs-caption);
+    color: var(--st-semantic-text-secondary, #475569);
+  }
+
+  .sel-entity-dates {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    padding: 0 0.85rem 0.34rem;
+    font-size: var(--signaux-fs-caption);
+    color: var(--st-semantic-text-secondary, #475569);
+  }
+
+  .sel-entity-reason-row {
+    padding: 0 0.85rem 0.34rem;
+  }
+
+  .classement-reason-chip {
+    display: inline-block;
+    max-width: 100%;
+    padding: 0.05rem 0.45rem;
+    border-radius: 999px;
+    border: 1px solid var(--st-semantic-border-subtle, #e2e8f0);
+    background: var(--st-semantic-surface-subtle, #f1f5f9);
+    color: var(--st-semantic-text-secondary, #475569);
+    font-size: var(--signaux-fs-caption);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* #10 — layout colonne : titre complet sur plusieurs lignes + sous-titre dessous */
@@ -2566,23 +2485,24 @@
   }
 
   .sel-entity-head:hover {
-    background: var(--st-semantic-surface-subtle, #f8fafc);
+    background: transparent;
   }
 
   .sel-entity-head--selected {
-    background: #ecfdf5;
+    background: transparent;
     color: #0f766e;
     font-weight: 600;
   }
 
-  .sel-entity-head--focused {
-    outline: 1px solid #14b8a6;
-    outline-offset: -1px;
+  /* Le cadre de focus est porté par la ligne entière (icône incluse),
+     jamais par le seul bouton du titre. */
+  .sel-entity-head--focused,
+  .sel-entity-head:focus,
+  .sel-entity-head:focus-visible {
+    outline: none;
   }
 
-  .sel-entity-head--dimmed {
-    opacity: 0.5;
-  }
+  /* Pas de cadre sur la ligne sélectionnée : fond + liseré suffisent. */
 
   /* #10 — titre complet, sans troncature */
   .sel-entity-label {
@@ -3095,34 +3015,4 @@
     text-decoration: underline;
   }
 
-  /* Lot 4 — discarded reveal at the top of the signals bucket. */
-  .sel-reveal-row {
-    padding: 0.45rem 0.85rem 0.1rem;
-  }
-
-  /* Lot 4 — focused discard notice with undo. */
-  .sel-notice {
-    margin: 0.6rem 0.85rem 0;
-    padding: 0.55rem 0.6rem;
-    border: 1px solid var(--st-semantic-border-subtle, #e2e8f0);
-    border-radius: var(--st-radius-sm, 4px);
-    background: var(--st-semantic-surface-subtle, #f8fafc);
-  }
-
-  .sel-notice:focus {
-    outline: 2px solid var(--st-semantic-border-focus, #0f766e);
-    outline-offset: 1px;
-  }
-
-  .sel-notice-error {
-    margin: 0.4rem 0 0;
-    color: var(--st-semantic-feedback-error, #b91c1c);
-    font-size: var(--signaux-fs-small);
-  }
-
-  .sel-notice-actions {
-    display: flex;
-    gap: 0.375rem;
-    margin-top: 0.45rem;
-  }
 </style>

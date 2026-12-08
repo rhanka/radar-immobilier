@@ -11,6 +11,7 @@
   import SignauxSelPanel from "./SignauxSelPanel.svelte";
   import type { CityMapEntry } from "$lib/maps/maps-data.js";
   import type { GraphSignalNode } from "$lib/signals/graph-signal-detail-client.js";
+  import type { ClassementEntry } from "$lib/signals/signal-classement.js";
   import type { GeoZonesResponse } from "$lib/maps/geo-zones-client.js";
   import type { LotsResponse } from "$lib/maps/lots-client.js";
   import {
@@ -32,25 +33,22 @@
     DEFAULT_ZONE_MILLESIME_FILTER,
     type ZoneMillesimeFilter,
   } from "$lib/maps/zone-millesime-filter.js";
-  import {
-    refuseUnscopedFacetCommand,
-    type FacetCommandPoster,
-    type FacetAction,
-    type FacetCommandLaunch,
-    type FacetConflictNotice,
-    type FacetHeadsStatus,
-    type FacetTarget,
-    type ReasonCode,
-    type TargetFacetState,
-  } from "$lib/signals/signal-facets-client.js";
 
   export let selectedCity: CityMapEntry | null = null;
   export let detailNodes: GraphSignalNode[] = [];
   export let unfilteredSignalCount = 0;
+  export let detailLoading = false;
   export let detailError: string | null = null;
+  export let zonesLoading = false;
+  export let zonesError: string | null = null;
+  export let lotsLoading = false;
+  export let lotsError: string | null = null;
+  export let onRetryDetail: () => void = () => {};
+  export let onRetryGeo: () => void = () => {};
   export let selectionState: SelectionBucketState = createSelectionBucketState();
   export let zonesResponse: GeoZonesResponse | null = null;
   export let lotsResponse: LotsResponse | null = null;
+  export let classementMap: ReadonlyMap<string, ClassementEntry> = new Map();
 
   // Miroir des filtres DONNÉES du parent (SignauxMapView) : l'état vit ici et
   // les en-têtes des accordéons remontent le nouveau filtre par callback.
@@ -65,45 +63,6 @@
     rawRef?: string | null;
     page?: number | null;
   }) => void = () => {};
-
-  // Lot 4 — mirror the personal basket props owned by SignauxMapView,
-  // with neutral defaults for the harness.
-  export let facetHeads: Map<string, TargetFacetState> = new Map();
-  export let facetHeadsState: FacetHeadsStatus = "ready";
-  export let facetReloading = false;
-  export let reasonCodes: ReasonCode[] | null = null;
-  export let facetCodesError: string | null = null;
-  export let facetCodesLoading = false;
-  export let facetsAllowed = false;
-  export let facetsNote: string | null = null;
-  export let showDiscarded = false;
-  export let onToggleShowDiscarded: (show: boolean) => void = () => {};
-  export let facetPostCommand: FacetCommandPoster = refuseUnscopedFacetCommand;
-  export let facetViewerKey: FacetCommandLaunch["viewerKey"] = null;
-  export let onFacetSaved: (
-    action: FacetAction,
-    target: FacetTarget,
-    launch?: FacetCommandLaunch,
-  ) => void | Promise<void> = () => {};
-  export let facetReloadError: string | null = null;
-  export let facetReloadAfterWrite = false;
-  export let onRetryFacetReads: () => void = () => {};
-  export let onFacetHeadsStale: (
-    target: FacetTarget,
-    launch: FacetCommandLaunch,
-    message: string,
-  ) => void = () => {};
-  export let facetConflictNotice: FacetConflictNotice | null = null;
-  export let onDismissFacetConflict: () => void = () => {};
-  export let discardedNotice: { target: FacetTarget; label: string } | null = null;
-  export let discardedActionError: string | null = null;
-  export let onUndoDiscard: (target: FacetTarget) => void = () => {};
-  export let onDismissDiscardedNotice: () => void = () => {};
-
-  function handleToggleShowDiscarded(show: boolean): void {
-    showDiscarded = show;
-    onToggleShowDiscarded(show);
-  }
 
   function handleLotFilterChange(next: EvalLotFilter): void {
     lotFilter = next;
@@ -138,10 +97,18 @@
   {selectedCity}
   {detailNodes}
   {unfilteredSignalCount}
+  {detailLoading}
   {detailError}
+  {zonesLoading}
+  {zonesError}
+  {lotsLoading}
+  {lotsError}
+  {onRetryDetail}
+  {onRetryGeo}
   {selectionState}
   {zonesResponse}
   {lotsResponse}
+  {classementMap}
   {lotFilter}
   onLotFilterChange={handleLotFilterChange}
   {zoneKindFilter}
@@ -150,27 +117,4 @@
   onZoneMillesimeFilterChange={handleZoneMillesimeFilterChange}
   onToggleKey={toggleBucketKey}
   {onOpenSource}
-  {facetHeads}
-  {facetHeadsState}
-  {facetReloading}
-  {reasonCodes}
-  {facetCodesError}
-  {facetCodesLoading}
-  {facetsAllowed}
-  {facetsNote}
-  {showDiscarded}
-  onToggleShowDiscarded={handleToggleShowDiscarded}
-  {facetPostCommand}
-  {facetViewerKey}
-  {onFacetSaved}
-  {facetReloadError}
-  {facetReloadAfterWrite}
-  {onRetryFacetReads}
-  {onFacetHeadsStale}
-  {facetConflictNotice}
-  {onDismissFacetConflict}
-  {discardedNotice}
-  {discardedActionError}
-  {onUndoDiscard}
-  {onDismissDiscardedNotice}
 />

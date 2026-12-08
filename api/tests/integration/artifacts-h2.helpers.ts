@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { fileURLToPath } from "node:url";
 import { createTestS3BlobStore } from "../artifacts-blob-store.helpers.js";
-import { composeArtifactHost, createArtifactControl, createArtifactsPool } from "@radar/artifacts-host";
+import { composeArtifactHost, createArtifactControl, createArtifactsPool, createDeleteConfirmation } from "@radar/artifacts-host";
 import { loadConfig, type AuthConfig } from "../../src/config.js";
 import { signSession } from "../../src/services/auth/session.js";
 import { seedArtifactMemberships } from "./artifacts-membership.helpers.js";
@@ -44,11 +44,21 @@ export async function startHarness(name: string, subjects: readonly string[] = [
     [config.storageScope, config.orgId]);
   await pool.query(`INSERT INTO artifacts.host_quotas (storage_scope_id, operation_limit, byte_limit)
     VALUES ($1, 1000000, 1000000000)`, [config.storageScope]);
-  const host = (await composeArtifactHost(pool, config, blobs))!;
+  const hostOptions = { confirmation: createDeleteConfirmation(pool, config.storageScope, auth.appBaseUrl),
+    // Files parity LOT 2 — the provider requires the page wiring as soon as
+    // the mint capability is selected (always under P0B).
+    uploadPage: { cookieSecret: "test-upload-page-secret-32-bytes-padding",
+      controlOrigin: "https://app.example.test", pageBaseUrl: "https://app.example.test/api/v1", s3Origins: [] } };
+  const host = (await composeArtifactHost(pool, config, blobs, hostOptions))!;
   const control = createArtifactControl(host, config.storageScope, "pages.example.test");
-  return { pool, config, host, control, blobs,
+  return { pool, config, host, hostOptions, control, blobs,
     async close() {
-      for (const key of await blobs.listKeys(`artifacts/${config.storageScope}/`)) await blobs.deleteBlob(key);
+      // Files parity LOT 1 — the bucket also holds upload staging keys
+      // (artifacts/<scope>/staging/…), e.g. after a refused commit; only blob
+      // keys go through the blob store, the bucket itself is deleted below.
+      for (const key of await blobs.listKeys(`artifacts/${config.storageScope}/blobs/`)) {
+        await blobs.deleteBlob(key);
+      }
       await s3.send(new DeleteBucketCommand({ Bucket: config.s3Bucket }));
       host.close(); s3.destroy();
       await pool.end();

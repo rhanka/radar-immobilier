@@ -19,7 +19,7 @@
     "@radar/scoring": "*",
     "@radar/sources": "*",
     "@sentropic/chat-ui": "^0.33.0",
-    "@sentropic/design-system-svelte": "^0.35.1",
+    "@sentropic/design-system-svelte": "^0.37.2",
     "@sentropic/design-system-themes": "^0.11.0",
     "@sentropic/design-system-tokens": "^0.11.0",
     "@sentropic/geo-core": "^0.6.0",
@@ -42,7 +42,7 @@
     "postcss": "^8.4.38",
     "svelte-check": "^4.0.0",
     "tailwindcss": "4.3.3",
-    "vite": "^6.4.4",
+    "vite": "^6.4.5",
     "vitest": "^5.0.3"
   }
 }

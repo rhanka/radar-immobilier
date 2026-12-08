@@ -152,6 +152,11 @@ Canonical hostnames — never guess or derive them, copy them from here:
 - All Markdown / spec / rules files: **English**.
 - Discuss with the user in **French** (or English if requested).
 
+## Naming of People and Roles (MANDATORY — owner decision 2026-11-03)
+- Refer to the client as **Chaperon Immobilier**, never by a person's first name ("Steve").
+- Refer to the product role as **Product Owner**, never by a person's first name ("Farid"), except in a specific case that requires the named person (for example an account, an access grant or a direct invitation).
+- Applies to every new artifact, report, decision dossier, spec, brief, PR, issue, UI copy and message to the owner. Existing historical documents are not rewritten unless the owner asks.
+
 ## Multi-agent Policy
 - This file is the single source of truth. Agent-specific pointers (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`) reference it and only add per-tool glue.
 - Never introduce agent-specific terminology in `rules/`; refer to "the agent".
@@ -170,6 +175,11 @@ human baseline (e.g. a manual ChatGPT run) — for the demo or anywhere else.
 - **Honest reporting**: "we do better" must be proven by the frozen metrics + sources; if the human is better on a metric, say so.
 - Reference methodology: `docs/spec/SPEC_EVOL_DEMO_FINDINGS.md`.
 
+## Production CD Only (MANDATORY)
+- Never apply, patch, edit, or delete Kubernetes objects in production (`radar-immobilier`) manually outside a declared GitHub Actions CD workflow (`deploy/ci/prod-cd-paths.json`, checked in CI by `deploy/ci/check-prod-cd-paths.mjs`).
+- Every new production manifest under `deploy/` MUST declare its owning CD workflow in `deploy/ci/prod-cd-paths.json` before merge.
+- Only break-glass exceptions with explicit Product Owner GO, pre-apply `kubectl diff`, and same-day recording plus planned CD return in `docs/operator/manual-operations-log.md` are allowed. See `docs/runbooks/prod-promotion.md`.
+
 ## Other Rules Files
 - `rules/workflow.md` — branching, commits, PR, orchestration.
 - `rules/conductor.md` — conductor orchestration, fixed UAT ports, multi-agent lane registry, `conductor-report`.
@@ -178,6 +188,7 @@ human baseline (e.g. a manual ChatGPT run) — for the demo or anywhere else.
 - `rules/security.md` — secrets, SAST, container scanning, vulnerability register.
 - `rules/sources.md` — radar-specific scraping etiquette and source adapter contract.
 - `rules/scoring.md` — radar-specific scoring transparency.
+- `rules/llm-costs.md` — LLM accounts held by the cluster mesh, detection on subscription seats only (no pay-per-token fallback), Muse Wonder as preferred alternative, and the benchmark v11 cost/recall reference.
 
 ## WARNING — Most-Violated Rules (review before any change)
 - VERIFY BRANCH before any work: `git branch --show-current` should NOT be `main`.

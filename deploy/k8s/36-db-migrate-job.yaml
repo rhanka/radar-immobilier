@@ -41,7 +41,10 @@ spec:
             capabilities:
               drop:
                 - ALL
-          image: ghcr.io/rhanka/radar-api:main-8909943-pdfgeo
+          # Placeholder only: every caller pins the release digest
+          # (promote-prod from release.json, preprod by sha tag, the manual
+          # make target by MIGRATE_IMAGE). Never put a dated tag back here.
+          image: ghcr.io/rhanka/radar-api@sha256:0000000000000000000000000000000000000000000000000000000000000000
           imagePullPolicy: Always
           workingDir: /workspace/api
           command: ["node", "dist/db/migrate.js"]
@@ -55,3 +58,11 @@ spec:
               valueFrom: { secretKeyRef: { name: radar-db-credentials, key: POSTGRES_PASSWORD } }
             - name: POSTGRES_DB
               valueFrom: { secretKeyRef: { name: radar-db-credentials, key: POSTGRES_DB } }
+            # People lookup, PREPROD ONLY (owner decision 05/11): "1" lets the
+            # migrator grant SELECT (name, email) on public.account_users to
+            # immo_mcp_artifact_writer. Default "0" (OFF): prod and CI replay
+            # the least-privilege set and revoke those columns. Preprod turns
+            # it ON through deploy/overlays/preprod/patch-db-migrate-env.yaml
+            # (applied by the preprod CD migrate step, never on the prod path).
+            - name: IMMO_MCP_PEOPLE_LOOKUP_ENABLED
+              value: "0"

@@ -1,7 +1,8 @@
 /**
  * Scoped signal reads for one city (6H):
  * GET /api/v1/workspaces/:ws/signal-facets/coherent-city (visible nodes plus
- * archive heads, one coherent snapshot) and .../reveal for archived targets.
+ * archive heads, one coherent snapshot). The UI renders the visible nodes
+ * read-only; it never re-reads archived targets.
  *
  * Anti-invention: an authorized city without signal nodes is an explicit
  * empty state; a refusal or an unavailable scope is an error, never a list.
@@ -513,6 +514,22 @@ export function extractSignalEvidence(node: GraphSignalNode): SignalEvidence {
 }
 
 export interface GraphSignalNode {
+  signalAnnotations?: import("./signal-mcp-client.js").SignalAnnotations;
+  annotationsWorkspaceId?: string;
+  classFeedback?: { verdict: "up" | "down"; createdAt: string; reason: string; eventId: string };
+  classAnnotation?: {
+    ambiguous?: boolean;
+    source: "ai" | "manual";
+    classe: "pertinent" | "a_surveiller" | "non_classe" | "ecarte";
+    reason: string;
+    model: string | null;
+    effort: string | null;
+    promptId: string | null;
+    promptSha256: string | null;
+    pipelineRunId: string | null;
+    createdAt?: string;
+    updatedAt?: string;
+  };
   id: string;
   type: "Signal" | "DesignationEvent" | string;
   label: string;
@@ -570,22 +587,37 @@ export interface CoherentArchiveHead {
   personal: { id: string; state: string; reasonCode: string | null } | null;
   workspace: { id: string; state: string; reasonCode: string | null } | null;
   effectiveDiscarded: boolean;
+  capabilities?: { moderateArchive: boolean };
+}
+
+export interface CoherentSelectionHead {
+  target: { citySlug: string; type: string; id: string };
+  facet: string;
+  basket: string | null;
+  state: string;
+  reasonCode: string | null;
+  id?: string;
 }
 
 export interface GraphSignalDetailResponse {
   citySlug: string;
+  /** Personal selection heads (pertinent/a_surveiller) of the coherent read. */
+  selection?: CoherentSelectionHead[];
   /** 6L1 revision token acknowledged with this snapshot. */
   token: string;
   /** Legacy A authority derived server-side from the same served nodes. */
   legacyProjection: LegacyZmpProjection | null;
-  /** Visible nodes: effectively discarded targets are never served here. */
+  /** Served nodes, including discarded targets only when explicitly requested. */
   nodes: GraphSignalNode[];
-  /** Archive heads of the city; archived targets open through `reveal`. */
+  /** Archive heads of the city as served (the read-only UI ignores them). */
   heads: CoherentArchiveHead[];
   counts: { total: number; hidden: number; visible: number; selected: number };
 }
 
 export interface FetchGraphSignalDetailOptions {
+  showDiscarded?: boolean;
+  /** `card` = thin projection without S3 enrichment; absent = full (default). */
+  view?: "card" | "full";
   /**
    * Signal d'annulation externe (anti-course). Distinct du timeout interne :
    * un abort externe (changement de ville) relève une `AbortError` — la réponse
@@ -671,7 +703,8 @@ export async function fetchGraphSignalDetail(
   citySlug: string,
   opts: FetchGraphSignalDetailOptions = {},
 ): Promise<GraphSignalDetailResponse> {
-  const query = new URLSearchParams({ citySlug, mode: "signal" });
+  const query = new URLSearchParams({ citySlug, mode: "signal", ...(opts.view ? { view: opts.view } : {}) });
+  if (opts.showDiscarded) query.set("showDiscarded", "1");
   const label = `coherent-city/${citySlug}`;
   const body = await readScoped<Record<string, unknown>>(
     scopedSignalFacetsPath(scope, `coherent-city?${query.toString()}`), label, opts);
@@ -681,73 +714,13 @@ export async function fetchGraphSignalDetail(
   }
   return {
     citySlug,
+    selection: Array.isArray(body.selection) ? (body.selection as CoherentSelectionHead[]) : [],
     token: body.token,
     legacyProjection: isRecord(body.legacyProjection)
       ? body.legacyProjection as unknown as LegacyZmpProjection : null,
     nodes: body.signals.map(parseServedSignalNode),
     heads: body.heads as CoherentArchiveHead[],
     counts: body.counts as GraphSignalDetailResponse["counts"],
-  };
-}
-
-export interface RevealedSignal {
-  /** Re-read archived node; `facetFingerprint` is the reveal fingerprint. */
-  node: GraphSignalNode;
-  displayedFingerprint: string;
-  heads: { personal: CoherentArchiveHead["personal"]; workspace: CoherentArchiveHead["workspace"] };
-  effectiveDiscarded: boolean;
-}
-
-/**
- * `GET .../signal-facets/reveal?citySlug&type&id`: authorized re-read of one
- * archived target. A restore must carry the fingerprint returned here.
- */
-export async function fetchRevealedSignal(
-  scope: SignalScope,
-  target: { citySlug: string; type: string; id: string },
-  opts: FetchGraphSignalDetailOptions = {},
-): Promise<RevealedSignal> {
-  const query = new URLSearchParams({ citySlug: target.citySlug, type: target.type, id: target.id });
-  const label = `reveal/${target.citySlug}/${target.id}`;
-  const body = await readScoped<Record<string, unknown>>(
-    scopedSignalFacetsPath(scope, `reveal?${query.toString()}`), label, opts);
-  if (!isRecord(body) || typeof body.displayedFingerprint !== "string" || !isRecord(body.heads)) {
-    throw new Error(`${label}: invalid response`);
-  }
-  const node = parseServedSignalNode({ ...(isRecord(body.signal) ? body.signal : {}),
-    facetFingerprint: body.displayedFingerprint });
-  return {
-    node,
-    displayedFingerprint: body.displayedFingerprint,
-    heads: body.heads as RevealedSignal["heads"],
-    effectiveDiscarded: body.effectiveDiscarded === true,
-  };
-}
-
-/**
- * Show-discarded view: append re-read archived nodes after the visible ones.
- * The legacy A authority is extended from the server Z/M/P flags those
- * revealed nodes carry, in the same order, so the A projection stays the
- * server's exact id list; a revealed node without flags leaves it as-is
- * (the projection then reports itself unavailable, never partial).
- */
-export function appendRevealedNodes(
-  detail: GraphSignalDetailResponse, revealed: readonly RevealedSignal[],
-): GraphSignalDetailResponse {
-  if (revealed.length === 0) return detail;
-  const extra = revealed.map((item) => item.node);
-  const authority = detail.legacyProjection;
-  const extraIds = extra.filter((node) => {
-    const flags = node.legacySubset?.flags;
-    return flags !== undefined && flags.z && flags.m && flags.p;
-  }).map((node) => node.id);
-  return {
-    ...detail,
-    nodes: [...detail.nodes, ...extra],
-    legacyProjection: authority === null ? null : {
-      version: authority.version,
-      a: { count: authority.a.count + extraIds.length, signalIds: [...authority.a.signalIds, ...extraIds] },
-    },
   };
 }
 

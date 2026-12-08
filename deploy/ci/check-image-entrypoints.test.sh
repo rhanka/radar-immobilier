@@ -77,11 +77,12 @@ absent_job() { printf '%s\n' '              node dist/scripts/absent.js __ARGS__
 
 run_ok "$ROOT" 'accepts the released manifests and api/Dockerfile'
 released="$(bash "$CHECK" "$ROOT" 2>&1)"
-# The 24 existing API entrypoints plus the sequential database cutover script.
-grep -Fq ', 25 entrypoint(s))' <<<"$released" && ok 'counts the 25 active API entrypoints of api/Dockerfile' \
-  || bad "counts the 25 active API entrypoints of api/Dockerfile (got: $released)"
+# The 25 existing API entrypoints plus the refresh requeue operator and
+# recurrent scripts, plus the Chaperon triage reprise operator.
+grep -Fq ', 29 entrypoint(s))' <<<"$released" && ok 'counts the 29 active API entrypoints of api/Dockerfile' \
+  || bad "counts the 29 active API entrypoints of api/Dockerfile (got: $released)"
 
-for script in init-workspace-authority attach-personal-history base-api-personal-activation base-preprod-job; do
+for script in init-workspace-authority attach-personal-history base-api-personal-activation base-preprod-job chaperon-reprise-apply; do
   fixture
   cp "$ROOT/api/Dockerfile" "$CASE_ROOT/api/Dockerfile"
   while IFS= read -r source; do

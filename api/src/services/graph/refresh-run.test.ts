@@ -1,16 +1,27 @@
+import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { buildRawDocumentRecord, rawMetaKey } from "@radar/sources";
-import type { Extraction } from "@sentropic/engram";
+import { loadOntologyProfile, registryRecordsToExtraction, type Extraction } from "@sentropic/engram";
 import { describe, expect, it } from "vitest";
 
+import type { Database } from "../../db/client.js";
 import type { LiveScrapeCityRecap } from "../sources/live-scrape.js";
-import type { ObjectInfo, ObjectStore } from "../../storage/object-store.js";
+import { canonicalGraphKey, type ObjectInfo, type ObjectStore } from "../../storage/object-store.js";
 import { hydrateGraphDocumentDates } from "../sources/document-date-metadata.js";
+import { FakeGraphStore } from "./canonical-graph-store.fixture.js";
+import type { Graphify34SnapshotStore } from "./graphify-34-snapshot.js";
+import { readRefreshCoverage } from "./refresh-coverage.js";
+import { createRefreshFallbackGate, type RefreshFallbackGate } from "./refresh-fallback-gate.js";
+import { createRefreshModelPolicy, type RefreshModelReceipt } from "./refresh-model-policy.js";
+import type { RefreshProfileContext } from "./refresh-profile.js";
 import { extractionToV23Graph } from "./refresh-v23.js";
 import { refreshCorpusInputHash, type RefreshCorpus, type RefreshCorpusDocument } from "./refresh-corpus.js";
 import { acquireRefreshPdfCandidates, bindDocumentSourceIds, DEFAULT_REFRESH_DOCUMENT_TIMEOUT_MS,
   DEFAULT_REFRESH_MAX_DOCUMENT_BYTES,
-  orderRefreshPdfCandidates, recoverRefreshDocumentDates, refreshSourceDelayMs, writeRefreshPdfManifest,
+  orderRefreshPdfCandidates, recoverRefreshDocumentDates, refreshDocumentFailureReason,
+  refreshProjectionFailure, refreshSourceDelayMs, runPvRefresh, writeRefreshPdfManifest,
   type RefreshAcquire } from "./refresh-run.js";
+import { refreshErrorDiagnostic } from "./refresh-mesh.js";
 
 class MemoryStore implements ObjectStore {
   readonly objects = new Map<string, Uint8Array>();
@@ -278,6 +289,41 @@ describe("documentary dates in the existing refresh", () => {
     expect(dated).not.toHaveProperty("publishedAt");
   });
 
+  it("should recover and persist a model date when the upstream documentDate is ambiguous", async () => {
+    const store = new MemoryStore();
+    const { record, chunk, document } = await undatedDocument(store);
+    const ambiguous = {
+      status: "ambiguous" as const,
+      candidates: ["2026-06-22", "2026-07-28"],
+      reason: "Multiple candidate dates in PDF page 1 header",
+    };
+    await store.put(rawMetaKey(record.storageKey), JSON.stringify({ ...record, documentDate: ambiguous }));
+    const extraction = sourceExtraction(`source-${record.sha256}`, record.sha256, record.storageKey, "2026-07-28");
+    const [dated] = await recoverRefreshDocumentDates(
+      store,
+      [{ ...document, documentDate: ambiguous }],
+      [{ chunk: { ...chunk, documentDate: ambiguous }, extraction }],
+    );
+    expect(dated).toMatchObject({
+      publishedAt: "2026-07-28",
+      fetchedAt: record.fetchedAt,
+      documentDate: { status: "known", value: "2026-07-28", method: "signal-llm", kind: "session" },
+    });
+    const persisted = JSON.parse(new TextDecoder().decode(await store.get(rawMetaKey(record.storageKey))));
+    expect(persisted).toMatchObject({
+      publishedAt: "2026-07-28",
+      documentDate: { status: "known", value: "2026-07-28", method: "signal-llm" },
+    });
+    const graph = extractionToV23Graph(extraction, {
+      municipality: "testville", generatedAt: "2026-10-01T00:00:00Z",
+      documents: [dated!], baseline: { nodes: [], edges: [] },
+    });
+    expect(graph.nodes[0]?.refs?.[0]).toMatchObject({
+      publishedAt: "2026-07-28",
+      documentDate: { status: "known", value: "2026-07-28", method: "signal-llm" },
+    });
+  });
+
   it("should reuse the published Source identity and date that baseline Source in the same refresh", async () => {
     const store = new MemoryStore();
     const { record, document } = await undatedDocument(store);
@@ -292,5 +338,329 @@ describe("documentary dates in the existing refresh", () => {
     const hydrated = await hydrateGraphDocumentDates(store, baseline);
     expect(hydrated.nodes[0]?.properties).toMatchObject({ date: "2026-07-28" });
     expect(baseline.nodes[0]?.properties).not.toHaveProperty("date");
+  });
+});
+
+describe("refreshProjectionFailure", () => {
+  it("should carry the receipt reason as a PROJECTION_ code the diagnostic logs", () => {
+    const secret = "business-property regression for mont-tremblant: node-secret: valeur";
+    const error = refreshProjectionFailure("postgres-regression-refused", `Postgres projection refused: ${secret}`);
+    expect(error.code).toBe("PROJECTION_POSTGRES_REGRESSION_REFUSED");
+    expect(error.message).toContain(secret);
+    const wrapped = Object.assign(new Error("apply interrupted"), { name: "Graphify34ApplyInterrupted",
+      stage: "projection", cause: error });
+    const diagnostic = refreshErrorDiagnostic(wrapped);
+    expect(diagnostic).toMatchObject({ causeCode: "PROJECTION_POSTGRES_REGRESSION_REFUSED", stage: "projection",
+      rootCauseCode: "PROJECTION_POSTGRES_REGRESSION_REFUSED" });
+    expect(JSON.stringify(diagnostic)).not.toContain(secret);
+  });
+
+  it("should map every projection receipt reason to its code", () => {
+    expect(refreshProjectionFailure("aborted-before-projection", "x").code).toBe("PROJECTION_ABORTED_BEFORE_PROJECTION");
+    expect(refreshProjectionFailure("aborted-after-projection", "x").code).toBe("PROJECTION_ABORTED_AFTER_PROJECTION");
+  });
+
+  it("should keep projection codes out of the REFRESH_ ledger-reason namespace", () => {
+    const reason = refreshDocumentFailureReason(refreshProjectionFailure("postgres-regression-refused", "x"));
+    expect(reason).not.toMatch(/^refresh-/);
+    expect(reason).toBe(refreshDocumentFailureReason(new Error("x")));
+  });
+});
+
+describe("refreshDocumentFailureReason and availability non-abandonment (#1177)", () => {
+  it("classifies RoutePlanError no-route and availability errors distinctly from transport", () => {
+    expect(refreshDocumentFailureReason(
+      Object.assign(new Error("No eligible route"), { name: "RoutePlanError", code: "no-route" }),
+    )).toBe("no-route");
+    expect(refreshDocumentFailureReason(
+      Object.assign(new Error("No eligible route"), { name: "RoutePlanError", code: "no-route",
+        diagnostic: { code: "reauth-required" } }),
+    )).toBe("no-route");
+    expect(refreshDocumentFailureReason(Object.assign(new Error("limited"), { status: 429 }))).toBe("quota");
+    expect(refreshDocumentFailureReason(Object.assign(new Error("reauth"), { code: "reauth-required" }))).toBe("quota");
+    expect(refreshDocumentFailureReason(Object.assign(new Error("empty"), { code: "REFRESH_EMPTY_OUTPUT" })))
+      .toBe("refresh-empty-output");
+  });
+
+  function fakeDb(): Database {
+    return {
+      insert: () => ({ values: async () => [] }),
+    } as unknown as Database;
+  }
+
+  function fakeGraphStore(): Graphify34SnapshotStore & ObjectStore {
+    return new FakeGraphStore() as unknown as Graphify34SnapshotStore & ObjectStore;
+  }
+
+  async function seedSingleDoc(store: Graphify34SnapshotStore & ObjectStore, citySlug: string) {
+    const sourceId = `proces-verbaux-${citySlug}`;
+    const body = new TextEncoder().encode(`%PDF-1.4 ${citySlug}`);
+    const docSha = createHash("sha256").update(body).digest("hex");
+    const casKey = `raw/${sourceId}/cas/${docSha}.pdf`;
+    await store.put(casKey, body, "application/pdf");
+    await store.put(`${casKey}.meta.json`, JSON.stringify({ sourceUrl: `https://example.test/${citySlug}.pdf` }),
+      "application/json");
+    await store.putCanonicalGraph(canonicalGraphKey(citySlug), JSON.stringify({ nodes: [], edges: [] }),
+      "application/json", { ifMatch: null });
+    const acquire: RefreshAcquire = async () => [{
+      city: citySlug, sourceId, status: "seen", casKeys: [casKey], count: 1,
+    }];
+    const profilePath = fileURLToPath(new URL("../../../../radar/ontology/ontology-profile.yaml", import.meta.url));
+    const profile = loadOntologyProfile(profilePath);
+    const registries = Object.fromEntries(Object.keys(profile.registries).map((id) => [id, []]));
+    const profileContext: RefreshProfileContext = {
+      profile,
+      registries,
+      registryExtraction: registryRecordsToExtraction(registries, profile),
+    };
+    return { docSha, acquire, profileContext };
+  }
+
+  it("keeps a document pending across repeated quota and Muse cooldown no-route outages", async () => {
+    const store = fakeGraphStore();
+    const { docSha, acquire, profileContext } = await seedSingleDoc(store, "valleyfield");
+    const notes: { note: string; detail?: Record<string, unknown> }[] = [];
+    const receipts: RefreshModelReceipt[] = [];
+    let fallbackCalls = 0;
+
+    const makePolicy = () => createRefreshModelPolicy({
+      primary: { provider: "openai", model: "gpt-6.2-astra", effort: "low" },
+      fallback: { provider: "muse", model: "muse-wonder-1.0", effort: "low" },
+      forceFallback: false,
+      primaryQualityAttempts: 2,
+      timeoutMs: 1_000,
+      createClient(model) {
+        return {
+          mode: "mesh",
+          provider: model.provider,
+          model: model.model,
+          async generateJson() {
+            if (model.provider === "openai") {
+              throw Object.assign(new Error("quota exceeded"), { status: 429 });
+            }
+            fallbackCalls += 1;
+            if (fallbackCalls === 1) {
+              throw Object.assign(new Error("muse rate limited"), { statusCode: 429 });
+            }
+            throw Object.assign(new Error("No eligible route"), { name: "RoutePlanError", code: "no-route" });
+          },
+        };
+      },
+    });
+
+    for (let pass = 0; pass < 4; pass += 1) {
+      await expect(runPvRefresh({
+        citySlug: "valleyfield",
+        store,
+        db: fakeDb(),
+        profileContext,
+        documentModels: makePolicy(),
+        onModelReceipt: (_doc, _chunk, receipt) => receipts.push(receipt),
+        onNote: (note, detail) => notes.push({ note, ...(detail ? { detail } : {}) }),
+        extractPdf: async () => "Séance ordinaire du conseil municipal\f",
+        profileHash: "sha256:profile",
+        registryHash: "sha256:registry",
+        packageVersion: "0.18.0",
+        modelPolicy: "test",
+        budgetLimit: 100,
+        maximumAttempts: 1,
+        maxOutputTokens: 512,
+        maxDocumentFailures: 3,
+        acquire,
+      })).rejects.toThrow();
+    }
+
+    const { ledger } = await readRefreshCoverage(store, "valleyfield");
+    expect(ledger?.documents[docSha]).toMatchObject({
+      state: "pending",
+      failures: 0,
+      lastReason: "no-route",
+    });
+    expect(notes.filter((entry) => entry.note === "document-abandoned")).toEqual([]);
+    expect(notes.filter((entry) => entry.note === "document-failed")).toEqual([]);
+    expect(notes.filter((entry) => entry.note === "document-deferred-unavailable")).toHaveLength(4);
+    expect(receipts.every((receipt) => receipt.failureReason === "quota")).toBe(true);
+  });
+
+  it("defers a document over the run-wide fallback cap instead of failing the city", async () => {
+    const store = fakeGraphStore();
+    const { docSha, acquire, profileContext } = await seedSingleDoc(store, "beloeil");
+    const notes: { note: string; detail?: Record<string, unknown> }[] = [];
+    let primaryCalls = 0;
+    let fallbackCalls = 0;
+
+    const makePolicy = (fallbackGate: RefreshFallbackGate) => createRefreshModelPolicy({
+      primary: { provider: "openai", model: "gpt-6.2-astra", effort: "low" },
+      fallback: { provider: "gemini", model: "gemini-4-hydrogen", effort: "low" },
+      forceFallback: false,
+      primaryQualityAttempts: 2,
+      timeoutMs: 1_000,
+      fallbackGate,
+      createClient(model) {
+        return {
+          mode: "mesh",
+          provider: model.provider,
+          model: model.model,
+          async generateJson() {
+            if (model.provider === "openai") {
+              primaryCalls += 1;
+              throw Object.assign(new Error("quota exceeded"), { status: 429 });
+            }
+            fallbackCalls += 1;
+            throw Object.assign(new Error("fallback down"), { statusCode: 503 });
+          },
+        };
+      },
+    });
+    const run = (fallbackGate: RefreshFallbackGate) => runPvRefresh({
+      citySlug: "beloeil",
+      store,
+      db: fakeDb(),
+      profileContext,
+      documentModels: makePolicy(fallbackGate),
+      onNote: (note, detail) => notes.push({ note, ...(detail ? { detail } : {}) }),
+      extractPdf: async () => "Séance ordinaire du conseil municipal\f",
+      profileHash: "sha256:profile",
+      registryHash: "sha256:registry",
+      packageVersion: "0.18.0",
+      modelPolicy: "test",
+      budgetLimit: 100,
+      maximumAttempts: 1,
+      maxOutputTokens: 512,
+      maxDocumentFailures: 3,
+      acquire,
+    });
+
+    // Each pass is a new run whose single fallback slot is already taken by
+    // another document, as it is for the 11th document of a capped run.
+    for (let pass = 0; pass < 4; pass += 1) {
+      const spent = createRefreshFallbackGate({ maxDocuments: 1 });
+      spent.admit("another-document");
+      await expect(run(spent)).resolves.toMatchObject({ status: "deferred", documentSha: docSha });
+    }
+
+    expect(fallbackCalls).toBe(0);
+    // Pass 1 asks the primary (it might have served the document). Later passes
+    // restore the fallback affinity and are deferred before any call at all.
+    expect(primaryCalls).toBe(1);
+    const { ledger } = await readRefreshCoverage(store, "beloeil");
+    expect(ledger?.documents[docSha]).toMatchObject({ state: "pending", failures: 0, lastReason: "fallback-cap" });
+    const deferred = notes.filter((entry) => entry.note === "document-deferred-unavailable");
+    expect(deferred).toHaveLength(4);
+    expect(deferred.every((entry) => entry.detail?.["reason"] === "fallback-cap")).toBe(true);
+    expect(notes.filter((entry) => entry.note === "document-failed" || entry.note === "document-abandoned"))
+      .toEqual([]);
+
+    // The next run has a free slot: the SAME document is now sent to the fallback.
+    await expect(run(createRefreshFallbackGate({ maxDocuments: 1 }))).rejects.toThrow("fallback down");
+    expect(fallbackCalls).toBe(1);
+  });
+
+  it("keeps a document pending across repeated empty-output failures from Muse", async () => {
+    const store = fakeGraphStore();
+    const { docSha, acquire, profileContext } = await seedSingleDoc(store, "waterloo");
+    const notes: string[] = [];
+
+    const makePolicy = () => createRefreshModelPolicy({
+      primary: { provider: "openai", model: "gpt-6.2-astra", effort: "low" },
+      fallback: { provider: "muse", model: "muse-wonder-1.0", effort: "low" },
+      forceFallback: false,
+      primaryQualityAttempts: 2,
+      timeoutMs: 1_000,
+      createClient(model) {
+        return {
+          mode: "mesh",
+          provider: model.provider,
+          model: model.model,
+          async generateJson(input) {
+            await input.validateResponse?.("   ");
+            return { status: "completed", mode: "mesh", provider: model.provider, model: model.model, audit: {} };
+          },
+        };
+      },
+    });
+
+    for (let pass = 0; pass < 4; pass += 1) {
+      await expect(runPvRefresh({
+        citySlug: "waterloo",
+        store,
+        db: fakeDb(),
+        profileContext,
+        documentModels: makePolicy(),
+        onNote: (note) => notes.push(note),
+        extractPdf: async () => "Séance ordinaire\f",
+        profileHash: "sha256:profile",
+        registryHash: "sha256:registry",
+        packageVersion: "0.18.0",
+        modelPolicy: "test",
+        budgetLimit: 100,
+        maximumAttempts: 1,
+        maxOutputTokens: 512,
+        maxDocumentFailures: 3,
+        acquire,
+      })).rejects.toThrow("Empty refresh output");
+    }
+
+    const { ledger } = await readRefreshCoverage(store, "waterloo");
+    expect(ledger?.documents[docSha]).toMatchObject({
+      state: "pending",
+      failures: 0,
+      lastReason: "refresh-empty-output",
+    });
+    expect(notes.filter((note) => note === "document-abandoned")).toEqual([]);
+    expect(notes.filter((note) => note === "document-deferred-unavailable")).toHaveLength(4);
+  });
+
+  it("still abandons a document after maxDocumentFailures genuine document or quality failures", async () => {
+    const store = fakeGraphStore();
+    const { docSha, acquire, profileContext } = await seedSingleDoc(store, "delson");
+    const notes: string[] = [];
+
+    const makePolicy = () => createRefreshModelPolicy({
+      primary: { provider: "openai", model: "gpt-6.2-astra", effort: "low" },
+      fallback: { provider: "muse", model: "muse-wonder-1.0", effort: "low" },
+      forceFallback: false,
+      primaryQualityAttempts: 1,
+      timeoutMs: 1_000,
+      createClient(model) {
+        return {
+          mode: "mesh",
+          provider: model.provider,
+          model: model.model,
+          async generateJson(input) {
+            await input.validateResponse?.("{not-valid-json");
+            return { status: "completed", mode: "mesh", provider: model.provider, model: model.model, audit: {} };
+          },
+        };
+      },
+    });
+
+    for (let pass = 0; pass < 3; pass += 1) {
+      await expect(runPvRefresh({
+        citySlug: "delson",
+        store,
+        db: fakeDb(),
+        profileContext,
+        documentModels: makePolicy(),
+        onNote: (note) => notes.push(note),
+        extractPdf: async () => "Séance ordinaire\f",
+        profileHash: "sha256:profile",
+        registryHash: "sha256:registry",
+        packageVersion: "0.18.0",
+        modelPolicy: "test",
+        budgetLimit: 100,
+        maximumAttempts: 1,
+        maxOutputTokens: 512,
+        maxDocumentFailures: 3,
+        acquire,
+      })).rejects.toThrow();
+    }
+
+    const { ledger } = await readRefreshCoverage(store, "delson");
+    expect(ledger?.documents[docSha]).toMatchObject({
+      state: "abandoned",
+      failures: 3,
+    });
+    expect(notes).toContain("document-abandoned");
   });
 });
