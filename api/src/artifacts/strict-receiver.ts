@@ -9,7 +9,6 @@
 //   3. recovery — only a strict, exchange-capable target may replace it.
 import {
   STRICT_RECEIVER_DOCUMENTS_REQUIRED_SCOPE,
-  STRICT_RECEIVER_REQUIRED_SCOPE,
   type AuthConfig,
   type StrictReceiverConfig,
 } from "../config.js";
@@ -36,15 +35,18 @@ export function isStrictDocumentsRequest(
 
 /**
  * Delegated scope a strict-receiver request must carry for its route, or null
- * when the request is outside the receiver profiles. Each profile keeps its
- * own scope: a documents token never satisfies the signals path and the
- * reverse, so extending the profile never widens the signals path.
+ * when the request is outside the enabled receiver profiles. The signals path
+ * keeps exactly the configured `strict.requiredScope`; the documents path
+ * opens only when its own qualification exists (`documentsQualified`), so a
+ * signals-only receipt never arms it. A documents token never satisfies the
+ * signals path and the reverse.
  */
 export function strictRequiredScopeForRequest(
+  strict: { requiredScope: string; documentsQualified?: boolean | undefined },
   method: string, rawPath: string, query: URLSearchParams, accept?: string,
 ): string | null {
-  if (isStrictSearchRequest(method, rawPath, query, accept)) return STRICT_RECEIVER_REQUIRED_SCOPE;
-  if (isStrictDocumentsRequest(method, rawPath, query, accept)) {
+  if (isStrictSearchRequest(method, rawPath, query, accept)) return strict.requiredScope;
+  if (strict.documentsQualified === true && isStrictDocumentsRequest(method, rawPath, query, accept)) {
     return STRICT_RECEIVER_DOCUMENTS_REQUIRED_SCOPE;
   }
   return null;
@@ -123,6 +125,7 @@ export function strictReceiverTestConfig(
     armingRequested?: boolean;
     apiAudience?: string;
     environment?: string;
+    documentsQualified?: boolean;
   } = {},
 ): StrictReceiverConfig {
   const apiAudience = overrides.apiAudience ?? "https://immo.example.test";
@@ -136,6 +139,7 @@ export function strictReceiverTestConfig(
     workloadSub: "immo-mcp-workload",
     workloadClientId: "immo-mcp-workload",
     requiredScope: "immo:search",
+    documentsQualified: overrides.documentsQualified ?? false,
     maxLifetimeS: 300,
     environment: overrides.environment ?? "test",
   };

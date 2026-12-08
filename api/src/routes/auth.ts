@@ -654,6 +654,23 @@ async function fetchAccountStatus(db: Database, sub: string): Promise<string | n
 }
 
 /**
+ * Session attached after an exchanged presentation is verified. The signals
+ * profile keeps the pre-existing shape byte for byte; `scopes` is set only
+ * on a profile whose scope differs from the configured signals scope (the
+ * documents route reads it as proof of its own delegated scope).
+ */
+function exchangedSession(
+  exchanged: { sub: string; scope: string },
+  profileScope: string | null,
+  signalsScope: string,
+): { sub: string; via: "exchanged"; scopes?: string[] } {
+  if (profileScope === null || profileScope === signalsScope) {
+    return { sub: exchanged.sub, via: "exchanged" };
+  }
+  return { sub: exchanged.sub, via: "exchanged", scopes: [exchanged.scope] };
+}
+
+/**
  * Session-protect middleware. When `auth.enabled` is false it is a no-op
  * (local dev / tests stay open). When enabled, every non-public route requires
  * an authenticated identity, resolved in this priority:
@@ -760,11 +777,11 @@ export function protect(
           const rawPath = strictRequestPath(c.req.url) ?? "";
           const query = new URL(c.req.url).searchParams;
           // Each receiver profile keeps its own scope: the documents path
-          // verifies `immo:documents:read`, the signals path `immo:search`.
-          // Requests outside every profile fall back to the search scope
-          // and are refused below, never widening any profile.
+          // (only when separately qualified) verifies `immo:documents:read`;
+          // every other request keeps exactly `auth.strict.requiredScope`
+          // and requests outside every profile are refused below.
           const profileScope = strictRequiredScopeForRequest(
-            c.req.method, rawPath, query, c.req.header("accept"),
+            auth.strict, c.req.method, rawPath, query, c.req.header("accept"),
           );
           const exchanged = await verifyExchangedSearchToken(bearer, {
             issuer: auth.strict.issuer,
@@ -800,7 +817,7 @@ export function protect(
               );
               const retryStatus = await fetchAccountStatus(options.db, exchanged.sub);
               if (retryStatus === "approved") {
-                c.set("session" as never, { sub: exchanged.sub, via: "exchanged", scopes: [exchanged.scope] } as never);
+                c.set("session" as never, exchangedSession(exchanged, profileScope, auth.strict.requiredScope) as never);
                 return next();
               }
               return c.json(
@@ -813,7 +830,7 @@ export function protect(
               403,
             );
           }
-          c.set("session" as never, { sub: exchanged.sub, via: "exchanged", scopes: [exchanged.scope] } as never);
+          c.set("session" as never, exchangedSession(exchanged, profileScope, auth.strict.requiredScope) as never);
           return next();
         } catch (err) {
           if (err instanceof Error && err.message === "strict_scope_refused") {

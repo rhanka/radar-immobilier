@@ -6,6 +6,7 @@ import type { ObjectStore } from "../storage/object-store.js";
 import { ScopeError } from "../services/facets/scope.js";
 import { WorkspaceError } from "../services/workspaces/types.js";
 import { listMcpDocuments } from "../services/facets/mcp-document-list.js";
+import type { CursorKeyring } from "../services/facets/classification-cursor.js";
 import { McpWorkspaceId } from "./mcp-signal-search.js";
 
 export const MCP_DOCUMENT_LIST_PATH = "/api/v1/mcp/facets/documents";
@@ -39,6 +40,17 @@ export const McpDocumentListResponse = z.object({
   documents: z.array(McpDocumentSummary),
 }).strict();
 
+const PUBLIC_ERROR_CODES: ReadonlySet<string> = new Set([
+  "invalid_document_list",
+  "invalid_cursor",
+  "workspace_malformed",
+  "workspace_not_authorized",
+  "workspace_missing",
+  "workspace_ambiguous",
+  "workspace_context_changed",
+  "city_outside_workspace",
+]);
+
 export function decodeMcpDocumentList(params: URLSearchParams): McpDocumentListArgs {
   const values: Record<string, unknown> = {};
   for (const [key, value] of params) {
@@ -66,6 +78,7 @@ export function mcpDocumentListRoute(deps: {
   store: ObjectStore;
   auth?: { enabled: boolean };
   mcpDocumentList?: { enabled: boolean };
+  classification?: { cursorKeyring?: CursorKeyring };
 }): Hono {
   const app = new Hono();
   app.get(MCP_DOCUMENT_LIST_PATH, async (c) => {
@@ -92,12 +105,19 @@ export function mcpDocumentListRoute(deps: {
     }
     try {
       const args = decodeMcpDocumentList(new URL(c.req.url).searchParams);
-      const result = await listMcpDocuments({ db: deps.db }, session.sub, args);
+      const result = await listMcpDocuments(
+        { db: deps.db, ...(deps.classification?.cursorKeyring ? { cursorKeyring: deps.classification.cursorKeyring } : {}) },
+        session.sub, args,
+      );
       c.header("Cache-Control", "private, no-store");
       return c.json(result);
     } catch (error) {
       if (error instanceof ScopeError || error instanceof WorkspaceError) {
-        return c.json({ error: error.message }, error.status);
+        // Fixed public codes only: an unlisted message never reaches the wire.
+        if (PUBLIC_ERROR_CODES.has(error.message)) {
+          return c.json({ error: error.message }, error.status);
+        }
+        return c.json({ error: "document_list_unavailable" }, 503);
       }
       return c.json({ error: "document_list_unavailable" }, 503);
     }

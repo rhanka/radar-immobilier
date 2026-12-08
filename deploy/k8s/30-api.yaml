@@ -204,6 +204,8 @@ spec:
               valueFrom: { configMapKeyRef: { name: radar-mcp-receiver, key: STRICT_RECEIVER_RECEIPT_ENVIRONMENT, optional: true } }
             - name: STRICT_RECEIVER_RECEIPT_ROUTE_PROFILE
               valueFrom: { configMapKeyRef: { name: radar-mcp-receiver, key: STRICT_RECEIVER_RECEIPT_ROUTE_PROFILE, optional: true } }
+            - name: STRICT_RECEIVER_RECEIPT_DOCUMENTS_ROUTE_PROFILE
+              valueFrom: { configMapKeyRef: { name: radar-mcp-receiver, key: STRICT_RECEIVER_RECEIPT_DOCUMENTS_ROUTE_PROFILE, optional: true } }
             - name: STRICT_RECEIVER_RECEIPT_SCHEMA_REVISION
               valueFrom: { configMapKeyRef: { name: radar-mcp-receiver, key: STRICT_RECEIVER_RECEIPT_SCHEMA_REVISION, optional: true } }
             - name: STRICT_RECEIVER_RECEIPT_POLICY_REVISION
