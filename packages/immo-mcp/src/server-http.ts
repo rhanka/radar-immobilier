@@ -25,10 +25,13 @@ import { createDataSource, type ImmoDataSource } from "./data-source.js";
 import { createRawDataSource, type RawDataSource } from "./raw-data.js";
 import { IMMO_MCP_NAME, IMMO_MCP_VERSION } from "./meta.js";
 import { ImmoStatefulHost } from "./stateful-host.js";
-import { composeStatefulImmo } from "./registry/stateful-composition.js";
+import { ARTIFACT_WIRE_LIMITS, composeStatefulImmo, IMMO_WIRE_LIMITS } from "./registry/stateful-composition.js";
 import type { VerifiedMcpRequest } from "@sentropic/cluster-mesh/compose/mcp-stateful";
 import { createAccountBinding } from "./account-binding.js";
+import { admissionJitInputFromClaims } from "./admission-jit.js";
 import { createArtifactBinding } from "./artifact-binding.js";
+import { createSignalBinding, type SignalQuery, type SignalRuntime } from "./signal-store.js";
+import { signalAttempt, type SignalAttempt } from "./signal-audit.js";
 
 /**
  * REMOTE transport for the immo MCP provider: Streamable HTTP (MCP SDK) behind an
@@ -45,7 +48,7 @@ import { createArtifactBinding } from "./artifact-binding.js";
  * Domain data: `search_signals` is WIRED to the real radar API (the same
  * `GET /api/graph-signals/:city` feed the web app reads) when RADAR_API_BASE_URL
  * is set — so the MCP and the app serve the SAME signals (D12). The other v0
- * domain tools (lots/opportunities/documents) remain `not_wired_yet`. The
+ * domain tools (lots/opportunities/documents) remain `not_wired`. The
  * RAW-DATA seam (raw-data.ts — zones/lots GeoJSON, grille & PV PDFs) is likewise
  * wired to the real radar API when RADAR_API_BASE_URL is set.
  */
@@ -148,6 +151,8 @@ export function authContextFromMcp(
     audience: opts.audience,
   };
   const orgId = claims["org_id"];
+  const clientId = ownerClientId(mcpAuth);
+  if (clientId !== undefined) ctx.clientId = clientId;
   if (typeof orgId === "string") ctx.orgId = orgId;
   // The subject credential stays in the private exchange boundary.
   return ctx;
@@ -183,6 +188,18 @@ export function getMcpSessionCount(app: Hono): number {
   return sessionStores.get(app)?.size ?? 0;
 }
 
+/**
+ * Build the refusal-audit log line for the RS guard middleware (lot G).
+ * Returns the line (with trailing newline) when `status` is a guard refusal
+ * (401 or 403), else null. Only the status and the challenge error code are
+ * logged — never bearer material, never the sub.
+ */
+export function rsGuardRefusalLog(status: number, challenge: string): string | null {
+  if (status !== 401 && status !== 403) return null;
+  const code = /error="([^"]+)"/.exec(challenge)?.[1] ?? "unknown";
+  return `${JSON.stringify({ kind: "immo-mcp.rs-guard", status, error: code })}\n`;
+}
+
 /** Read the OAuth client identity from verified claims (`azp`, else `client_id`). */
 function ownerClientId(mcpAuth: McpAuthContext): string | undefined {
   const claims = mcpAuth.claims as Record<string, unknown>;
@@ -215,6 +232,7 @@ function isSessionOwner(owner: SessionOwner, mcpAuth: McpAuthContext): boolean {
 
 /** Test/wiring overrides — keeps the prod path env-only while letting tests inject a key source. */
 export interface ImmoHttpDeps {
+  signals?: SignalQuery;
   /** Trusted shared-service binding. No environment value can fabricate this capability. */
   artifacts?: import("./registry/artifact-provider.js").ArtifactMcpBinding;
   /** Override the data source (default = `createDataSource({})` → MockDataSource). */
@@ -235,16 +253,36 @@ export interface ImmoHttpDeps {
   authorize?: (tool: string, request: VerifiedMcpRequest) => Promise<boolean>;
 }
 
+export type SignalWriteState = "active" | "read-only" | "disabled";
+
+/** Unauthenticated, leak-free signal-write state for deploy proofs. */
+export function signalWriteState(deps: ImmoHttpDeps, env: NodeJS.ProcessEnv): SignalWriteState {
+  if (deps.signals) return "active";
+  return env.IMMO_MCP_SIGNALS_WRITE_ENABLED === "1" ? "read-only" : "disabled";
+}
+
 /**
  * Build the Hono app exposing:
  *   - GET  /mcp/.well-known/oauth-protected-resource  → RFC 9728 PRM (public)
  *   - GET  /.well-known/oauth-protected-resource/mcp  → canonical PRM (public)
+ *   - GET  /mcp/.well-known/signal-write               → signal-write state (public, no data)
  *   - *    /mcp                                        → OAuth RS guard (401/403 + WWW-Authenticate)
  *   - POST/GET/DELETE /mcp                             → MCP Streamable HTTP transport (stateful)
  */
 export function createImmoHttpApp(config: ImmoHttpConfig, deps: ImmoHttpDeps = {}): Hono {
   const data = deps.data ?? createDataSource({});
   const raw = deps.raw ?? createRawDataSource({});
+  const signalRuntime = (server: McpServer): SignalRuntime | undefined => deps.signals ? {
+    db: deps.signals,
+    async confirm(message) {
+      if (!server.server.getClientCapabilities()?.elicitation) return false;
+      const response = await server.server.elicitInput({ mode: "form", message,
+        requestedSchema: { type: "object", properties: { confirm: { type: "boolean",
+          title: "Confirm this signal change", description: "Accept the displayed change as a human decision." } },
+        required: ["confirm"] } }, { timeout: 60_000 });
+      return response.action === "accept" && response.content?.confirm === true;
+    },
+  } : undefined;
 
   const mcpAuthConfig: McpAuthConfig = {
     resource: config.resource,
@@ -257,23 +295,47 @@ export function createImmoHttpApp(config: ImmoHttpConfig, deps: ImmoHttpDeps = {
 
   const app = new Hono();
   const host = new ImmoStatefulHost(app);
-  const ready = composeStatefulImmo(host, deps.authorize ?? (async () => !deps.artifacts && data.mode !== "http" && raw.mode !== "http"), deps.artifacts)
+  const ready = composeStatefulImmo(host, deps.authorize ?? (async () => !deps.artifacts && data.mode !== "http" && raw.mode !== "http"), deps.artifacts, { signalTools: !!deps.signals })
     .then(() => true, () => false);
 
   // Preserve the historical discovery URL while 0.2 challenges advertise RFC 9728.
   app.get("/mcp/.well-known/oauth-protected-resource", (c) => c.json(mcp.metadata(), 200, {
     "Cache-Control": "public, max-age=300",
   }));
+  // Deploy proof without any Secret read: one enum, no identity or data.
+  app.get("/mcp/.well-known/signal-write", (c) => c.json(
+    { signalWrite: signalWriteState(deps, process.env) }, 200, { "Cache-Control": "private, no-store" }));
   app.route("/", mcpAuthRoutes(mcp));
 
   // OAuth Resource Server guard: validates the bearer (issuer/audience/scope), or returns
   // 401/403 with the proper WWW-Authenticate (resource_metadata + scope) challenge.
-  app.use("/mcp", requireMcpAuth(mcp, { requiredScopes: config.requiredScopes }));
+  // Refusal audit (lot G): log status + WWW-Authenticate error code on 401/403.
+  // Never the bearer token, never the sub — the challenge code alone tells an
+  // expired/refused token from a scope refusal.
+  const rsGuard = requireMcpAuth(mcp, { requiredScopes: config.requiredScopes });
+  app.use("/mcp", async (c, next) => {
+    await next();
+    const line = rsGuardRefusalLog(
+      c.res.status,
+      c.res.headers.get("www-authenticate") ?? "",
+    );
+    if (line !== null) process.stderr.write(line);
+  });
+  app.use("/mcp", rsGuard);
   app.use("/mcp", async (c, next) => {
     if (!await ready) return c.json({ error: "composition_unavailable" }, 503);
     return await next();
   });
 
+  // In-memory session routing: a restart wipes every session, so clients get
+  // 404 `Unknown or expired MCP session` and re-initialize (the spec-correct
+  // path). The Deployment stays at 1 replica with `strategy: Recreate` for
+  // the same reason — never add replicas without stickiness.
+  // FOLLOW-UP (not implemented here): persist the session routing (external
+  // store for `sessionId -> pod`, or SDK stateless mode) so rolling restarts
+  // no longer force re-initialize. Until then, silent recovery relies on
+  // refresh tokens (`offline_access`, advertised in preprod and, since
+  // v1.2.20, in prod) + 404-triggered re-initialize.
   const sessions = new Map<string, SessionEntry>();
   sessionStores.set(app, sessions);
   const clock = deps.clock ?? (() => Date.now());
@@ -301,9 +363,18 @@ export function createImmoHttpApp(config: ImmoHttpConfig, deps: ImmoHttpDeps = {
 
   const dispatchWithExchange = <T>(mcpAuth: McpAuthContext, auth: ImmoMcpAuthContext, subjectToken: string | undefined, snapshot: InvocationContext, fn: () => Promise<T>, signal: AbortSignal): Promise<T> => {
     const clientId = ownerClientId(mcpAuth);
+    // Lot I1 (R1/b): carry the JIT identity on the principal when the
+    // already-verified upstream token carries a usable email. The account
+    // gate links first-time MCP users from it; no email means no JIT.
+    const jitIdentity = admissionJitInputFromClaims(
+      mcpAuth.claims as unknown as Record<string, unknown> | null | undefined,
+    );
     const authority: VerifiedMcpRequest = {
       principal: { issuer: config.issuer, sub: snapshot.auth.sub, scopes: snapshot.auth.scopes,
-        claims: [], attributes: { workspaces: snapshot.auth.workspaces }, ...(clientId === undefined ? {} : { clientId }) },
+        claims: [], attributes: { workspaces: snapshot.auth.workspaces,
+          ...(jitIdentity ? { email: jitIdentity.email, emailVerified: jitIdentity.emailVerified,
+            idpIssuer: jitIdentity.issuer } : {}) },
+        ...(clientId === undefined ? {} : { clientId }) },
       resource: config.resource, correlationId: randomUUID(), signal,
     };
     const dispatch = () => runWithInvocationContext(snapshot, () => host.run(authority, fn));
@@ -364,6 +435,16 @@ export function createImmoHttpApp(config: ImmoHttpConfig, deps: ImmoHttpDeps = {
       throw error;
     }
     const sessionId = c.req.header("mcp-session-id");
+    let attempt: SignalAttempt | undefined;
+    if (request.method === "POST") {
+      const envelope = await request.clone().json().catch(() => null) as { method?: string;
+        params?: { name?: unknown; arguments?: unknown } } | null;
+      const args = envelope?.params?.arguments;
+      if (envelope?.method === "tools/call" && typeof envelope.params?.name === "string"
+        && args && typeof args === "object" && !Array.isArray(args)) {
+        attempt = signalAttempt(envelope.params.name, args as Record<string, unknown>);
+      }
+    }
 
     if (sessionId) {
       const entry = sessions.get(sessionId);
@@ -380,7 +461,9 @@ export function createImmoHttpApp(config: ImmoHttpConfig, deps: ImmoHttpDeps = {
       entry.lastSeenAt = now;
       // Immutable capture at entry: the running handler keeps this request's
       // identity even when a concurrent request enters the same session.
-      const snapshot = captureInvocationContext({ auth, data, raw });
+      const signals = signalRuntime(entry.server);
+      const snapshot = captureInvocationContext({ auth, data, raw, ...(signals ? { signals } : {}),
+        ...(attempt ? { signalAttempt: attempt } : {}) });
       return dispatchWithExchange(mcpAuth, auth, subjectToken, snapshot, () => entry.transport.handleRequest(request), request.signal);
     }
 
@@ -394,12 +477,14 @@ export function createImmoHttpApp(config: ImmoHttpConfig, deps: ImmoHttpDeps = {
     // capture identity and scopes per request; the subject bearer stays private
     // before reaching the transport (see the session branch above).
     const { mcpAuth: openAuth, auth: openAuthCtx, subjectToken: openSubject } = currentAuth(c);
-    const snapshotForOpen = captureInvocationContext({ auth: openAuthCtx, data, raw });
     const server = new McpServer({ name: IMMO_MCP_NAME, version: IMMO_MCP_VERSION });
+    const signals = signalRuntime(server);
+    const snapshotForOpen = captureInvocationContext({ auth: openAuthCtx, data, raw, ...(signals ? { signals } : {}) });
     host.retain(server.server);
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       enableJsonResponse: true,
+      maxRequestBodySize: deps.artifacts ? ARTIFACT_WIRE_LIMITS.maxRequestBytes : IMMO_WIRE_LIMITS.maxRequestBytes,
     });
     transport.onclose = () => {
       host.forget(server.server);
@@ -431,7 +516,24 @@ export function createImmoHttpApp(config: ImmoHttpConfig, deps: ImmoHttpDeps = {
   return app;
 }
 
+/**
+ * #1063 fail-closed guard: a server configured as real (`IMMO_MCP_DATA_MODE=http`)
+ * must have the live radar API wired. Without `RADAR_API_BASE_URL` both seams
+ * fall back to deterministic mocks, so refuse to start instead of presenting
+ * fixture data as real. An explicitly simulated server stays allowed: every
+ * one of its responses is labelled `source: "fixture"`.
+ */
+export function assertNoFixtureOnConnectedServer(env: NodeJS.ProcessEnv): void {
+  if (env.IMMO_MCP_DATA_MODE === "http" && !env.RADAR_API_BASE_URL) {
+    throw new Error(
+      "config_error: RADAR_API_BASE_URL is required when IMMO_MCP_DATA_MODE=http " +
+        "(without it the connected server would serve fixture data as real)",
+    );
+  }
+}
+
 async function main(): Promise<void> {
+  assertNoFixtureOnConnectedServer(process.env);
   const config = loadHttpConfig(process.env);
   // BOTH seams are env-wired from the REAL process env (in-cluster:
   // RADAR_API_BASE_URL=http://radar-api:3000). The domain source now serves REAL
@@ -457,14 +559,17 @@ async function main(): Promise<void> {
   }
   const accounts = createAccountBinding(process.env);
   const artifacts = await createArtifactBinding(process.env);
+  const signals = createSignalBinding(process.env);
   const app = createImmoHttpApp(config, { data, raw, exchange, ...(accounts ? { authorize: accounts.authorize } : {}),
+    ...(signals ? { signals } : {}),
     ...(artifacts ? { artifacts: artifacts.binding } : {}) });
   const { serve } = await import("@hono/node-server");
   serve({ fetch: app.fetch, port: config.port });
   process.stderr.write(
     `[immo-mcp-http] listening port=${config.port} resource=${config.resource} ` +
-      `issuer=${config.issuer} dataMode=${config.dataMode} domainMode=${data.mode} ` +
-      `rawMode=${raw.mode} requiredScopes=${config.requiredScopes.join(",")}\n`,
+      `issuer=${config.issuer} dataMode=${data.mode === "http" ? "real" : "simulation"} domainMode=${data.mode} ` +
+      `rawMode=${raw.mode} requiredScopes=${config.requiredScopes.join(",")} ` +
+      `artifacts=${artifacts ? (artifacts.binding.scopePolicy.legacyReadScope ? "legacy-read" : "strict") : "off"}\n`,
   );
 }
 

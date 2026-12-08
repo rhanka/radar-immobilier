@@ -1,11 +1,10 @@
 /**
  * Client for GET /api/v1/workspaces/:ws/signal-facets/by-city (6H scoped
  * aggregate): Signal + DesignationEvent counts per city from graph_nodes,
- * counted under the explicit workspace visibility (an effectively discarded
- * target is not counted unless `showDiscarded=1`).
+ * counted under the explicit workspace visibility.
  */
 
-import type { DocumentDateBasis, VivierV2Counts } from "@radar/domain";
+import type { DocumentDateBasis, VivierFiltreCube, VivierV2Counts } from "@radar/domain";
 import {
   DEFAULT_REQUEST_TIMEOUT_MS,
   fetchJsonWithTimeout,
@@ -27,6 +26,14 @@ export interface GraphSignalCityItem {
    * Absent des réponses d'un serveur antérieur au contrat vivier v2.
    */
   vivierV2Counts?: VivierV2Counts;
+  /**
+   * Cube Filtre de la vue B (même passe serveur) : compte par combinaison des
+   * critères du menu « Filtre », indépendant des drapeaux excludePiia /
+   * excludeDerogations. Absent d'un serveur antérieur à ce contrat.
+   */
+  filtreCube?: VivierFiltreCube;
+  /** Same cubes split by the viewer's Pertinence, within this workspace. */
+  filtreCubesByClassement?: import("@radar/domain").VivierFiltreCubesByClassement;
   /**
    * Exact intersection counts for each subset of {z, m, p, r} flags.
    * Keys: "", "z", "m", "p", "r", "z|m", … up to "z|m|p|r" (16 keys).
@@ -58,11 +65,6 @@ export interface GraphSignalsByCityOptions {
   dateBasis?: DocumentDateBasis;
   excludePiia?: boolean;
   excludeDerogations?: boolean;
-  /**
-   * Reveal discarded signals: `showDiscarded=1` recalculates counters on
-   * the complete B(F) population. Hidden by default; forward unchanged.
-   */
-  showDiscarded?: boolean;
   /** External abort (latest-wins guard). Distinct from the inner timeout. */
   signal?: AbortSignal;
   /** Max wait before the read fails instead of hanging. */
@@ -79,7 +81,6 @@ export async function fetchGraphSignalsByCity(
   if (opts.dateBasis === "scrap") params.set("dateBasis", "scrap");
   if (opts.excludePiia) params.set("excludePiia", "1");
   if (opts.excludeDerogations) params.set("excludeDerogations", "1");
-  if (opts.showDiscarded === true) params.set("showDiscarded", "1");
   const qs = params.toString();
   // Bounded headers AND body: a stalled body still fails with
   // `RequestTimeoutError` instead of blocking the caller forever.

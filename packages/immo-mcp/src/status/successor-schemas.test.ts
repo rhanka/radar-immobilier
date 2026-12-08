@@ -4,12 +4,13 @@ import { STATUS_TOOL_NAMES } from "./command-contracts.js";
 import { STATUS_TOOL_CONTRACTS } from "./tool-contracts.js";
 import { SUCCESSOR_TOOL_NAMES, SuccessorManifestSchema,
   SuccessorSearchSignalsInputSchema } from "./successor-schemas.js";
+import { H4_CHECKPOINT_TOOL_COUNT, SUCCESSOR_TOOL_COUNT } from "./successor-contract.js";
 
 const digest = "a".repeat(64);
 describe("inert successor compatibility", () => {
   it("should retain exactly twelve live definitions and the baseline search schema", () => {
     const names = ALL_TOOL_DEFINITIONS.map((tool) => tool.name);
-    expect(names).toHaveLength(12);
+    expect(names).toHaveLength(17);
     expect(names.filter((name) => (STATUS_TOOL_NAMES as readonly string[]).includes(name))).toEqual([]);
     expect(Object.keys(STATUS_TOOL_CONTRACTS)).toEqual([...STATUS_TOOL_NAMES]);
     expect(Object.keys(ALL_TOOL_DEFINITIONS.find((tool) => tool.name === "search_signals")!.inputSchema))
@@ -27,8 +28,8 @@ describe("inert successor compatibility", () => {
   });
 
   it("should bind all successor definitions and versions while preserving the H4 checkpoint", () => {
-    const manifest = { version: "status-v1", baseline: { toolCount: 12, digest }, h4: { toolCount: 16, digest },
-      successor: { toolCount: 22, digest, definitionsVersion: "v1", capabilitiesVersion: "v1",
+    const manifest = { version: "status-v1", baseline: { toolCount: 12, digest }, h4: { toolCount: H4_CHECKPOINT_TOOL_COUNT, digest },
+      successor: { toolCount: SUCCESSOR_TOOL_COUNT, digest, definitionsVersion: "v1", capabilitiesVersion: "v1",
         handlersVersion: "v1", schemasVersion: "v1", searchSignalsContract: "search_signals.status-v1",
         tools: SUCCESSOR_TOOL_NAMES.map((name) => ({ name, schemaDigest: digest,
           handlerDigest: digest, capabilities: ["synthetic"] })) } };

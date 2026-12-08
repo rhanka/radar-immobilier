@@ -103,6 +103,14 @@ patches:
       kind: ConfigMap
       name: radar-api
     path: patch-radar-api-auth.yaml
+# Ops recipients port v1 (#1051): preprod target + reference workspace slug
+# on the same ConfigMap (the audience stays in the radar-ops-recipients
+# Secret, referenced by the base Deployment). Guarded by
+# deploy/ci/check-ops-recipients-render.sh.
+  - target:
+      kind: ConfigMap
+      name: radar-api
+    path: patch-ops-recipients.yaml
 # General opening (L4): API/MCP settings must stay aligned. Provisioning and
 # operator-owned Deployment/routing apply are documented in the L4 runbook.
   - target:
@@ -177,3 +185,25 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/0/resources/requests/cpu
         value: 40m
+# The base radar-api Deployment carries two PROD literal env entries codified
+# from live (POSTGRES_HOST, NODE_OPTIONS=--max-old-space-size=640). Preprod
+# keeps its previous render: both entries are deleted, so preprod reads them
+# from ConfigMap radar-api (envFrom) as before.
+  - target:
+      kind: Deployment
+      name: radar-api
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: radar-api
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api
+                env:
+                  - name: POSTGRES_HOST
+                    $patch: delete
+                  - name: NODE_OPTIONS
+                    $patch: delete

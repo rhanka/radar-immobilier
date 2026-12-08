@@ -5,13 +5,11 @@
  * Compilation and attestation require the actual upstream construction API.
  */
 
-/** Frozen r2 operation selection for the Radar profile, ordered. */
-export const FROZEN_CAPABILITIES = Object.freeze([
-  "artifacts_ensure",
-  "artifacts_get",
-  "artifacts_list",
-  "artifacts_publish",
-] as const);
+/** Installed operation selection for the Radar profile, ordered. */
+import { ACTIVE_ARTIFACT_TOOLS, ARTIFACT_PROVIDER_VERSION } from "./p0b-profile.js";
+import { PUBLISH_MAX_FILE_BYTES } from "./publish-policy.js";
+import { POLICY_REVISION } from "./transaction-authority.js";
+export const FROZEN_CAPABILITIES = Object.freeze([...ACTIVE_ARTIFACT_TOOLS].sort());
 
 export type ArtifactCapability = (typeof FROZEN_CAPABILITIES)[number];
 
@@ -29,7 +27,7 @@ export const RADAR_EFFECTIVE_PROFILE = Object.freeze({
       rejectLoneSurrogates: true, normalize: false }),
     artifactId: Object.freeze({ validator: "lowercase-uuid" }),
     publishFiles: Object.freeze({ min: 1, max: 32 }),
-    publishBytes: Object.freeze({ maxDecodedPerFile: 262144, maxDecodedTotal: 262144 }),
+    publishBytes: Object.freeze({ maxDecodedPerFile: PUBLISH_MAX_FILE_BYTES, maxDecodedTotal: PUBLISH_MAX_FILE_BYTES }),
     mime: Object.freeze(["text/html", "text/css", "text/javascript", "application/json"]),
     path: Object.freeze({ maxUtf8Bytes: 1024, forbidColon: true, forbidDel: true,
       noEmptyDotSegments: true, noBackslash: true, noPercent: true,
@@ -44,7 +42,7 @@ export const RADAR_EFFECTIVE_PROFILE = Object.freeze({
   emptyParametersOnly: true,
   defaults: Object.freeze({ parameters: Object.freeze({}), profile: Object.freeze({}) }),
   provenance: Object.freeze({ kind: "inline-original", callerSourceAbsent: true }),
-  revisions: Object.freeze({ profile: "radar-c4-r2", providerContract: "0.2.0", commandCodec: "v1" }),
+  revisions: Object.freeze({ profile: POLICY_REVISION, providerContract: ARTIFACT_PROVIDER_VERSION, commandCodec: "v1" }),
 });
 
 export type RadarEffectiveProfile = typeof RADAR_EFFECTIVE_PROFILE;
@@ -55,7 +53,7 @@ export interface CompiledArtifactsProfile {
   readonly selectedCapabilities: readonly string[];
   readonly [key: string]: unknown;
 }
-/** Assert the exact frozen four-operation selection, deterministically ordered. */
+/** Assert the installed profile selection, deterministically ordered. */
 export function assertFrozenSelection(names: readonly unknown[]): asserts names is readonly string[] {
   const frozen = [...FROZEN_CAPABILITIES].sort();
   if (names.some((name) => typeof name !== "string")) {

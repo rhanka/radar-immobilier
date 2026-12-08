@@ -22,9 +22,13 @@ const fixtureBytes = readFileSync(new URL("./fixtures/immo-tools.v1.json", impor
 const fixture = JSON.parse(fixtureBytes.toString("utf8")) as {
   serverVersion: { name: string; version: string };
   serverCapabilities: unknown;
-  tools: unknown[];
+  tools: Record<string, unknown>[];
   captures: { http: Capture; simulation: Capture };
 };
+// Explicit discovery evolution; retain the captured fixture and its receipt hash.
+const expectedTools = fixture.tools.map((tool) => ({ ...tool, annotations: {
+  readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true,
+} }));
 const receipt = JSON.parse(readFileSync(
   new URL("./fixtures/immo-deployed-baseline.v1.json", import.meta.url), "utf8",
 )) as {
@@ -44,19 +48,44 @@ beforeAll(async () => {
 });
 
 // Preserve JSON formatting and all error fields; only the random UUID is variable.
+// #1063 amendment: responses now carry `source: "live" | "fixture"` and the
+// unwired error prefix is `not_wired:` — the historical capture predates both,
+// so canonicalise them away here (the new contract is asserted directly by
+// source-provenance.test.ts) while keeping every other byte anchored.
 function normalize(result: ToolResult): ToolResult {
   return {
     ...result,
     content: result.content.map((block) => {
       if (block.type !== "text" || !block.text) return block;
-      const payload = JSON.parse(block.text) as { correlationId?: unknown };
-      if (payload.correlationId === undefined) return block;
+      const payload = JSON.parse(block.text) as { correlationId?: unknown; source?: unknown; workspaceId?: unknown };
+      let text = block.text;
+      let rewritten = false;
+      if (payload.source !== undefined) {
+        expect(payload.source).toMatch(/^(live|fixture)$/);
+        delete payload.source;
+        rewritten = true;
+      }
+      if (payload.workspaceId !== undefined) {
+        expect(payload.workspaceId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+        delete payload.workspaceId;
+        rewritten = true;
+      }
+      if (rewritten) {
+        text = text.includes("\n") ? JSON.stringify(payload, null, 2) : JSON.stringify(payload);
+      }
+      text = text.replace("not_wired:http_data_source", "not_wired_yet:http_data_source");
+    // I1 evolution: the live message no longer leaks the internal base URL
+    // and points to get_pv_pdf / query_zoning_events; the historical capture
+    // predates it, so map the new trailer back for byte equality.
+    text = text.replace(
+      " (only search_signals is wired to the real radar API in this seam; for PV documents use get_pv_pdf, for zoning events use query_zoning_events)",
+      " base=https://radar-api.example.test (only search_signals is wired to the real radar API in this seam)",
+    );
+      if (payload.correlationId === undefined) return { ...block, text };
       expect(payload.correlationId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
       return {
         ...block,
-        text: block.text.replace(
-          String(payload.correlationId), "00000000-0000-4000-8000-000000000000",
-        ),
+        text: text.replace(String(payload.correlationId), "00000000-0000-4000-8000-000000000000"),
       };
     }),
   };
@@ -142,8 +171,10 @@ describe("deployed twelve-tool baseline", () => {
         expect(client.getServerVersion()).toEqual(fixture.serverVersion);
         expect(client.getServerCapabilities()).toEqual(fixture.serverCapabilities);
         const { tools } = await client.listTools();
+        // No signal binding in this baseline app: the five signal tools
+        // are not registered, so discovery stays at the deployed twelve.
         expect(tools).toHaveLength(receipt.toolCount);
-        expect(tools).toEqual(fixture.tools);
+        expect(tools.filter((tool) => fixture.tools.some((captured) => captured.name === tool.name))).toEqual(expectedTools);
         for (const [name, call] of Object.entries(fixture.captures[mode].calls)) {
           const result = await client.callTool({ name, arguments: call.args }) as ToolResult;
           expect(normalize(result), name).toEqual(normalize(call.result));
@@ -191,7 +222,7 @@ describe("deployed twelve-tool baseline", () => {
     const client = new Client({ name: "factory-baseline-test", version: "0.0.0" });
     try {
       await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-      expect((await client.listTools()).tools).toEqual(fixture.tools);
+      expect((await client.listTools()).tools.filter((tool) => fixture.tools.some((captured) => captured.name === tool.name))).toEqual(expectedTools);
     } finally {
       await client.close();
       await server.close();

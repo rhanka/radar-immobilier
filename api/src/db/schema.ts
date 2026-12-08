@@ -299,6 +299,9 @@ export const graphNodes = pgTable(
     citySlug: text("city_slug").notNull(), // the city whose latest.json holds the node
     props: jsonb("props").notNull().default({}), // community, source_file, …
     sourceRef: text("source_ref"), // S3 key / raw ref
+    // #872: effective civil dates materialized at write time (migration 0044)
+    effectiveDocumentDates: text("effective_document_dates").array().notNull().default([]),
+    effectiveScrapDates: text("effective_scrap_dates").array().notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
@@ -308,6 +311,8 @@ export const graphNodes = pgTable(
     byCityType: index("graph_nodes_city_type_idx").on(t.citySlug, t.type),
     // GIN JSONB sur props (migration 0003)
     propsGin: index("graph_nodes_props_gin_idx").using("gin", t.props),
+    // No GIN on the effective-date arrays: the unnest/BETWEEN window
+    // predicate cannot use one (SPEC_FILTRAGE_API section 4).
   }),
 );
 
@@ -351,10 +356,49 @@ export const accountUsers = pgTable("account_users", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   approvedAt: timestamp("approved_at", { withTimezone: true }),
   approvedBy: text("approved_by"),
+  // Lot I1 (converged R2 §2.6): marks rows mirroring a prod admission.
+  // 'local' rows are never overwritten by the prod -> preprod sync; only
+  // 'prod_sync' rows are status-propagated on each verified snapshot.
+  admissionSource: text("admission_source").notNull().default("local"),
 }, (t) => ({
   bySub: index("account_users_sub_idx").on(t.sub),
   byStatus: index("account_users_status_idx").on(t.status),
 }));
+
+/**
+ * Lot I1 — staging of the last VERIFIED prod admission snapshot, keyed by
+ * lowercased email (the preprod `sub` may differ from the prod `sub`: the two
+ * environments use distinct IdP domains, so the join key is the email, never
+ * the sub). Written only by the signature-verified ingestion; read by the JIT
+ * reconciliation at login and reader opening.
+ */
+export const admissionSyncProfiles = pgTable("admission_sync_profiles", {
+  // Lowercased, trimmed email — the join key.
+  email: text("email").primaryKey(),
+  // Email as received from prod (display form, case preserved).
+  emailDisplay: text("email_display"),
+  name: text("name"),
+  status: text("status").notNull(),
+  role: text("role").notNull().default("member"),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }),
+  syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Lot I1 — global monotonic replay guard. Snapshots carry a wall-clock
+ * `issuedAt` from the single prod emitter; a snapshot is applied only when its
+ * `issuedAt` is strictly newer than the MAX applied one across ALL kids, so a
+ * delayed snapshot signed with a rotated-out key can never resurrect a newer
+ * revocation. Per-kid rows are kept for observability; only the global MAX
+ * decides.
+ */
+export const admissionSyncState = pgTable("admission_sync_state", {
+  kid: text("kid").primaryKey(),
+  issuedAt: timestamp("issued_at", { withTimezone: true }).notNull(),
+  appliedAt: timestamp("applied_at", { withTimezone: true }).notNull().defaultNow(),
+  entries: integer("entries").notNull().default(0),
+});
 
 export const accountUserStatusEvents = pgTable(
   "account_user_status_events",
@@ -788,6 +832,7 @@ export const facetReasonCodes = pgTable("facet_reason_codes", {
 // signal rows keep every lot column null.
 export const facetEvents = pgTable("facet_events", {
   id: uuid("id").primaryKey().defaultRandom(),
+  classFeedbackId: uuid("class_feedback_id"),
   scope: text("scope").notNull().default("personal"),
   ownerId: uuid("owner_id").references(() => accountUsers.id),
   actorId: uuid("actor_id").notNull().references(() => accountUsers.id),
@@ -1145,6 +1190,8 @@ export const schema = {
   accountUsers,
   accountUserStatusEvents,
   accountInvitations,
+  admissionSyncProfiles,
+  admissionSyncState,
   // Inc 1 — marquage Steve
   prospectMarks,
   prospectNotes,

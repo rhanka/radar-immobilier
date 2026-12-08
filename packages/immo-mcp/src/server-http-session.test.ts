@@ -17,7 +17,6 @@ import type {
   SearchSignalsArgs,
 } from "./data-source.js";
 import { MockDataSource } from "./data-source.js";
-import type { MockSignal } from "./mocks.js";
 
 // Same resource-server settings as server-http.test.ts (`resource` == token `aud`).
 const ISSUER = "https://auth.test.local";
@@ -141,9 +140,9 @@ describe("mcp http session ownership", () => {
       override async searchSignals(
         args: SearchSignalsArgs,
         ctx: DataSourceCallContext = {},
-      ): Promise<MockSignal[]> {
+      ) {
         lastAccessToken = ctx.accessToken;
-        return [
+        return { signals: [
           {
             id: "sig-x",
             city: args.city,
@@ -156,7 +155,7 @@ describe("mcp http session ownership", () => {
             summary: "signal reel",
             source_document_id: "doc-1",
           },
-        ];
+        ] };
       }
     }
     const data: ImmoDataSource & { lastAccessToken: string | undefined | null } =
@@ -323,6 +322,77 @@ describe("mcp http session expiry", () => {
       body: JSON.stringify(searchLotsCall(2)),
     });
     expect(res.status).toBe(404);
+  });
+});
+
+describe("mcp http restart contract (T1+)", () => {
+  it("answers an unknown session id with a valid token as 404, then re-initializes and succeeds", async () => {
+    const app = createImmoHttpApp(BASE_CONFIG, { keySource });
+    const token = await signToken({ sub: "user-1" });
+    const sessionId = await initialize(app, token);
+
+    // The session id is unknown to this instance (restart wiped it): 404.
+    const stale = await app.request("/mcp", {
+      method: "POST",
+      headers: mcpHeaders({ token, sessionId: "stale-after-restart" }),
+      body: JSON.stringify(searchLotsCall(2)),
+    });
+    expect(stale.status).toBe(404);
+    expect(await stale.json()).toEqual({
+      jsonrpc: "2.0",
+      error: { code: -32000, message: "Unknown or expired MCP session" },
+      id: null,
+    });
+
+    // The client re-initializes with NO session header and resumes silently.
+    const freshSessionId = await initialize(app, token);
+    expect(freshSessionId).not.toBe(sessionId);
+    const call = await app.request("/mcp", {
+      method: "POST",
+      headers: mcpHeaders({ token, sessionId: freshSessionId }),
+      body: JSON.stringify(searchLotsCall(3)),
+    });
+    expect(call.status).toBe(200);
+  });
+
+  it("checks auth before the session lookup: unknown session without a token is 401, not 404", async () => {
+    const app = createImmoHttpApp(BASE_CONFIG, { keySource });
+    const unauthenticated = await app.request("/mcp", {
+      method: "POST",
+      headers: mcpHeaders({ sessionId: "no-such-session" }),
+      body: JSON.stringify(searchLotsCall(2)),
+    });
+    expect(unauthenticated.status).toBe(401);
+    expect(unauthenticated.headers.get("www-authenticate") ?? "").toContain('error="invalid_token"');
+  });
+
+  it("restarts between calls, then resumes with a refreshed token and no manual step", async () => {
+    const tokenA = await signToken({ sub: "user-1" });
+    const before = createImmoHttpApp(BASE_CONFIG, { keySource });
+    const sessionId = await initialize(before, tokenA);
+
+    // Restart: a second instance shares keySource/config but holds no session.
+    const after = createImmoHttpApp(BASE_CONFIG, { keySource });
+    expect(getMcpSessionCount(after)).toBe(0);
+
+    // The refreshed token (same owner, new jti) still 404s on the dead id.
+    const refreshed = await signToken({ sub: "user-1", jti: "refreshed-after-restart" });
+    expect(refreshed).not.toBe(tokenA);
+    const stale = await after.request("/mcp", {
+      method: "POST",
+      headers: mcpHeaders({ token: refreshed, sessionId }),
+      body: JSON.stringify(searchLotsCall(2)),
+    });
+    expect(stale.status).toBe(404);
+
+    // Silent recovery: initialize with the refreshed token, no session header.
+    const freshSessionId = await initialize(after, refreshed);
+    const call = await after.request("/mcp", {
+      method: "POST",
+      headers: mcpHeaders({ token: refreshed, sessionId: freshSessionId }),
+      body: JSON.stringify(searchLotsCall(3)),
+    });
+    expect(call.status).toBe(200);
   });
 });
 

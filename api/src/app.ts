@@ -11,6 +11,8 @@ import { writeIntentH5Route } from "./artifacts/write-intent-h5-route.js";
 import { writeIntentAppRoute } from "./artifacts/write-intent-app-route.js";
 import type { ContentHostConfig } from "./artifacts/content-config.js";
 import { controlRoute, type ControlRouteDeps } from "./artifacts/control-route.js";
+import { uploadPageRoute } from "./artifacts/upload-page-route.js";
+import { liveHostRoute } from "./artifacts/live-host-route.js";
 import { chatRoute } from "./routes/chat.js";
 import { automationRoute } from "./routes/automation.js";
 import { sourcesRoute, type SourcesDeps } from "./routes/sources.js";
@@ -26,9 +28,11 @@ import { geoLotsRoute } from "./routes/geo-lots.js";
 import { geoZonesRoute } from "./routes/geo-zones.js";
 import { geoFeaturesRoute, type GeoFeaturesDeps } from "./routes/geo-features.js";
 import { geoCollectionsRoute } from "./routes/geo-collections.js";
+import { geoGovernedRoute } from "./routes/geo-governed.js";
 import { signalsDetailRoute } from "./routes/signals-detail.js";
 import { opportunitesRoute } from "./routes/opportunites.js";
 import { adminRoute } from "./routes/admin.js";
+import { admissionRoute, type AdmissionRouteDeps } from "./admission/route.js";
 import { dataQualityRoute, type DataQualityDeps } from "./routes/data-quality.js";
 import { sourceCoverageRoute } from "./routes/source-coverage.js";
 import { sourceConsistencyRoute } from "./routes/source-consistency.js";
@@ -41,6 +45,8 @@ import { signalFacetsRoute } from "./routes/signal-facets.js";
 import { privateSignalResponse } from "./services/facets/private-response.js";
 import { documentsRoute, type DocumentsDeps } from "./routes/documents.js";
 import { workspacesRoute } from "./routes/workspaces.js";
+import { classFeedbackRoute } from "./routes/class-feedback.js";
+import { signalMcpRoute } from "./routes/signal-mcp.js";
 import { scopedSignalFacetsRoute } from "./routes/scoped-signal-facets.js";
 import { scopedWorkspaceArchiveRoute } from "./routes/scoped-workspace-archive.js";
 import { scopedProjectionRevisionsRoute } from "./routes/scoped-projection-revisions.js";
@@ -49,6 +55,7 @@ import { scopedSignalRevealRoute } from "./routes/scoped-signal-reveal.js";
 import { mcpSignalSearchRoute } from "./routes/mcp-signal-search.js";
 import { classificationBoundary, scopedClassificationRoute } from "./routes/scoped-classification.js";
 import type { ClassificationOptions } from "./services/facets/classification-search.js";
+import { opsRecipientsRoute, type OpsRouteDeps } from "./ops/recipients.js";
 
 export type AppDeps = HealthDeps &
   SourcesDeps &
@@ -69,6 +76,17 @@ export type AppDeps = HealthDeps &
     auth?: AuthConfig;
     /** Test seams for the OIDC routes (mock fetch / JWKS / discovery). */
     authOptions?: AuthRouteOptions;
+    /**
+     * Lot I1: admission sync wiring. `route` deps mount the signature-
+     * authenticated ingest webhook as a public path (see PUBLIC_PREFIXES);
+     * absent keeps it closed (503). `trustedIssuers` enables JIT
+     * reconciliation at login; `emit` hooks prod-side mutation emission into
+     * the admin routes.
+     */
+    admission?: AdmissionRouteDeps & {
+      trustedIssuers: string[];
+      emit?: { emit: (targetSub: string) => Promise<{ pushed: boolean }> };
+    };
     /** Config Scaleway TEM optionnelle pour les emails d'invitation. */
     tem?: TemConfig;
     /**
@@ -100,6 +118,8 @@ export type AppDeps = HealthDeps &
     /** PW-A write authority; absent keeps prepare/status/confirm closed. */
     writeH5?: Parameters<typeof writeIntentH5Route>[0] | undefined;
     writeApp?: Parameters<typeof writeIntentAppRoute>[0] | undefined;
+    /** Ops recipients port v1; absent mounts the closed (503) capability. */
+    ops?: OpsRouteDeps | null;
   };
 
 /** Compose the Hono application from injected dependencies. */
@@ -114,10 +134,36 @@ export function createApp(deps: AppDeps): Hono {
     app.use("*", contentGate(deps.contentHost.contentBase, deps.readerContent));
   }
 
+  // J1.2d/e wagon 1 (§14.1): the generic /__app/ relay is NO-GO — the
+  // prefix stays reserved and answers an explicit local typed 404 with no
+  // upstream call. Registered before protect so the refusal never depends
+  // on session state.
+  app.all("/__app", (c) => c.json({ error: "not_found" }, 404));
+  app.all("/__app/*", (c) => c.json({ error: "not_found" }, 404));
+
+  // Ops recipients (S2S static opaque bearer): mounted before protect,
+  // like the artifacts live-host routes, and authenticated by the route
+  // itself (constant-time hash comparison). Absent deps keep it closed (503).
+  app.route("/", opsRecipientsRoute(deps.ops ?? null));
+
   // Control requests use the official cookie guard before general bearer auth.
   if (deps.auth?.enabled) {
     if (deps.artifactsControl) {
+      // Git mode stage `build`+: inbound SG4b host build API (builder-signed
+      // bodies, no session). Absent while IMMO_ARTIFACTS_GIT_MODE is off.
+      if (deps.artifactsControl.liveHost) app.route("/api/v1/artifacts", liveHostRoute(deps.artifactsControl.liveHost));
       app.route("/api/v1/artifacts/control", controlRoute(deps.artifactsControl));
+      // Browser upload pages (files parity LOT 2) ride the control origin
+      // with the same session rules; without the page service the routes
+      // stay closed (503 after the cookie/origin checks).
+      const { auth, accounts, readActivation, storageScope, uploadPage } = deps.artifactsControl;
+      app.route("/api/v1/artifacts", uploadPageRoute({ auth, accounts,
+        ...(readActivation ? { readActivation } : {}),
+        ...(storageScope ? { storageScope } : {}),
+        ...(uploadPage?.service && uploadPage?.config ? { service: uploadPage.service,
+          config: { controlOrigin: uploadPage.config.controlOrigin,
+            s3Origins: uploadPage.config.s3Origins },
+          ...(uploadPage.pages ? { pages: uploadPage.pages } : {}) } : {}) }));
     } else {
       // Closed capability: same identity guards and cache headers as the
       // mounted route, without storage. The guard returns 503 after the
@@ -141,12 +187,22 @@ export function createApp(deps: AppDeps): Hono {
   app.use("/api/v1/workspaces/*", privateSignalResponse);
   app.use("/api/v1/workspaces", privateSignalResponse);
   app.use("/api/v1/workspaces/*", classificationBoundary);
+  // Lot I1: the ingest webhook is signature-authenticated (prod holds no
+  // preprod session); protect() lets its public path through (PUBLIC_PREFIXES).
+  if (deps.admission) {
+    app.route("/", admissionRoute(deps.admission));
+  }
   if (deps.auth) {
-    app.use("*", protect(deps.auth, { db: deps.db }));
+    const admissionIssuers = deps.admission?.trustedIssuers ?? [];
+    app.use("*", protect(deps.auth, {
+      db: deps.db,
+      ...(admissionIssuers.length > 0 ? { admissionTrustedIssuers: admissionIssuers } : {}),
+    }));
     // Pass db into authOptions so enrollment runs in production.
     const authOptions: AuthRouteOptions = {
       ...deps.authOptions,
       ...(deps.db ? { db: deps.db } : {}),
+      ...(admissionIssuers.length > 0 ? { admissionTrustedIssuers: admissionIssuers } : {}),
     };
     app.route("/", authRoute(deps.auth, authOptions));
     // Admin routes require a live DB.
@@ -156,6 +212,7 @@ export function createApp(deps: AppDeps): Hono {
         adminRoute({
           db: deps.db,
           sessionSecret: deps.auth.sessionSecret,
+          ...(deps.admission?.emit ? { admission: deps.admission.emit } : {}),
           ...(deps.tem?.enabled
             ? {
                 mailer: {
@@ -197,6 +254,8 @@ export function createApp(deps: AppDeps): Hono {
     : deps));
   app.route("/", workspacesRoute(deps));
   app.route("/", scopedSignalFacetsRoute(deps));
+  app.route("/", classFeedbackRoute(deps));
+  app.route("/", signalMcpRoute(deps));
   app.route("/", scopedWorkspaceArchiveRoute(deps));
   app.route("/", scopedProjectionRevisionsRoute(deps));
   app.route("/", scopedProjectionEventsRoute(deps));
@@ -208,6 +267,21 @@ export function createApp(deps: AppDeps): Hono {
   app.route("/", geoZonesRoute({ db: deps.db }));
   app.route("/", geoFeaturesRoute({ db: deps.db }));
   app.route("/", geoCollectionsRoute({ db: deps.db }));
+  // I-1A governed geo facade (converged r3 §2): frozen path
+  // /api/v1/geo-governed, session-gated by protect (NOT a public prefix —
+  // never add it to PUBLIC_PREFIXES). The public /api/geo/* prefix above is
+  // unchanged and ungated. No P1 credential exists yet, so the contract
+  // pointer resolves to `missing source` until the geo tenant operator grants
+  // the GEO_SERVED_CONTRACT_S3_* read credential (see runbook).
+  app.route(
+    "/",
+    geoGovernedRoute({
+      db: deps.db,
+      ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+      ...(deps.geoBaseUrl ? { baseUrl: deps.geoBaseUrl } : {}),
+      ...(deps.geoListingTtlMs !== undefined ? { listingTtlMs: deps.geoListingTtlMs } : {}),
+    }),
+  );
   app.route("/", signalsDetailRoute(deps));
   app.route("/", opportunitesRoute(deps));
   app.route("/", prospectMarksRoute(deps.auth?.enabled && deps.auth.sessionSecret ? { db: deps.db, sessionSecret: deps.auth.sessionSecret } : { db: deps.db }));

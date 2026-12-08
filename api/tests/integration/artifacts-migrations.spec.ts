@@ -23,6 +23,48 @@ let h: Harness;
 beforeAll(async () => { h = await startHarness("migrations"); });
 afterAll(async () => { await h?.close(); });
 describe("artifact journal and startup guard", () => {
+  it("should keep 0031 after 0030 with a strictly greater when", () => {
+    const ttl = journal.entries.find((entry) => entry.tag === "0031_artifacts_reader_tickets_ttl")!;
+    expect(ttl.idx).toBe(30);
+    const previous = journal.entries.find((entry) => entry.idx === ttl.idx - 1)!;
+    expect(previous.tag).toBe("0030_admission_sync");
+    expect(ttl.when).toBeGreaterThan(previous.when);
+  });
+  it("drops the empty immo live invitation table of 0038 with 0041, idempotently, and refuses a non-empty one", async () => {
+    const drop = journal.entries.find((entry) => entry.tag === "0041_drop_artifacts_live_invitations")!;
+    const previous = journal.entries.find((entry) => entry.idx === drop.idx - 1)!;
+    expect(previous.tag).toBe("0040_artifacts_git_attach_intents");
+    expect(drop.when).toBeGreaterThan(previous.when);
+    const sql = readFileSync(new URL(`../../drizzle/${drop.tag}.sql`, import.meta.url), "utf8");
+    expect(sql).toContain("SET LOCAL lock_timeout = '5s';\n--> statement-breakpoint\n");
+    // Applied by the harness migration: the immo table and its index are gone (0041), then the package table of
+    // 0042 (live invitations 0.2.22, column principal_id) is created under the same name.
+    const gone = await h.pool.query("SELECT to_regclass('artifacts.live_invitations_by_binding') AS i");
+    expect(gone.rows[0]).toEqual({ i: null });
+    const columns = (await h.pool.query("SELECT column_name FROM information_schema.columns WHERE table_schema = 'artifacts' AND table_name = 'live_invitations'")).rows.map((row) => row.column_name);
+    expect(columns).toContain("principal_id");
+    expect(columns).not.toContain("invitee_id");
+    const statements = sql.split("--> statement-breakpoint");
+    const client = await h.pool.connect();
+    try {
+      await client.query("BEGIN");
+      for (const statement of statements) await client.query(statement);
+      // A non-empty table (0038 re-applied, one row) makes 0041 fail and roll back.
+      await client.query(readFileSync(new URL("../../drizzle/0038_artifacts_live_invitations.sql", import.meta.url), "utf8"));
+      await client.query("SAVEPOINT guard");
+      await client.query("ALTER TABLE artifacts.live_invitations DROP CONSTRAINT IF EXISTS live_invitations_artifact_id_storage_scope_id_fkey");
+      await client.query(`INSERT INTO artifacts.live_invitations (invitation_id, storage_scope_id, artifact_id, binding_generation,
+        live_session_id, invitee_id, grantor_id, created_at, expires_at, revoked_at, epoch)
+        VALUES (gen_random_uuid(), 's', gen_random_uuid(), 1, 'sess', 'b', 'a', now(), now() + interval '1 hour', NULL, 1)`);
+      let refused = "";
+      try { for (const statement of statements) await client.query(statement); } catch (error) { refused = String(error); }
+      expect(refused).toContain("live invitations not empty");
+      await client.query("ROLLBACK TO SAVEPOINT guard");
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  });
   it("should apply actor quotas 0025 before reader tickets 0026", async () => {
     const quota = journal.entries.find((entry) => entry.tag === "0025_artifacts_actor_quotas")!;
     const reader = journal.entries.find((entry) => entry.tag === "0026_artifacts_reader_tickets")!;
@@ -52,7 +94,7 @@ describe("artifact journal and startup guard", () => {
     const replaySince = artifactEntries[1]!.when;
     const deleted = await h.pool.query("DELETE FROM drizzle.__drizzle_migrations WHERE created_at >= $1", [replaySince]);
     expect(deleted.rowCount).toBe(journal.entries.filter((entry) => entry.when >= replaySince).length);
-    await expect(composeArtifactHost(h.pool, h.config)).rejects.toThrow("0016 absent or hash mismatch");
+    await expect(composeArtifactHost(h.pool, h.config, undefined, h.hostOptions)).rejects.toThrow("0016 absent or hash mismatch");
     const app = createApp({ checkDb: async () => ({ ok: true }),
       checkObjectStore: async () => ({ ok: true }), store: {} as ObjectStore, auth,
       artifactsControl: { auth, accounts: h.pool } });
@@ -64,11 +106,11 @@ describe("artifact journal and startup guard", () => {
     await migrate(drizzle(h.pool), { migrationsFolder });
     const repaired = (await h.pool.query("SELECT hash, created_at FROM drizzle.__drizzle_migrations ORDER BY id")).rows;
     expect(repaired).toEqual(before);
-    const restarted = await composeArtifactHost(h.pool, h.config);
+    const restarted = await composeArtifactHost(h.pool, h.config, undefined, h.hostOptions);
     expect(restarted).toBeDefined(); restarted?.close();
   });
   it("refuses a scope bound to a different organization without overwriting it", async () => {
-    await expect(composeArtifactHost(h.pool, { ...h.config, orgId: "another-org" })).rejects.toThrow("organization mismatch");
+    await expect(composeArtifactHost(h.pool, { ...h.config, orgId: "another-org" }, undefined, h.hostOptions)).rejects.toThrow("organization mismatch");
     expect((await h.pool.query("SELECT org_id FROM artifacts.storage_scopes WHERE id = $1", [h.config.storageScope])).rows[0].org_id).toBe(h.config.orgId);
   });
   it("refuses a 0016 journal row with a different hash without writing a scope", async () => {
@@ -76,7 +118,7 @@ describe("artifact journal and startup guard", () => {
     const original = (await h.pool.query("SELECT hash FROM drizzle.__drizzle_migrations WHERE created_at = $1", [when])).rows[0].hash;
     try {
       await h.pool.query("UPDATE drizzle.__drizzle_migrations SET hash = $1 WHERE created_at = $2", ["0".repeat(64), when]);
-      await expect(composeArtifactHost(h.pool, { ...h.config, storageScope: "hash_mismatch" }))
+      await expect(composeArtifactHost(h.pool, { ...h.config, storageScope: "hash_mismatch" }, undefined, h.hostOptions))
         .rejects.toThrow("0016 absent or hash mismatch");
       expect((await h.pool.query("SELECT count(*) FROM artifacts.storage_scopes WHERE id = 'hash_mismatch'")).rows[0].count).toBe("0");
     } finally {

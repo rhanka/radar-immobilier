@@ -124,7 +124,8 @@ jobs:
     # promotes the existing main-built digest. Skip build-push on tag refs so the
     # promoted image is exactly the CI-validated main build (main push + dispatch
     # still build normally).
-    if: github.ref_type != 'tag'
+    # G0 v3 §5 P7: an artifact/** dispatch ref never builds or pushes images.
+    if: github.ref_type != 'tag' && !startsWith(github.ref, 'refs/heads/artifact/')
     permissions:
       contents: read
       packages: write
@@ -259,10 +260,11 @@ jobs:
   prepare-preprod-db:
     name: Prepare preprod database for cutover
     needs: [build-push, cutover-release]
-    # Same arming as deploy-preprod: a disarmed preprod CD never prepares (variable read only).
-    if: github.ref == 'refs/heads/main' && vars.PREPROD_CD_ENABLED == 'true'
+    # Same arming as deploy-preprod, plus its own switch: PREPROD_PREPARE_ENABLED must be
+    # 'true' (absent = off). The preprod rollout does not depend on it (variables read only).
+    if: github.ref == 'refs/heads/main' && vars.PREPROD_CD_ENABLED == 'true' && vars.PREPROD_PREPARE_ENABLED == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 240
     permissions:
       contents: read
       actions: read
@@ -282,11 +284,7 @@ jobs:
           set -euo pipefail
           umask 077
           mkdir -p "$HOME/.kube"
-          if printf '%s' "$KUBE_CONFIG_DATA_PREPROD" | base64 -d 2>/dev/null | grep -q '^apiVersion:'; then
-            printf '%s' "$KUBE_CONFIG_DATA_PREPROD" | base64 -d > "$HOME/.kube/config"
-          else
-            printf '%s' "$KUBE_CONFIG_DATA_PREPROD" > "$HOME/.kube/config"
-          fi
+          bash deploy/ci/write-kubeconfig.sh "$KUBE_CONFIG_DATA_PREPROD"
       - name: Prepare restore, migrations, 6H and isolated smoke
         run: make -f deploy/cutover/operator.mk prepare RELEASE=cutover-release/release.json ENV=preprod
 
@@ -339,11 +337,7 @@ jobs:
         run: |
           mkdir -p "$HOME/.kube"
           # Accept the secret in either raw YAML or base64-encoded form.
-          if printf '%s' "$KUBE_CONFIG_DATA" | base64 -d 2>/dev/null | grep -q '^apiVersion:'; then
-            printf '%s' "$KUBE_CONFIG_DATA" | base64 -d > "$HOME/.kube/config"
-          else
-            printf '%s' "$KUBE_CONFIG_DATA" > "$HOME/.kube/config"
-          fi
+          bash deploy/ci/write-kubeconfig.sh "$KUBE_CONFIG_DATA"
           chmod 600 "$HOME/.kube/config"
 
       # PRE-FLIGHT (2026-07-28) — see "PRE-FLIGHT / TARGET CLUSTER" in the file
@@ -457,6 +451,20 @@ jobs:
             echo "radar-immo-mcp Deployment absent — skipping mcp roll"
           fi
 
+      # DECLARED BINDINGS (prod): `set image` above patches the image only, so
+      # an env/envFrom entry added to a prod manifest never reached the live
+      # pod template (incident 2026-11-18, MCP_SIGNAL_SEARCH_ENABLED). This step
+      # merges every entry the prod manifests declare into the live
+      # Deployments by name (radar-api, radar-ui, radar-immo-mcp), or fails the
+      # job. Runs AFTER set-image (it never touches the image) and BEFORE the
+      # rollout wait so the roll covers the merged template. Never applies a
+      # manifest, never the operator-owned receiver ConfigMap.
+      - name: Apply declared Deployment bindings
+        env:
+          NAMESPACE: radar-immobilier
+          EXPECTED_KUBE_APISERVER_HOST_PROD: ${{ vars.EXPECTED_KUBE_APISERVER_HOST_PROD || vars.EXPECTED_KUBE_APISERVER_HOST }}
+        run: bash deploy/ci/apply-prod-deployment-bindings.sh
+
       - name: Wait for rollouts
         run: |
           set -eu
@@ -559,6 +567,18 @@ jobs:
             fi
             sleep 10
           done
+
+      # LIVE GATE (prod): the served API must report the MCP signal-search
+      # capability the operator declared in ConfigMap radar-mcp-receiver. A
+      # declared flag that the pod does not serve (search_signals answering
+      # signal_capability_unavailable) fails the deploy. Read-only, no
+      # credential: see deploy/ci/check-prod-mcp-search-capability.sh.
+      - name: Post-deploy — MCP search capability gate
+        env:
+          NAMESPACE: radar-immobilier
+          EXPECTED_KUBE_APISERVER_HOST_PROD: ${{ vars.EXPECTED_KUBE_APISERVER_HOST_PROD || vars.EXPECTED_KUBE_APISERVER_HOST }}
+          PUBLIC_HOST: ${{ vars.PUBLIC_ENDPOINT_HOST }}
+        run: bash deploy/ci/check-prod-mcp-search-capability.sh
 
       # Both post-deploy proofs (TLS serial = right cluster, served sha = right
       # build) passed → mark the GitHub Deployment success, with the public URL
@@ -698,11 +718,7 @@ jobs:
         run: |
           mkdir -p "$HOME/.kube"
           # Accept the secret in either raw YAML or base64-encoded form.
-          if printf '%s' "$KUBE_CONFIG_DATA_PREPROD" | base64 -d 2>/dev/null | grep -q '^apiVersion:'; then
-            printf '%s' "$KUBE_CONFIG_DATA_PREPROD" | base64 -d > "$HOME/.kube/config"
-          else
-            printf '%s' "$KUBE_CONFIG_DATA_PREPROD" > "$HOME/.kube/config"
-          fi
+          bash deploy/ci/write-kubeconfig.sh "$KUBE_CONFIG_DATA_PREPROD"
           chmod 600 "$HOME/.kube/config"
 
       # PRE-FLIGHT — identical guard to prod, but the positive proof runs in the
@@ -839,6 +855,10 @@ jobs:
           JOB="radar-db-migrate-${SHA}"
           tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
           cp deploy/k8s/36-db-migrate-job.yaml "$tmp/job.yaml"
+          # People lookup, PREPROD ONLY (owner decision 05/11): the preprod
+          # overlay patch flips IMMO_MCP_PEOPLE_LOOKUP_ENABLED ON for this Job
+          # only; the base manifest stays at the explicit "0" default (prod, CI).
+          cp deploy/overlays/preprod/patch-db-migrate-env.yaml "$tmp/"
           # Overlay: pin the migrate image to the EXACT image this path deploys,
           # scope it to this path's namespace, and give the immutable Job a per-sha
           # name (avoids an apply collision on a re-deploy within ttlSecondsAfterFinished).
@@ -852,6 +872,8 @@ jobs:
             echo "  - name: ghcr.io/rhanka/radar-api"
             echo "    newName: ${IMAGE_PREFIX}/radar-api"
             echo "    newTag: \"${SHA}\""
+            echo "patches:"
+            echo "  - path: patch-db-migrate-env.yaml"
           } > "$tmp/kustomization.yaml"
           kubectl -n "$NAMESPACE" delete job "$JOB" --ignore-not-found
           kubectl kustomize "$tmp" | kubectl -n "$NAMESPACE" apply -f -
@@ -935,8 +957,12 @@ jobs:
             if [ "$MCP_REPLICAS" = "0" ]; then
               kubectl -n "$NAMESPACE" patch deploy radar-immo-mcp --type=merge -p '{"spec":{"replicas":1}}'
             fi
-            kubectl -n "$NAMESPACE" rollout status deploy/radar-immo-mcp --timeout=180s \
-              || echo "::warning::radar-immo-mcp rollout not complete within 180s (optional connector, deploy continues)"
+            # Blocking (PR #1107 follow-up): a CrashLooping MCP must red
+            # the deploy, not conclude success behind a warning.
+            if ! kubectl -n "$NAMESPACE" rollout status deploy/radar-immo-mcp --timeout=180s; then
+              echo "::error title=radar-immo-mcp rollout failed::radar-immo-mcp did not become Ready within 180s in ${NAMESPACE} — failing the preprod deploy"
+              exit 1
+            fi
           else
             echo "radar-immo-mcp Deployment absent in ${NAMESPACE} — skipping immo-mcp parity set-image"
           fi
@@ -1000,6 +1026,33 @@ jobs:
           if [ "$slow_healthy" -eq 1 ]; then state=slow-healthy; fi
           echo "rollout state: ${state}"
           echo "rollout_state=${state}" >> "$GITHUB_OUTPUT"
+
+      # POST-DEPLOY PROOF (signal writes) — the CI account cannot read
+      # Secrets (0 secrets by design), so the state is proven through the
+      # unauthenticated enum endpoint, never through kubectl. Preprod runs
+      # with the flag at "1": anything but active means the binding Secret
+      # is missing or unusable, and the deploy must fail, not degrade.
+      - name: Post-deploy — prove signal writes active (preprod)
+        env:
+          PREPROD_ENDPOINT_HOST: ${{ vars.PREPROD_ENDPOINT_HOST }}
+        run: |
+          set -euo pipefail
+          host="${PREPROD_ENDPOINT_HOST:-preprod.immo.sent-tech.ca}"
+          state=""
+          for attempt in 1 2 3 4 5 6; do
+            body="$(curl -fsS "https://${host}/mcp/.well-known/signal-write" 2>/dev/null || true)"
+            case "$body" in
+              *'"signalWrite":"active"'*) state=active; break ;;
+              *'"signalWrite":"read-only"'*) state=read-only; break ;;
+              *'"signalWrite":"disabled"'*) state=disabled; break ;;
+            esac
+            sleep 10
+          done
+          echo "signal-write state: ${state:-<unreachable>}"
+          if [ "$state" != "active" ]; then
+            echo "::error title=Signal writes not active::preprod MCP reports '${state:-unreachable}' at https://${host}/mcp/.well-known/signal-write — Secret immo-mcp-signal-writer missing or binding down (runbook step 3). Failing the deploy."
+            exit 1
+          fi
 
       # POST-DEPLOY PROOF (TLS serial) — proves the preprod public endpoint is
       # served by the OVH LB. prod & preprod share the LB IP, so this attests
@@ -1087,8 +1140,10 @@ jobs:
       # §6 DEPLOY REFRESH CRONJOBS (preprod) — deploy + un-suspend the two refresh
       # CronJobs in radar-immobilier-preprod, pinned to this release's :<sha>
       # (reused, no 2nd resolution), via the refresh-cronjobs overlay
-      # (namespace->preprod + suspend:false). Production uses its own twin overlay
-      # and independent gate in promote-prod. Gated by
+      # (namespace->preprod + suspend:false). Production applies its own
+      # overlay (deploy/k8s/refresh-cronjobs-prod) in promote-prod, step
+      # "Deploy refresh CronJobs (prod, release digest)", gated by
+      # REFRESH_CRONJOB_PROD_ENABLED. Gated by
       # REFRESH_CRONJOB_PREPROD_ENABLED — armed by the owner AFTER the diag PASS.
       # Needs batch/cronjobs on the preprod deployer
       # (deploy/k8s/11-…rbac.yaml, owner-applied). Once live, radar-refresh-pv runs
@@ -1110,6 +1165,21 @@ jobs:
           kustomize build --load-restrictor LoadRestrictionsNone . | kubectl -n "$NAMESPACE" apply -f -
           echo "refresh CronJobs deployed to ${NAMESPACE} (radar-api:${SHA}, suspend:false):"
           kubectl -n "$NAMESPACE" get cronjob radar-refresh-pv radar-refresh-pending-watchdog -o wide || true
+
+      # Recurring abandoned-stock requeue (preprod) — DISARMED by default:
+      # applied only when REFRESH_REQUEUE_CRONJOB_PREPROD_ENABLED == 'true',
+      # like REFRESH_CRONJOB_PROD_ENABLED arms the prod refresh. The render
+      # is the one verify-renders checks on every PR.
+      - name: Deploy refresh requeue CronJob (preprod)
+        if: ${{ vars.REFRESH_REQUEUE_CRONJOB_PREPROD_ENABLED == 'true' }}
+        env:
+          SHA: ${{ steps.vars.outputs.sha }}
+        run: |
+          set -euo pipefail
+          cd deploy/k8s/refresh-cronjobs/requeue-recurrent
+          kustomize edit set image ghcr.io/rhanka/radar-api=ghcr.io/rhanka/radar-api:${SHA}
+          kustomize build --load-restrictor LoadRestrictionsNone . | kubectl -n "$NAMESPACE" apply -f -
+          kubectl -n "$NAMESPACE" get cronjob radar-refresh-requeue-abandoned -o wide
 
       - name: Deployment status — success (preprod)
         if: success() && steps.deployment.outputs.id != ''
@@ -1205,7 +1275,9 @@ jobs:
 
   promote-prod:
     name: Promote rehearsed release through cutover
-    if: startsWith(github.ref, 'refs/tags/v')
+    # ARMING SWITCH: stays skipped until the owner sets PROMOTE_PROD_ENABLED
+    # to 'true' after the RBAC/secret checks of docs/runbooks/prod-promotion.md.
+    if: startsWith(github.ref, 'refs/tags/v') && vars.PROMOTE_PROD_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 330
     environment: production
@@ -1233,7 +1305,7 @@ jobs:
           [[ $build_run =~ ^[0-9]+$ ]]
           mkdir -p cutover-release
           gh run download "$build_run" --name "cutover-release-$GITHUB_SHA" --dir cutover-release
-          jq -e --arg sha "$GITHUB_SHA" '.gitSha==$sha and .dataMigration=="6h"' cutover-release/release.json >/dev/null
+          jq -e --arg sha "$GITHUB_SHA" '.gitSha==$sha and .dataMigration==null' cutover-release/release.json >/dev/null
           echo "Promoting immutable release from build run $build_run"
       - name: Configure namespace-scoped production identity
         env:
@@ -1241,13 +1313,116 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.kube"
-          if printf '%s' "$KUBE_CONFIG_DATA" | base64 -d 2>/dev/null | grep -q '^apiVersion:'; then
-            printf '%s' "$KUBE_CONFIG_DATA" | base64 -d > "$HOME/.kube/config"
-          else
-            printf '%s' "$KUBE_CONFIG_DATA" > "$HOME/.kube/config"
-          fi
+          bash deploy/ci/write-kubeconfig.sh "$KUBE_CONFIG_DATA"
           chmod 600 "$HOME/.kube/config"
+      # No standalone migrate step here: DDL runs inside `prepare`
+      # (tools/make/cutover-prepare.sh), after the change lock, the recovery
+      # backup and the writer drain, before the destination verification.
       - name: Prepare production recovery backup and verify live migrations
         run: make -f deploy/cutover/operator.mk prepare RELEASE=cutover-release/release.json ENV=prod
       - name: Sequential cutover (same manifest as rehearsal)
         run: make -f deploy/cutover/operator.mk run RELEASE=cutover-release/release.json ENV=prod
+
+      # REFRESH CRONJOBS (prod) — after the successful cutover, never during
+      # the drain: apply the committed prod overlay (34-refresh-cronjob.yaml
+      # + keyring PVC + pending watchdog) rendered with the promoted release
+      # digest. This render is the single source of truth for the CronJob
+      # spec; no other step pins its image. Gated by
+      # REFRESH_CRONJOB_PROD_ENABLED. Rights: cronjobs create/patch/update
+      # and PVC get/create/patch come from the dedicated Role
+      # radar-ci-deployer-refresh-cronjobs (deploy/k8s/10-rbac.yaml), not
+      # from radar-cutover (no PVC, no cronjobs create/update there).
+      - name: Deploy refresh CronJobs (prod, release digest)
+        if: ${{ vars.REFRESH_CRONJOB_PROD_ENABLED == 'true' }}
+        env:
+          NAMESPACE: radar-immobilier
+        run: |
+          set -euo pipefail
+          api_image="$(jq -er '.apiImage' cutover-release/release.json)"
+          [[ "$api_image" =~ ^ghcr\.io/rhanka/radar-api@sha256:[0-9a-f]{64}$ ]] \
+            || { echo "::error title=Refresh prod refused::release apiImage is not a pinned digest: ${api_image}"; exit 1; }
+          tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+          make -f deploy/k8s/refresh-cronjobs/refresh-018.mk render-prod \
+            IMAGE_REF="$api_image" RENDER_OUT="$tmp/prod.yaml" ENV=prod
+          kubectl -n "$NAMESPACE" apply -f "$tmp/prod.yaml"
+          live_image="$(kubectl -n "$NAMESPACE" get cronjob radar-refresh-pv -o jsonpath='{.spec.jobTemplate.spec.template.spec.containers[0].image}')"
+          live_policy="$(kubectl -n "$NAMESPACE" get cronjob radar-refresh-pv -o jsonpath='{.spec.jobTemplate.spec.template.spec.securityContext.fsGroupChangePolicy}')"
+          echo "radar-refresh-pv image=${live_image} fsGroupChangePolicy=${live_policy}"
+          [[ "$live_image" == "$api_image" ]] \
+            || { echo "::error title=Refresh prod drift::live CronJob image '${live_image}' != promoted digest '${api_image}'"; exit 1; }
+          [[ "$live_policy" == "OnRootMismatch" ]] \
+            || { echo "::error title=Refresh prod drift::live fsGroupChangePolicy '${live_policy}' != OnRootMismatch"; exit 1; }
+          kubectl -n "$NAMESPACE" get cronjob radar-refresh-pv radar-refresh-pending-watchdog -o wide
+
+      # Recurring abandoned-stock requeue (prod) — DISARMED by default:
+      # applied only when REFRESH_REQUEUE_CRONJOB_PROD_ENABLED == 'true'
+      # (like REFRESH_CRONJOB_PROD_ENABLED for radar-refresh-pv). The image
+      # digest is supplied explicitly via REFRESH_REQUEUE_PROD_IMAGE_REF
+      # (ghcr.io/rhanka/radar-api@sha256:<64 hex>): the promoted digest,
+      # never a tag. The render is the one verify-renders checks on every PR.
+      - name: Deploy refresh requeue CronJob (prod)
+        if: ${{ vars.REFRESH_REQUEUE_CRONJOB_PROD_ENABLED == 'true' }}
+        env:
+          REQUEUE_IMAGE_REF: ${{ vars.REFRESH_REQUEUE_PROD_IMAGE_REF }}
+          NAMESPACE: radar-immobilier
+        run: |
+          set -euo pipefail
+          [[ "$REQUEUE_IMAGE_REF" =~ ^ghcr\.io/rhanka/radar-api@sha256:[0-9a-f]{64}$ ]] \
+            || { echo "REFRESH_REQUEUE_PROD_IMAGE_REF must be the promoted radar-api digest" >&2; exit 1; }
+          tmp="$(mktemp -d)"
+          make -f deploy/k8s/refresh-cronjobs/refresh-018.mk render-requeue-recurrent \
+            REQUEUE_IMAGE_REF="$REQUEUE_IMAGE_REF" REQUEUE_RENDER_OUT="$tmp/requeue.yaml" ENV=prod
+          kubectl -n "$NAMESPACE" apply -f "$tmp/requeue.yaml"
+          kubectl -n "$NAMESPACE" get cronjob radar-refresh-requeue-abandoned \
+            -o jsonpath='{.metadata.name} suspend={.spec.suspend} schedule={.spec.schedule} image={.spec.jobTemplate.spec.template.spec.containers[0].image}{"\n"}'
+
+      # IMMO MCP CONFIGMAP (prod) — reconcile ConfigMap/immo-mcp-config from the
+      # committed prod base (deploy/k8s/immo-mcp) after cutover and before the
+      # read-only drift check. Applies ONLY ConfigMap/immo-mcp-config (never the
+      # Deployment/Service/Ingress), keeping IMMO_MCP_SIGNALS_WRITE_ENABLED="0"
+      # inert and reconciling the app.kubernetes.io/* labels.
+      - name: Apply immo-mcp-config ConfigMap (prod)
+        env:
+          NAMESPACE: radar-immobilier
+          EXPECTED_KUBE_APISERVER_HOST_PROD: ${{ vars.EXPECTED_KUBE_APISERVER_HOST_PROD || vars.EXPECTED_KUBE_APISERVER_HOST }}
+        run: bash deploy/ci/apply-prod-immo-mcp-config.sh
+
+      # DECLARED BINDINGS (prod) — the cutover restarts the Deployments on the
+      # promoted images and changes nothing else in the pod template, so an
+      # env/envFrom entry added to a prod manifest never reached prod (incident
+      # 2026-11-18, MCP_SIGNAL_SEARCH_ENABLED). Same reconcile as the legacy
+      # deploy job: every entry the prod manifests declare is merged into the
+      # live Deployments by name (image untouched, rollout follows, a failed
+      # rollout is undone), or the job fails. Runs after cutover and before the
+      # live gate and the read-only drift check. Never applies a manifest,
+      # never the operator-owned receiver ConfigMap.
+      - name: Apply declared Deployment bindings (prod)
+        env:
+          NAMESPACE: radar-immobilier
+          EXPECTED_KUBE_APISERVER_HOST_PROD: ${{ vars.EXPECTED_KUBE_APISERVER_HOST_PROD || vars.EXPECTED_KUBE_APISERVER_HOST }}
+        run: bash deploy/ci/apply-prod-deployment-bindings.sh
+
+      # LIVE GATE (prod) — after the rollouts, the served API must report the
+      # MCP signal-search capability the operator declared in ConfigMap
+      # radar-mcp-receiver; otherwise search_signals answers
+      # signal_capability_unavailable and this job fails. Read-only, no
+      # credential, changes no flag: deploy/ci/check-prod-mcp-search-capability.sh.
+      - name: MCP search capability gate (prod, live)
+        env:
+          NAMESPACE: radar-immobilier
+          EXPECTED_KUBE_APISERVER_HOST_PROD: ${{ vars.EXPECTED_KUBE_APISERVER_HOST_PROD || vars.EXPECTED_KUBE_APISERVER_HOST }}
+          PUBLIC_HOST: ${{ vars.PUBLIC_ENDPOINT_HOST }}
+        run: bash deploy/ci/check-prod-mcp-search-capability.sh
+
+      - name: Check production non-Deployment drift against main (read-only)
+        env:
+          NAMESPACE: radar-immobilier
+          EXPECTED_KUBE_APISERVER_HOST_PROD: ${{ vars.EXPECTED_KUBE_APISERVER_HOST_PROD || vars.EXPECTED_KUBE_APISERVER_HOST }}
+        run: |
+          set -euo pipefail
+          main_tmp="$(mktemp -d)"
+          trap 'rm -rf "$main_tmp"' EXIT
+          git fetch --no-tags origin main
+          git archive origin/main | tar -x -C "$main_tmp"
+          EXPECTED_API_IMAGE="$(jq -er '.apiImage' cutover-release/release.json)" \
+            bash deploy/ci/check-prod-drift.sh "$main_tmp"

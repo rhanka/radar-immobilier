@@ -1,8 +1,8 @@
-import { SHOW_DISCARDED_FILTER_KEY } from "./geo-route.js";
 import { EVAL_CATEGORIES, USAGE_GROUPS, type EvalLotFilter } from "$lib/maps/eval-lot-filters.js";
 import { ZONE_KIND_GROUPS, type ZoneKindFilter } from "$lib/maps/zone-kind-filter.js";
 import { bAxesFromVivierKey, DEFAULT_B_AXES, keyForVivierB, type BAxes } from "$lib/signals/vivier-view-mode.js";
 import { DEFAULT_VIVIER_B_EXCLUSIONS, type DocumentDateBasis, type VivierBExclusions } from "@radar/domain";
+import { DEFAULT_CLASSEMENT_FILTER, SIGNAL_CLASSES, type ClassementFilter } from "$lib/signals/signal-classement.js";
 import {
   dateBasisForTimeRange,
   defaultSignalTimeRange,
@@ -32,8 +32,11 @@ import {
  *   legacy `dateBasis=scrap` spelling is still read so links shared before
  *   the rename keep working. With a relative period the key is ignored on read
  *   and never written. Document dates are the default and are never written.
+ * - relevance: `classement=<comma-separated classes|none>` in canonical order.
+ *   An absent key retains the default visible classes for existing links.
  */
 export interface GeoFilterState {
+  classement?: ClassementFilter;
   axes: BAxes;
   exclusions: VivierBExclusions;
   timeRange: SignalTimeRange;
@@ -41,12 +44,6 @@ export interface GeoFilterState {
   lots: EvalLotFilter;
   zoneKinds: ZoneKindFilter;
   zoneMillesime: string | null;
-  /**
-   * Discarded-signals reveal. Optional so older constructed states keep
-   * compiling; readGeoFilters always sets it. Written to the URL only when
-   * true, never to localStorage, and never counted as a business restriction.
-   */
-  showDiscarded?: boolean;
   lotsEnabled?: boolean;
   cptaqEnabled?: boolean;
   citySearch?: string;
@@ -55,6 +52,16 @@ export interface GeoFilterState {
 }
 
 const RELATIVE_PERIODS = new Set(SIGNAL_TIME_RANGE_PRESETS.map(({ token }) => token));
+/** Read-only URL aliases for relative periods; writes always emit the canonical token. */
+const PERIOD_ALIASES: Readonly<Record<string, string>> = {
+  "30d": "1mo",
+};
+
+function canonicalPeriod(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const resolved = PERIOD_ALIASES[raw] ?? raw;
+  return RELATIVE_PERIODS.has(resolved) ? resolved : undefined;
+}
 
 export function unrestrictedTimeRange(): SignalTimeRange {
   return { mode: "relative", relative: "all", from: 0, to: 0 };
@@ -63,6 +70,7 @@ export function unrestrictedTimeRange(): SignalTimeRange {
 /** Every control unchecked and no period bound. */
 export function unrestrictedGeoFilters(): GeoFilterState {
   return {
+    classement: { ...DEFAULT_CLASSEMENT_FILTER },
     axes: { z: false, r: false, p: false },
     exclusions: { piiaSansProjetResidentiel: false, derogationsMineures: false },
     timeRange: unrestrictedTimeRange(),
@@ -70,7 +78,6 @@ export function unrestrictedGeoFilters(): GeoFilterState {
     lots: { category: "all", usages: new Set(), superficieMin: 0 },
     zoneKinds: new Set(),
     zoneMillesime: null,
-    showDiscarded: false,
     lotsEnabled: true,
     cptaqEnabled: false,
     citySearch: "",
@@ -103,8 +110,8 @@ function dateText(timestamp: number): string {
 }
 
 function readTimeRange(value: (key: string) => string | undefined, now: number): SignalTimeRange {
-  const period = value("period");
-  if (period && RELATIVE_PERIODS.has(period)) {
+  const period = canonicalPeriod(value("period"));
+  if (period) {
     if (period === "all") return unrestrictedTimeRange();
     return normalizeSignalTimeRange({ mode: "relative", relative: period, from: 0, to: now }, now);
   }
@@ -117,8 +124,7 @@ function readTimeRange(value: (key: string) => string | undefined, now: number):
 
 /** A recognized relative `period`, or a valid custom `dateFrom`+`dateTo` window. */
 function hasExplicitPeriod(value: (key: string) => string | undefined): boolean {
-  const period = value("period");
-  if (period && RELATIVE_PERIODS.has(period)) return true;
+  if (canonicalPeriod(value("period"))) return true;
   const from = civilDate(value("dateFrom"));
   const to = civilDate(value("dateTo"));
   return from !== null && to !== null && from <= to;
@@ -133,14 +139,14 @@ function readDateBasis(value: (key: string) => string | undefined): DocumentDate
   return ACQUISITION_DATE_BASIS_URL_VALUES.has(value("dateBasis") ?? "") ? "scrap" : "document";
 }
 
+/** Retired triage reveal key: stale shared links may still carry it; it never restricts. */
+const RETIRED_TRIAGE_KEYS = new Set(["showDiscarded"]);
+
 /** Omitted restrictions are unrestricted, independent of browser preferences. */
 export function readGeoFilters(filters: Record<string, readonly string[]>, now = Date.now()): GeoFilterState {
   const value = (key: string) => filters[key]?.[0];
   const legacy = filters.subset?.flatMap((item) => item.split("|"));
-  // The reveal is not a restriction: a link carrying only showDiscarded still
-  // opens on the product defaults (plus the reveal).
-  const restrictionKeys = Object.keys(filters).filter((key) => key !== SHOW_DISCARDED_FILTER_KEY);
-  const showDiscarded = value(SHOW_DISCARDED_FILTER_KEY) === "1";
+  const restrictionKeys = Object.keys(filters).filter((key) => !RETIRED_TRIAGE_KEYS.has(key));
   if (legacy || filters.legacyLayers || restrictionKeys.length === 0) {
     const defaults = defaultGeoFilters(now);
     if (legacy) defaults.axes = bAxesFromVivierKey(legacy.includes("vivier-v2") ? legacy.join("|") : "vivier-v2");
@@ -151,7 +157,6 @@ export function readGeoFilters(filters: Record<string, readonly string[]>, now =
       defaults.timeRange = readTimeRange(value, now);
       defaults.dateBasis = dateBasisForTimeRange(defaults.timeRange, readDateBasis(value));
     }
-    defaults.showDiscarded = showDiscarded;
     return defaults;
   }
   const category = EVAL_CATEGORIES.find(({ id }) => id === value("lotCategory"))?.id ?? "all";
@@ -159,6 +164,9 @@ export function readGeoFilters(filters: Record<string, readonly string[]>, now =
   const minimum = Number(value("lotMinArea") ?? 0);
   const timeRange = readTimeRange(value, now);
   return {
+    // One parameter, canonical class order; `none` preserves an empty selection.
+    classement: value("classement") === undefined ? { ...DEFAULT_CLASSEMENT_FILTER }
+      : Object.fromEntries(SIGNAL_CLASSES.map(classe => [classe, value("classement")!.split(",").includes(classe)])) as ClassementFilter,
     axes: { z: value("zonage") === "1", r: value("residentiel") === "1", p: value("precoce") === "1" },
     exclusions: {
       piiaSansProjetResidentiel: value("excludePiia") === "1",
@@ -169,7 +177,6 @@ export function readGeoFilters(filters: Record<string, readonly string[]>, now =
     lots: { category, usages, superficieMin: Number.isFinite(minimum) && minimum > 0 ? minimum : 0 },
     zoneKinds: new Set(ZONE_KIND_GROUPS.filter(({ id }) => filters.zoneKind?.includes(id)).map(({ id }) => id)),
     zoneMillesime: value("zoneMillesime") ?? null,
-    showDiscarded,
     lotsEnabled: value("lots") !== "0",
     cptaqEnabled: value("cptaq") === "1",
     citySearch: value("citySearch") ?? "",
@@ -190,9 +197,10 @@ export function writeLotFilters(lots: EvalLotFilter): Record<string, string[]> {
 /** Named restrictions describe the sole residual vivier, never a selectable mode. */
 export function writeGeoFilters(state: GeoFilterState): Record<string, string[]> {
   const filters: Record<string, string[]> = {};
+  if (state.classement && SIGNAL_CLASSES.some(classe => state.classement![classe] !== DEFAULT_CLASSEMENT_FILTER[classe])) {
+    filters.classement = [SIGNAL_CLASSES.filter(classe => state.classement![classe]).join(",") || "none"];
+  }
   const flag = (key: string, enabled: boolean) => { if (enabled) filters[key] = ["1"]; };
-  // URL-only reveal: written when true, never persisted to localStorage.
-  flag(SHOW_DISCARDED_FILTER_KEY, state.showDiscarded === true);
   flag("zonage", state.axes.z);
   flag("residentiel", state.axes.r);
   flag("precoce", state.axes.p);
@@ -216,7 +224,7 @@ export function writeGeoFilters(state: GeoFilterState): Record<string, string[]>
     if (query) filters[key] = [query];
   }
   // Keep "everything unchecked, no period" distinct from the product defaults.
-  if (Object.keys(filters).every((key) => key === SHOW_DISCARDED_FILTER_KEY)) filters.period = ["all"];
+  if (Object.keys(filters).length === 0) filters.period = ["all"];
   return filters;
 }
 

@@ -242,6 +242,28 @@ describe("runRefreshSweep", () => {
     expect(report.submissions).toBe(2);
   });
 
+  it("ends green when the fallback cap defers most documents of the run", async () => {
+    // Owner decision 2026-12-04: with the primary out of quota, one document
+    // goes through the capped fallback and every other owed document is
+    // DEFERRED by the cap. A per-city run reports those as `deferred`.
+    const cities = Array.from({ length: 12 }, (_value, index) => `city-${String(index).padStart(2, "0")}`);
+    const capped = await runRefreshSweep(options(new MemoryStore(), { cities,
+      refreshCity: async (city) => ({ status: city === "city-00" ? "published" : "deferred" }) }));
+
+    expect(capped.visited).toBe(12);
+    expect(capped.counts).toMatchObject({ published: 1, deferred: 11, failed: 0 });
+    expect(capped.extractionHaltedBy).toBeUndefined();
+    expect(assessRefreshSweepHealth(capped, 0.9)).toEqual({ exitCode: 0 });
+
+    // Had the cap been reported as a failing city, the same run would be red.
+    const thrown = await runRefreshSweep(options(new MemoryStore(), { cities,
+      refreshCity: async (city) => {
+        if (city === "city-00") return { status: "published" };
+        throw Object.assign(new Error("cap"), { code: "REFRESH_FALLBACK_CAP" });
+      } }));
+    expect(assessRefreshSweepHealth(thrown, 0.9)).toEqual({ exitCode: 1, reason: "systemic-city-failures" });
+  });
+
   it("stops extracting — but not visiting — when the fallback seat is out of quota", async () => {
     const store = new MemoryStore();
     let exhausted = false;

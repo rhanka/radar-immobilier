@@ -2,12 +2,13 @@ import type pg from "pg";
 import type { AuthorizeCommit, CommitPolicyParticipantFactory } from "@sentropic/artifacts/server/commit-contract";
 import { isGeneralActivation, type ActivationConfig } from "./activation.js";
 import { POLICY_REVISION } from "./transaction-authority.js";
+import { sharePrincipalApproved } from "./p0b-ports.js";
 
 /** Every policy read and provisional reservation uses the coordinator's client. */
 export async function createHostPolicy(pool: pg.Pool, scope: string,
-  readActivation?: () => ActivationConfig): Promise<CommitPolicyParticipantFactory> {
+  readActivation?: () => ActivationConfig, expectedRevision = POLICY_REVISION): Promise<CommitPolicyParticipantFactory> {
   await pool.query("INSERT INTO artifacts.host_policy (storage_scope_id, revision) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-    [scope, POLICY_REVISION]);
+    [scope, expectedRevision]);
   return { createParticipant(client, transactionToken) {
     return {
       async readRevision() {
@@ -16,7 +17,10 @@ export async function createHostPolicy(pool: pg.Pool, scope: string,
         if (!result.rows[0]) throw new Error("artifact policy unavailable");
         return result.rows[0].revision;
       },
-      async checkApproval({ actorId }: { actorId: string }) {
+      async checkApproval({ actorId, operation }: { actorId: string; operation: string }) {
+        if (!await sharePrincipalApproved(client, operation)) {
+          return { approved: false as const, reason: "denied" as const, publicCode: "access_denied", status: 403 };
+        }
         const revision = await client.query<{ revision: string }>(
           "SELECT revision FROM artifacts.host_policy WHERE storage_scope_id = $1 FOR SHARE", [scope]);
         const account = await client.query<{ id: string; status: string }>(
@@ -26,7 +30,7 @@ export async function createHostPolicy(pool: pg.Pool, scope: string,
         const activationOpen = !activation || general || (activation.enabled &&
           activation.expiresAtMs > Date.now() && activation.subjects.includes(actorId));
         const approvedAccount = account.rows[0]?.status === "approved";
-        const revisionOk = revision.rows[0]?.revision === POLICY_REVISION;
+        const revisionOk = revision.rows[0]?.revision === expectedRevision;
         if (!revisionOk || !approvedAccount || !activationOpen) {
           let publicCode = "access_denied";
           const status = 403;

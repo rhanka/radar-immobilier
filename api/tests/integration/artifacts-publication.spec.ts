@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { composeArtifactHost, createArtifactControl } from "@radar/artifacts-host";
-import { parseContentHost } from "@sentropic/artifacts/content/routing";
+import { parseContentHost } from "../../src/artifacts/content-host.js";
 import { startHarness, type Harness } from "./artifacts-h2.helpers.js";
 
 let h: Harness;
@@ -30,7 +30,7 @@ describe("artifact Postgres and S3 publication", () => {
       h.control.handle("ensure", "alice", ensure("same-key"))));
     expect(replays.map((r) => (r.body as { artifactId: string }).artifactId)).toEqual(Array(10).fill(ids[0]));
     expect((await h.pool.query("SELECT count(*) FROM artifacts.artifacts")).rows[0].count).toBe("1");
-    const restarted = (await composeArtifactHost(h.pool, h.config))!;
+    const restarted = (await composeArtifactHost(h.pool, h.config, undefined, h.hostOptions))!;
     const again = await createArtifactControl(restarted, h.config.storageScope, "pages.example.test")
       .handle("ensure", "alice", ensure("same-key"));
     expect(again.status).toBe(201);
@@ -54,8 +54,12 @@ describe("artifact Postgres and S3 publication", () => {
     expect(new TextDecoder().decode(bytes)).toBe(file.text);
     expect((await h.pool.query("SELECT kind FROM artifacts.artifact_sources")).rows[0].kind).toBe("inline-original");
     const receipt = results[0]!.body as { stableUrl: string; pinnedUrl: string; digest: string };
-    expect(parseContentHost(new URL(receipt.stableUrl).host, "pages.example.test")).toEqual({ kind: "stable", artifactId: id });
-    expect(parseContentHost(new URL(receipt.pinnedUrl).host, "pages.example.test")?.kind).toBe("pinned");
+    expect(parseContentHost(new URL(receipt.stableUrl).host, "pages.example.test"))
+      .toEqual({ kind: "content", id });
+    const releaseId = (results[0]!.body as { releaseId: string }).releaseId;
+    expect(parseContentHost(new URL(receipt.pinnedUrl).host, "pages.example.test"))
+      .toEqual({ kind: "content", id: releaseId });
+    expect(new URL(receipt.pinnedUrl).host).not.toContain("pinned");
     expect(receipt.digest).toMatch(/^[a-f0-9]{64}$/);
     expect((await h.control.handle("publish", "alice", { ...body, files: [{ ...file, text: "changed" }] })).status).toBe(409);
     expect((await h.control.handle("publish", "alice", { ...body,
@@ -74,7 +78,7 @@ describe("artifact Postgres and S3 publication", () => {
     expect(ensured.status).toBe(201);
     const id = (ensured.body as { artifactId: string }).artifactId;
     const broken = (await composeArtifactHost(h.pool, h.config, { ...h.blobs,
-      async putBlob() { throw new Error("injected S3 failure"); } }))!;
+      async putBlob() { throw new Error("injected S3 failure"); } }, h.hostOptions))!;
     const response = await createArtifactControl(broken, h.config.storageScope, "pages.example.test")
       .handle("publish", "alice", { artifactId: id, files: [file], idempotencyKey: "failure" });
     expect(response.status).toBe(500);

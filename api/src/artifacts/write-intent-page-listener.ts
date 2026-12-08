@@ -12,7 +12,8 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { applyReaderContentHeaders } from "./content-isolation.js";
-import { timingSafeEqual } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import { BASKET_WRITE_PREPARE_SCOPE_ID, type BasketConsentGate } from "./reader-consent.js";
 import { projectPageWriteResponse } from "./write-intent-page-response.js";
 import { parseContentHost } from "./content-host.js";
 import { hasDuplicateJsonKeys } from "./write-intent-binding.js";
@@ -30,6 +31,41 @@ export interface PageListenerDeps extends PageWriteAuthorityDeps {
   /** Fixed H receiver; same-process sub-app or server-to-server fetch. */
   forward: (req: Request) => Promise<Response>;
   nowMs?: (() => number) | undefined;
+  /**
+   * Gate B for write preparation: the live `baskets.write.prepare` row is
+   * re-read before any write grant is minted. Absent keeps the historical
+   * flow; a store failure fails closed.
+   */
+  basketConsent?: BasketConsentGate | undefined;
+}
+
+/** Uniform H5 consent refusal: the bridge navigates to /__reader/consent, then replays once. */
+export function writePrepareConsentRefusal(c: { json: (body: unknown, status: number) => Response }): Response {
+  return c.json({ ok: false, error: { code: "basket_consent_required",
+    message: "Write preparation needs the baskets consent.",
+    retryable: false, action: "consent_baskets" }, requestId: randomUUID() }, 403);
+}
+
+/**
+ * J1.3a: a consent-ledger outage is an explicit typed 503, never absorbed
+ * into a consent refusal the reader cannot satisfy. Still fail-closed.
+ */
+export function consentLedgerUnavailable(c: { json: (body: unknown, status: number) => Response }): Response {
+  return c.json({ ok: false, error: { code: "consent_ledger_unavailable",
+    message: "The consent ledger is unavailable.", retryable: true, action: "retry_later" },
+  requestId: randomUUID() }, 503);
+}
+
+/** Gate B write-prepare decision as a response, or null when a live row covers the call. */
+export async function writePrepareConsentGate(c: { json: (body: unknown, status: number) => Response },
+  gate: BasketConsentGate | undefined, readerSub: string, artifactId: unknown): Promise<Response | null> {
+  if (!gate) return null;
+  if (typeof artifactId !== "string") return writePrepareConsentRefusal(c);
+  let allowed: boolean;
+  try {
+    allowed = await gate.hasLiveConsent(readerSub, artifactId, BASKET_WRITE_PREPARE_SCOPE_ID);
+  } catch { return consentLedgerUnavailable(c); }
+  return allowed ? null : writePrepareConsentRefusal(c);
 }
 
 const INTERNAL_HEADERS = ["x-preview-write-grant", "x-preview-session"];
@@ -114,6 +150,9 @@ export function pageWriteListenerRoute(deps: PageListenerDeps | null): Hono {
         expected.length < 32 || csrf.length !== expected.length || !timingSafeEqual(csrf, expected)) {
         throw new FacetError(403, "csrf_refused");
       }
+      // Gate B: no write grant without a live write-prepare consent row.
+      const gated = await writePrepareConsentGate(c, deps.basketConsent, page.grant.readerSub, page.grant.artifactId);
+      if (gated) return gated;
       const grant = await mintPageWriteGrant(page, deps, (deps.nowMs ?? Date.now)());
       const headers = forwardHeaders(c, grant);
       headers.set("host", page.grant.host);
