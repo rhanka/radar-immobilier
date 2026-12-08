@@ -8,6 +8,9 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const success = r => assert.equal(r.status, 0, r.stdout + r.stderr);
 const object = (f, name) => f.state().objects.find(o => o.metadata.name === name);
 const save = (f, state) => writeFileSync(join(f.dir, 'state.json'), JSON.stringify(state));
+// Documents mirrored without the matching live database: held suspended, original state recorded.
+const assertHeld = (cronjob) => { assert.equal(cronjob.spec.suspend, true);
+  assert.match(cronjob.metadata.annotations?.['sentropic.io/held-until-coherent'] ?? '', /:false$/); };
 test('prepare stamps ready without closing live services and releases the lock during restore', () => {
   const f = fixture();
   try {
@@ -19,7 +22,7 @@ test('prepare stamps ready without closing live services and releases the lock d
     assert.equal(object(f, 'radar-db-credentials').data.POSTGRES_DB, Buffer.from('radar').toString('base64'));
     assert.equal(object(f, 'radar-change-lock'), undefined);
     assert.equal(object(f, 'radar-api-prepared'), undefined);
-    assert.equal(object(f, 'radar-refresh-pv').spec.suspend, false);
+    assertHeld(object(f, 'radar-refresh-pv'));
     const restore = f.state().jobCreation.find(j => j.step === 'restore');
     assert.deepEqual([restore.closed, restore.lockHeld, restore.preparedStatus, restore.watchdogSuspended], [false, false, 'preparing', true]);
     for (const job of f.state().objects.filter(o => o.kind === 'Job' && /-(restore|ddl|data)$/.test(o.metadata.name))) {
@@ -57,7 +60,7 @@ for (const step of ['restore', 'ddl', 'data']) test(`prepare fails pipeline and 
     assert.notEqual(f.run('prepare').status, 0);
     assert.equal(object(f, 'radar-prepared-db').data.status, 'failed');
     assert.ok(f.state().jobCreation.some(j => j.step === 'discard'));
-    assert.equal(object(f, 'radar-refresh-pv').spec.suspend, false);
+    assertHeld(object(f, 'radar-refresh-pv'));
     assert.equal(object(f, 'radar-api').spec.replicas, 1);
     assert.equal(f.state().jobCreation.some(j => j.closed), false);
   } finally { f.cleanup(); }
@@ -69,6 +72,31 @@ test('prepared smoke failure fails preparation and leaves live database selected
     assert.equal(object(f, 'radar-prepared-db').data.status, 'failed');
     assert.equal(object(f, 'radar-api-prepared'), undefined);
     assert.equal(object(f, 'radar-db-credentials').data.POSTGRES_DB, Buffer.from('radar').toString('base64'));
+  } finally { f.cleanup(); }
+});
+const staleSlot = preparedAt => ({ apiVersion: 'v1', kind: 'ConfigMap',
+  metadata: { name: 'radar-prepared-db', uid: 'uid-radar-prepared-db', resourceVersion: '1', generation: 1 },
+  data: { status: 'preparing', smoke: 'preparing', run: 'dead-operator-run', preparedAt,
+    gitSha: 'd'.repeat(40), record: '{}' } });
+test('prepare abandons a preparing slot older than every stage budget and proceeds', () => {
+  const f = fixture();
+  try {
+    const state = f.state(); state.objects.push(staleSlot('2026-10-30T21:00:42Z')); save(f, state);
+    success(f.run('prepare'));
+    const stamp = object(f, 'radar-prepared-db').data;
+    assert.equal(stamp.status, 'ready'); assert.equal(stamp.gitSha, f.release.gitSha);
+  } finally { f.cleanup(); }
+});
+test('prepare refuses a preparing slot still within its stage budgets', () => {
+  const f = fixture();
+  try {
+    const state = f.state();
+    state.objects.push(staleSlot(new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'))); save(f, state);
+    const result = f.run('prepare');
+    assert.notEqual(result.status, 0);
+    assert.ok(result.stderr.includes('Prepared slot is still preparing'), result.stderr);
+    const stamp = object(f, 'radar-prepared-db').data;
+    assert.equal(stamp.status, 'preparing'); assert.equal(stamp.run, 'dead-operator-run');
   } finally { f.cleanup(); }
 });
 test('cutover refuses stale and mismatched prepared stamps before closure', () => {
@@ -84,7 +112,7 @@ test('cutover refuses stale and mismatched prepared stamps before closure', () =
       assert.notEqual(f.run('run', ['MODE=run']).status, 0, JSON.stringify(change));
       assert.equal(JSON.stringify(object(f, 'application').spec).includes('base-maintenance-'), false);
       assert.equal(object(f, 'radar-api').spec.replicas, 1);
-      assert.equal(object(f, 'radar-refresh-pv').spec.suspend, false);
+      assertHeld(object(f, 'radar-refresh-pv'));
     }
     for (const pinOverride of [{ ageHours: 27 }, { date: '2026-10-30' }]) {
       const state = clone(original); state.pinOverride = pinOverride; save(f, state);
@@ -106,7 +134,7 @@ test('rollback patches the previous database and previous images after failed cu
     assert.equal(f.calls().filter(c => c.includes('patch') && c.includes('secret')).length, 2);
   } finally { f.cleanup(); }
 });
-test('production prepares a recovery backup and cutover changes images without restore or migration', () => {
+test('production prepares a recovery backup, migrates under lock, and cutover changes images without restore', () => {
   const f = fixture({ url: 'https://immo.sent-tech.ca' });
   try {
     const state = f.state();
@@ -120,11 +148,14 @@ test('production prepares a recovery backup and cutover changes images without r
     assert.equal(steps.filter(s => s === 'backup').length, 1);
     assert.ok(steps.indexOf('probe') >= 0 && steps.indexOf('probe') < steps.indexOf('backup'));
     const backup = f.state().objects.find(o => o.kind === 'Job' && o.metadata.name.endsWith('-backup'));
-    assert.ok(JSON.stringify(backup.spec).includes('s3://sentropic-pgbackup/db-backups/cutover-prod-'));
+    assert.ok(JSON.stringify(backup.spec).includes('s3://radar-immobilier-cd-backup/db-backups/cutover-prod-'));
     const prepareRun = JSON.parse(object(f, 'radar-prepared-db').data.record).run;
     assert.equal(JSON.parse(object(f, 'radar-cutover-receipt').data.receipt).recoveryReference,
-      `s3://sentropic-pgbackup/db-backups/cutover-prod-${prepareRun}.sql.gz`);
-    assert.ok(steps.every(s => !['restore', 'ddl', 'data', 'docs', 'recon'].includes(s)));
+      `s3://radar-immobilier-cd-backup/db-backups/cutover-prod-${prepareRun}.sql.gz`);
+    assert.equal(steps.filter(s => s === 'ddl').length, 1, 'prod prepare applies the release DDL exactly once');
+    assert.ok(steps.indexOf('backup') < steps.indexOf('ddl'), 'DDL runs after the recovery backup');
+    assert.ok(steps.indexOf('ddl') < steps.indexOf('destination'), 'DDL runs before the destination verification');
+    assert.ok(steps.every(s => !['restore', 'data', 'docs', 'recon'].includes(s)));
     assert.equal(f.calls().some(c => c.includes('patch') && c.includes('secret')), false);
   } finally { f.cleanup(); }
 });
@@ -174,7 +205,7 @@ test('prepare drain ignores terminated writer Pods (Error/Completed) and waits f
     assert.equal(object(f, 'radar-prepared-db').data.status, 'ready');
     assert.equal(f.state().jobCreation.find(j => j.step === 'docs').watchdogSuspended, true);
     assert.ok(drainReads(f).length >= 1);
-    assert.equal(object(f, 'radar-refresh-pv').spec.suspend, false);
+    assertHeld(object(f, 'radar-refresh-pv'));
     assert.equal(object(f, 'radar-refresh-pending-watchdog').spec.suspend, false);
     assert.equal(object(f, 'originally-suspended').spec.suspend, true);
     assert.equal(f.calls().some(c => c.includes('delete') && c.some(a => /\/jobs\/(refresh|watchdog)-/.test(a))), false);
@@ -220,7 +251,7 @@ test('budget exhaustion after closure rolls back automatically and reopens', () 
     assert.equal(object(f, 'radar-change-lock'), undefined);
     assert.deepEqual(object(f, 'application').spec, ingress);
     assert.equal(object(f, 'radar-db-credentials').data.POSTGRES_DB, Buffer.from('radar').toString('base64'));
-    assert.equal(object(f, 'radar-refresh-pv').spec.suspend, false);
+    assertHeld(object(f, 'radar-refresh-pv'));
     const receipt = JSON.parse(object(f, 'radar-cutover-receipt').data.receipt);
     assert.equal(receipt.checkpoints.switch, 'rolled-back');
     assert.ok(Object.values(receipt.jobs).every(j => j.outcome === 'completed'));
@@ -284,7 +315,7 @@ test('rollback reopens when the record holds a terminated Failed Job', () => {
     success(f.run('rollback', [`RUN=${record.run}`, 'MODE=run']));
     assert.deepEqual(object(f, 'application').spec, ingress);
     assert.equal(object(f, 'radar-change-lock'), undefined);
-    assert.equal(object(f, 'radar-refresh-pv').spec.suspend, false);
+    assertHeld(object(f, 'radar-refresh-pv'));
     assert.equal(JSON.parse(object(f, 'radar-cutover-receipt').data.receipt).checkpoints.switch, 'rolled-back');
   } finally { f.cleanup(); }
 });
@@ -309,5 +340,55 @@ test('rollback before the database switch keeps the live database without a reje
     assert.equal(result.stderr.includes('The request is invalid'), false, result.stderr);
     assert.equal(object(f, 'radar-db-credentials').data.POSTGRES_DB, Buffer.from('radar').toString('base64'));
     assert.deepEqual(object(f, 'application').spec, ingress);
+  } finally { f.cleanup(); }
+});
+// Production 2026-11-18 (run 44224775634): API b7724bd and UI 8cb2945 served from two commits
+// refused the snapshot at 1/6. The promoted release carries no data hook.
+const mixedProduction = () => {
+  const f = fixture({ url: 'https://immo.sent-tech.ca' });
+  const deployed = { apiImage: `ghcr.io/rhanka/radar-api@sha256:${'d'.repeat(64)}`,
+    uiImage: `ghcr.io/rhanka/radar-ui@sha256:${'e'.repeat(64)}`,
+    apiServedSha: 'b7724bdd9015a4f26319897bf240baaf9ee636ae', uiServedSha: '8cb2945' };
+  const state = f.state();
+  state.release.dataMigration = null; f.release.dataMigration = null;
+  writeFileSync(join(f.dir, 'release.json'), JSON.stringify(state.release));
+  const ingress = state.objects.find(o => o.kind === 'Ingress');
+  ingress.spec.rules[0].host = 'immo.sent-tech.ca'; ingress.spec.tls[0].hosts = ['immo.sent-tech.ca'];
+  for (const o of state.objects) {
+    const image = o.metadata.name === 'radar-ui' ? deployed.uiImage : deployed.apiImage;
+    if (o.kind === 'Deployment') o.spec.template.spec.containers[0].image = image;
+    if (o.kind === 'Pod' && o.status?.containerStatuses) o.status.containerStatuses[0].imageID =
+      o.metadata.labels['app.kubernetes.io/component'] === 'ui' ? deployed.uiImage : deployed.apiImage;
+  }
+  state.deployed = deployed; save(f, state);
+  return { f, deployed };
+};
+const image = (f, name) => object(f, name).spec.template.spec.containers[0].image;
+test('production cutover records an API and UI served from two commits as the rollback target', () => {
+  const { f, deployed } = mixedProduction();
+  try {
+    success(f.run('prepare', [], 'prod'));
+    success(f.run('run', ['MODE=run'], 'prod'));
+    const receipt = JSON.parse(object(f, 'radar-cutover-receipt').data.receipt);
+    assert.deepEqual(receipt.previousRelease, { version: 1, gitSha: deployed.apiServedSha, apiImage: deployed.apiImage,
+      uiImage: deployed.uiImage, apiServedSha: deployed.apiServedSha, uiServedSha: deployed.uiServedSha, dataMigration: null });
+    assert.deepEqual(receipt.release, f.release);
+    assert.equal(image(f, 'radar-api'), f.release.apiImage); assert.equal(image(f, 'radar-ui'), f.release.uiImage);
+  } finally { f.cleanup(); }
+});
+test('production rollback restores the API and the UI each to its own photographed digest', () => {
+  const { f, deployed } = mixedProduction();
+  try {
+    success(f.run('prepare', [], 'prod'));
+    const state = f.state(); state.missingMcp = true; save(f, state);
+    assert.notEqual(f.run('run', ['MODE=run'], 'prod').status, 0);
+    const record = JSON.parse(object(f, 'radar-change-lock').data.record);
+    assert.equal(record.previousRelease.uiServedSha, deployed.uiServedSha);
+    const recovery = f.state(); recovery.missingMcp = false; save(f, recovery);
+    success(f.run('rollback', [`RUN=${record.run}`, 'MODE=run'], 'prod'));
+    assert.equal(image(f, 'radar-api'), deployed.apiImage);
+    assert.equal(image(f, 'radar-ui'), deployed.uiImage);
+    assert.equal(image(f, 'radar-immo-mcp'), deployed.apiImage);
+    assert.equal(object(f, 'radar-change-lock'), undefined);
   } finally { f.cleanup(); }
 });

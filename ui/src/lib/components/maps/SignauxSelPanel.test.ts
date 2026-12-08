@@ -8,11 +8,16 @@
  *
  * No MapLibre, no API: pure click → focus → detail reactivity loop.
  */
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import { render, fireEvent, cleanup } from "@testing-library/svelte";
 import type { MunicipalityT } from "@radar/domain";
 import type { CityMapEntry } from "$lib/maps/maps-data.js";
 import type { GraphSignalNode } from "$lib/signals/graph-signal-detail-client.js";
+import {
+  classementKey,
+  EMPTY_CLASSEMENT_ENTRY,
+  type ClassementEntry,
+} from "$lib/signals/signal-classement.js";
 import type { GeometryProvenanceStatus } from "$lib/maps/geo-provenance.js";
 import {
   createSelectionBucketState,
@@ -20,22 +25,6 @@ import {
   type SelectionBucketState,
 } from "$lib/maps/selection-bucket.js";
 import Harness from "./SignauxSelPanelHarness.svelte";
-
-// §2 — les fiches signal dépliées montent SignalAnnotations, qui appelle le
-// client annotations au mount. On le mocke pour garder ces tests hermétiques
-// (aucun fetch réel ; les fiches restent testées à l'identique).
-vi.mock("$lib/collab/annotations-client.js", () => ({
-  listAnnotations: vi.fn(async () => []),
-  createAnnotation: vi.fn(async () => {}),
-  editAnnotation: vi.fn(async () => {}),
-  deleteAnnotation: vi.fn(async () => {}),
-}));
-// §2 PR2 — SignalAnnotations s'abonne au flux SSE au mount ; on le neutralise
-// (aucun EventSource réel en jsdom).
-vi.mock("$lib/collab/prospect-notes-stream.js", () => ({
-  subscribeNoteFrames: () => () => {},
-  noteMatchesTarget: () => false,
-}));
 
 /**
  * État de sélection avec une ZONE active (focusée), utilisé par les tests du
@@ -209,6 +198,17 @@ describe("SignauxSelPanel — carte signal : bulle d'étape, sans effet densifia
     expect(container.querySelector(".signal-rank-row")).toBeNull();
   });
 
+  it("affiche les dates de publication et de document sur la carte compacte", () => {
+    const { getAllByTestId } = render(Harness, {
+      props: { selectedCity: makeCity(), detailNodes: NODES },
+    });
+    const dates = getAllByTestId("signal-card-dates");
+    expect(dates).toHaveLength(2);
+    expect(dates[0]!.textContent).toContain("Publié");
+    expect(dates[0]!.textContent).toContain("2026-05-19");
+    expect(dates[0]!.textContent).toContain("Date doc.");
+  });
+
   it("étape inconnue → repli honnête : AUCUNE bulle inventée", () => {
     const node = makeSignal("sig-noetape", "Signal sans étape", "Aucune étape annotée.");
     // props sans etape ; aucune classification.
@@ -222,7 +222,7 @@ describe("SignauxSelPanel — carte signal : bulle d'étape, sans effet densifia
 
 describe("SignauxSelPanel — clic signal → fiche détail", () => {
   it("shows unavailable without a false zero or empty-state message", () => {
-    const { container } = render(Harness, {
+    const { container, getByTestId, queryByText } = render(Harness, {
       props: {
         selectedCity: makeCity("sutton", "Sutton"),
         detailNodes: [],
@@ -230,8 +230,13 @@ describe("SignauxSelPanel — clic signal → fiche détail", () => {
       },
     });
 
-    expect(container.textContent).toContain("Signaux indisponibles");
-    expect(container.textContent).toContain("n/d");
+    // Patron icône : plus de grande carte ni de « Réessayer », l'en-tête
+    // Signaux porte le déclencheur ! (le détail complet est couvert par
+    // SignauxSelPanel.reload.test.ts).
+    expect(getByTestId("signaux-reload-trigger")).toBeTruthy();
+    expect(container.querySelector(".sel-alert")).toBeNull();
+    expect(queryByText("Réessayer")).toBeNull();
+    expect(getByTestId("signals-bucket-head").textContent).not.toContain("n/d");
     expect(container.textContent).not.toContain("0 signal");
     expect(container.textContent).not.toContain("Aucun signal indexé");
   });
@@ -931,7 +936,8 @@ describe("SignauxSelPanel — reglement bucket on failed signal read", () => {
     expect(getByTestId("reglements-unavailable").textContent).toContain(
       "Règlements indisponibles",
     );
-    expect(getByTestId("reglements-bucket-count").textContent).toContain("n/d");
+    expect(getByTestId("reglements-reload-trigger")).toBeTruthy();
+    expect(getByTestId("reglements-bucket-count").textContent).not.toContain("n/d");
     expect(
       queryByText("Aucun règlement cité par les signaux de cette ville."),
     ).toBeNull();
@@ -942,7 +948,7 @@ describe("SignauxSelPanel — reglement bucket on failed signal read", () => {
     await fireEvent.click(getByText("H-431", { selector: ".sel-entity-label" }));
     expect(getByTestId("reglement-normes-grid").textContent).toContain("12 m");
     expect(getByText("100", { selector: ".sel-entity-label" })).not.toBeNull();
-    expect(getByTestId("reglements-bucket-count").textContent).toContain("n/d");
+    expect(getByTestId("reglements-bucket-count").textContent).not.toContain("n/d");
   });
 
   it("should keep demo documents when signal counts are unavailable", () => {
@@ -954,7 +960,8 @@ describe("SignauxSelPanel — reglement bucket on failed signal read", () => {
       },
     });
     expect(getByTestId("reglements-unavailable")).toBeTruthy();
-    expect(getByTestId("reglements-bucket-count").textContent).toContain("n/d");
+    expect(getByTestId("reglements-reload-trigger")).toBeTruthy();
+    expect(getByTestId("reglements-bucket-count").textContent).not.toContain("n/d");
     expect(queryByText("2019-342")).not.toBeNull();
     expect(queryByText("Voir le PDF du règlement")).not.toBeNull();
     expect(
@@ -1434,5 +1441,80 @@ describe("SignauxSelPanel — P01 garde preuve signal (non-régression)", () => 
       "https://exemple.gouv.qc.ca/pv/2026-05.pdf",
     );
     expect(getByTestId("signal-stage-badge")).toBeTruthy();
+  });
+});
+
+describe("SignauxSelPanel — carte signal sans triage ni notes (retrait owner)", () => {
+  it("la fiche ouverte ne rend aucun contrôle de triage ni de notes", async () => {
+    const { getByText, queryByText, queryByTestId, container } = render(Harness, {
+      props: { selectedCity: makeCity(), detailNodes: NODES },
+    });
+
+    await fireEvent.click(getByText("Avis de motion règlement zonage H-431"));
+
+    // La fiche est bien ouverte (contenu lecture seule conservé).
+    expect(queryByText("Premier signal de zonage.")).not.toBeNull();
+    expect(queryByText("Preuve")).not.toBeNull();
+    expect(queryByText("Voir la preuve")).not.toBeNull();
+
+    // Aucun contrôle de triage/classement (panneau SignalFacetControls retiré).
+    expect(queryByTestId("signal-facet-controls")).toBeNull();
+    expect(queryByTestId("show-discarded-row")).toBeNull();
+    expect(queryByTestId("facet-badge-pertinent")).toBeNull();
+    expect(queryByTestId("facet-badge-watching")).toBeNull();
+    expect(queryByTestId("facet-badge-archived")).toBeNull();
+    expect(queryByTestId("facet-badge-changed")).toBeNull();
+    expect(queryByTestId("facet-card-note")).toBeNull();
+    expect(queryByTestId("facet-heads-loading")).toBeNull();
+    expect(queryByTestId("facet-heads-error")).toBeNull();
+    expect(queryByTestId("facet-all-archived")).toBeNull();
+    expect(queryByTestId("discarded-notice")).toBeNull();
+    expect(queryByTestId("facet-conflict-notice")).toBeNull();
+    expect(queryByTestId("facet-reload-error")).toBeNull();
+    expect(queryByTestId("facets-unavailable-note")).toBeNull();
+    expect(container.textContent).not.toContain("Montrer les écartés");
+    expect(container.textContent).not.toContain("Ajouter au panier");
+    expect(container.textContent).not.toContain("Code de motif");
+    expect(container.textContent).not.toContain("Choisir un code");
+    expect(container.textContent).not.toContain("Tous les signaux sont écartés");
+    expect(container.textContent).not.toContain("Chargement du classement");
+
+    // Aucun contrôle de notes (SignalAnnotations retiré de la fiche signal).
+    expect(queryByTestId("entity-annotations")).toBeNull();
+    expect(queryByTestId("annotation-add")).toBeNull();
+    expect(queryByTestId("annotation-new")).toBeNull();
+    expect(container.textContent).not.toContain("Ajouter une note");
+  });
+});
+
+describe("SignauxSelPanel — badge Manuel réservé aux signaux classés par un humain", () => {
+  it("n'affiche pas Manuel sur un signal Non classé vierge (cas Farnham Résolution 2026-418) mais l'affiche sur un classement manuel", () => {
+    const untouched: GraphSignalNode = {
+      ...makeSignal("event-2026-418", "Résolution 2026-418", "Signal vierge non classé."),
+      citySlug: "farnham",
+    };
+    const manual: GraphSignalNode = {
+      ...makeSignal("event-2026-511", "Résolution 2026-511", "Signal classé manuellement."),
+      citySlug: "farnham",
+    };
+    const classementMap = new Map<string, ClassementEntry>([
+      [classementKey(manual.type, manual.id, manual.citySlug), {
+        ...EMPTY_CLASSEMENT_ENTRY,
+        classe: "pertinent",
+        pertinentHeadId: "head-1",
+        pertinentExpectedHeadId: "head-1",
+      }],
+    ]);
+
+    const { container } = render(Harness, {
+      props: { selectedCity: makeCity("farnham", "Farnham"), detailNodes: [untouched, manual], classementMap },
+    });
+
+    const untouchedCard = container.querySelector('[data-signal-node="event-2026-418"]')!;
+    expect(untouchedCard.querySelector('[data-testid="signal-annotation-badge"]')).toBeNull();
+    expect(untouchedCard.textContent).not.toContain("Manuel");
+
+    const manualCard = container.querySelector('[data-signal-node="event-2026-511"]')!;
+    expect(manualCard.querySelector('[data-testid="signal-annotation-badge"]')?.textContent?.trim()).toBe("Manuel");
   });
 });

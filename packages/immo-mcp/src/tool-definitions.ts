@@ -1,10 +1,15 @@
 import { z } from "zod";
 import { mcpFinitePositiveField, mcpIntegerField, mcpString, mcpNonEmptyString, mcpBoolean, mcpBbox } from "./zod4-shapes.js";
 import { IMMO_SCOPES } from "./auth-context.js";
+import { SIGNAL_TOOL_DEFINITIONS } from "./signal-contract.js";
 import {
   RAW_GEOJSON_DEFAULT_LIMIT,
   RAW_GEOJSON_MAX_LIMIT,
 } from "./raw-data.js";
+
+export const IMMO_READ_ANNOTATIONS = Object.freeze({
+  readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true,
+});
 
 /**
  * Single source of the twelve tool contracts consumed by the SDK registrar
@@ -243,6 +248,7 @@ export const RAW_TOOL_DEFINITIONS: readonly ToolDefinition[] = [
 export const ALL_TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   ...TOOL_DEFINITIONS,
   ...RAW_TOOL_DEFINITIONS,
+  ...SIGNAL_TOOL_DEFINITIONS,
 ];
 
 /** Scope required per tool name (mirrors the registrar enforcement). */

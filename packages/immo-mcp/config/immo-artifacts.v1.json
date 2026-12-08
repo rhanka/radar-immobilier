@@ -14,7 +14,20 @@
     "finalizationAuthorization": "artifacts-commit/v1",
     "typedFailure": "artifacts-outcome/v1"
   },
-  "invocationScope": "immo:read",
+  "invocationScopes": { "read": "immo:artifacts:read", "write": "immo:artifacts:write" },
+  "toolScopes": {
+    "artifacts_ensure": "immo:artifacts:write",
+    "artifacts_publish": "immo:artifacts:write",
+    "artifacts_list": "immo:artifacts:read",
+    "artifacts_get": "immo:artifacts:read"
+  },
+  "legacyReadTransition": {
+    "flag": "IMMO_MCP_ARTIFACTS_LEGACY_READ_SCOPE",
+    "default": false,
+    "legacyScope": "immo:read",
+    "appliesTo": ["artifacts_list", "artifacts_get"],
+    "note": "Transition only: immo:read also satisfies the read tools; it never satisfies a write tool."
+  },
   "selection": [
     { "tool": "artifacts_ensure", "operation": "ensure", "method": "POST", "path": "/ensure", "command": "ensure" },
     { "tool": "artifacts_publish", "operation": "publish", "method": "POST", "path": "/publish", "command": "publish" },
@@ -36,12 +49,15 @@
       "files": {
         "minCount": 1,
         "maxCount": 32,
-        "maxDecodedBytesPerFile": 262144,
-        "maxDecodedBytesTotal": 262144,
+        "maxDecodedBytesPerFile": 5242880,
+        "maxDecodedBytesTotal": 5242880,
+        "releaseMaxFiles": 255,
+        "releaseMaxFileBytes": 16777216,
+        "releaseMaxTotalBytes": 67108864,
         "entry": "path plus mimeType plus exactly one of text or bytes",
         "textEncoding": "UTF-8 bytes",
         "byteRange": "integers 0 through 255",
-        "mimeTypes": ["text/html", "text/css", "text/javascript", "application/json"],
+        "mimeTypes": ["text/html", "text/css", "text/javascript", "application/json", "image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml", "application/pdf", "font/woff2", "video/mp4"],
         "paths": "unique canonical paths; no empty or traversal segments, backslashes, percent-encoding, query or fragment markers",
         "reservedFirstSegments": ["api", "__artifacts", "livez", "health"]
       }

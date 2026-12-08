@@ -2,8 +2,23 @@ import { describe, expect, it } from "vitest";
 import { buildGeoQuery, parseGeoQuery } from "./geo-route.js";
 import { readGeoFilters, writeGeoFilters, subsetFromGeoFilters, sameTimeRange, unrestrictedGeoFilters } from "./geo-filter-state.js";
 import { keyForVivierB } from "$lib/signals/vivier-view-mode.js";
+import { DEFAULT_CLASSEMENT_FILTER, SIGNAL_CLASSES, type ClassementFilter } from "$lib/signals/signal-classement.js";
 
 describe("shareable geographic restrictions", () => {
+  it("should round-trip every relevance selection without duplicate parameters", () => {
+    for (let mask = 0; mask < 16; mask++) {
+      const classement = Object.fromEntries(SIGNAL_CLASSES.map((classe, index) =>
+        [classe, Boolean(mask & (1 << index))])) as ClassementFilter;
+      const state = { ...readGeoFilters({ period: ["7d"], excludePiia: ["1"] }), classement };
+      const query = buildGeoQuery({ filters: writeGeoFilters(state) });
+      expect(readGeoFilters(parseGeoQuery(query).filters).classement).toEqual(classement);
+      expect(new URLSearchParams(query).getAll("filter.classement").length).toBeLessThanOrEqual(1);
+      expect(writeGeoFilters(readGeoFilters(parseGeoQuery(query).filters))).toEqual(writeGeoFilters(state));
+    }
+    expect(readGeoFilters({ period: ["all"] }).classement).toEqual(DEFAULT_CLASSEMENT_FILTER);
+    expect(readGeoFilters({}).classement).toEqual(DEFAULT_CLASSEMENT_FILTER);
+  });
+
   it("should restore every business filter and fixed period across browsers", () => {
     const filters = {
       zonage: ["1"], residentiel: ["1"], precoce: ["1"],
@@ -137,40 +152,28 @@ describe("shareable geographic restrictions", () => {
     expect(state.timeRange.relative).toBe("all");
   });
 
-  it("should carry the discarded reveal in the URL only, never as a restriction", () => {
-    // Written only when true; preserve an explicitly unrestricted snapshot.
-    expect(writeGeoFilters({ ...unrestrictedGeoFilters(), showDiscarded: true })).toEqual({
-      showDiscarded: ["1"],
-      period: ["all"],
-    });
+  it("should never emit the retired triage reveal key, and should drop it on read", () => {
+    // The triage reveal was removed from the UI: writeGeoFilters never emits
+    // the key, and a stale link carrying it alone opens the product defaults
+    // (the retired key is ignored, not treated as a restriction).
     expect(writeGeoFilters(unrestrictedGeoFilters())).toEqual({ period: ["all"] });
-    // Read back identically through the URL grammar.
-    const revealed = readGeoFilters(
-      parseGeoQuery(buildGeoQuery({ filters: writeGeoFilters({ ...unrestrictedGeoFilters(), showDiscarded: true }) })).filters,
-    );
-    expect(revealed.showDiscarded).toBe(true);
-    // A reveal-only link still opens on the product defaults (plus reveal).
-    const defaults = readGeoFilters(parseGeoQuery("?filter.showDiscarded=1").filters);
-    expect(defaults.showDiscarded).toBe(true);
-    expect(defaults.axes).toEqual({ z: true, r: true, p: true });
-    expect(defaults.timeRange).toMatchObject({ mode: "relative", relative: "7d" });
-    // Combined with restrictions, the reveal survives the round-trip.
+    expect("showDiscarded" in writeGeoFilters(unrestrictedGeoFilters())).toBe(false);
     const combined = readGeoFilters(parseGeoQuery("?filter.zonage=1&filter.showDiscarded=1").filters);
-    expect(combined.showDiscarded).toBe(true);
+    expect("showDiscarded" in combined).toBe(false);
     expect(combined.axes).toEqual({ z: true, r: false, p: false });
     expect(buildGeoQuery({ filters: writeGeoFilters(combined) })).toBe(
-      "?mode=signal&filter.showDiscarded=1&filter.zonage=1",
+      "?mode=signal&filter.zonage=1",
     );
-    // Absent or invalid values mean hidden; the reveal never leaks elsewhere.
-    expect(readGeoFilters({}).showDiscarded).toBe(false);
-    expect(readGeoFilters({ showDiscarded: ["0"] }).showDiscarded).toBe(false);
+    const staleAlone = readGeoFilters(parseGeoQuery("?filter.showDiscarded=1").filters);
+    expect(staleAlone.axes).toEqual({ z: true, r: true, p: true });
+    expect(staleAlone.timeRange).toMatchObject({ mode: "relative", relative: "7d" });
     expect(subsetFromGeoFilters({ showDiscarded: ["1"] })).toBe(
       subsetFromGeoFilters({}),
     );
   });
 
-  it("should preserve unrestricted filters when reveal is the only enabled option", () => {
-    const state = { ...unrestrictedGeoFilters(), showDiscarded: true };
+  it("should preserve unrestricted filters through a write/read round-trip", () => {
+    const state = { ...unrestrictedGeoFilters() };
     const filters = writeGeoFilters(state);
     expect(filters.period).toEqual(["all"]);
     expect(readGeoFilters(filters)).toEqual(state);
@@ -225,6 +228,27 @@ describe("shareable geographic restrictions", () => {
     expect(custom.dateBasis).toBe("scrap");
     expect(writeGeoFilters(custom)).toMatchObject({ dateFrom: ["2026-05-01"], dateTo: ["2026-05-31"], dateBasis: ["acquisition"] });
     // Invalid or absent period on a legacy link: the new last-week default.
+    expect(readGeoFilters({ subset: ["vivier-v2"], period: ["2w"] }, opened).timeRange.relative).toBe("7d");
+  });
+
+  it("should accept period=30d as a read-only alias for 1mo and canonicalize on write", () => {
+    const opened = new Date(2026, 9, 9, 10, 30).getTime();
+    const state = readGeoFilters(parseGeoQuery("?mode=signal&filter.period=30d").filters, opened);
+    expect(state.timeRange).toEqual({
+      mode: "relative",
+      relative: "1mo",
+      from: new Date(2026, 8, 9, 10, 30).getTime(),
+      to: opened,
+    });
+    expect(writeGeoFilters(state)).toEqual({ period: ["1mo"] });
+
+    // Legacy vivier links with period=30d also resolve to 1mo (not the 7d default).
+    const legacy = readGeoFilters({ subset: ["vivier-v2"], period: ["30d"] }, opened);
+    expect(legacy.timeRange).toMatchObject({ mode: "relative", relative: "1mo", to: opened });
+    expect(writeGeoFilters(legacy).period).toEqual(["1mo"]);
+
+    // Unknown period tokens keep the existing fallback behavior.
+    expect(readGeoFilters({ period: ["2w"] }, opened).timeRange.relative).toBe("all");
     expect(readGeoFilters({ subset: ["vivier-v2"], period: ["2w"] }, opened).timeRange.relative).toBe("7d");
   });
 });

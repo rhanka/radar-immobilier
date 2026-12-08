@@ -107,7 +107,7 @@ export function compileComposition(
   const immoTools = providers.find((p) => p.id === IMMO_PROVIDER_ID)?.tools.map((t) => t.name) ?? [];
   const locked = new Set<string>(IMMO_TOOL_NAMES as readonly string[]);
   if (immoTools.length !== locked.size || immoTools.some((name) => !locked.has(name))) {
-    throw new RegistryError("immutable_toolset", "Immo provider must expose exactly the twelve locked tools");
+    throw new RegistryError("immutable_toolset", "Immo provider must expose exactly the declared tools");
   }
   if (hasArtifactProvider && !options?.artifact) {
     throw new RegistryError("unavailable_capability", "artifact provider requires a validated selection");
@@ -144,12 +144,8 @@ export function compileComposition(
       profileRevision: request.profileRevision,
       finalizationContract: request.finalizationContract,
       errorContract: request.errorContract,
-      effectiveRequired: Object.freeze({
-        artifacts_ensure: Object.freeze([...ARTIFACT_EFFECTIVE_REQUIRED.artifacts_ensure]),
-        artifacts_publish: Object.freeze([...ARTIFACT_EFFECTIVE_REQUIRED.artifacts_publish]),
-        artifacts_list: Object.freeze([...ARTIFACT_EFFECTIVE_REQUIRED.artifacts_list]),
-        artifacts_get: Object.freeze([...ARTIFACT_EFFECTIVE_REQUIRED.artifacts_get]),
-      }) as Record<ArtifactToolName, readonly string[]>,
+      effectiveRequired: Object.freeze(Object.fromEntries(request.selection.map(({ tool }) => [tool,
+        Object.freeze([...ARTIFACT_EFFECTIVE_REQUIRED[tool as ArtifactToolName]])]))) as Record<ArtifactToolName, readonly string[]>,
       effectiveProfile: freezeProfile(artifactEffectiveProfile()),
       durableIdentity: Object.freeze({ ...ARTIFACT_DURABLE_IDENTITY }),
       requiredContracts: Object.freeze({ ...REQUIRED_PROVIDER_CONTRACTS }),

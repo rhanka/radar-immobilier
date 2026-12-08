@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect } from "vitest";
 import { S3Client } from "@aws-sdk/client-s3";
-import { composeArtifactHost, createArtifactControl } from "@radar/artifacts-host";
+import { composeArtifactHost, createArtifactControl, createDeleteConfirmation } from "@radar/artifacts-host";
 import { workspaceFixture, workspaceSignal } from "../../src/services/facets/workspace-archive-fixture.js";
 import { loadConfig } from "../../src/config.js";
 import { createTestS3BlobStore } from "../artifacts-blob-store.helpers.js";
@@ -37,7 +37,11 @@ export async function l5Publication(write = true) {
   const blobs = createTestS3BlobStore({ client: s3, bucket: config.s3Bucket });
   await f.pool.query("INSERT INTO artifacts.storage_scopes(id,org_id) VALUES($1,$2)", [scope, config.orgId]);
   await f.pool.query("INSERT INTO artifacts.host_quotas(storage_scope_id,operation_limit,byte_limit) VALUES($1,1000,1000000)", [scope]);
-  const host = (await composeArtifactHost(f.pool, config, blobs))!;
+  const host = (await composeArtifactHost(f.pool, config, blobs, {
+    confirmation: createDeleteConfirmation(f.pool, scope, L5_DOMAIN.appOrigin),
+    uploadPage: { cookieSecret: "test-upload-page-secret-32-bytes-padding",
+      controlOrigin: "https://app.example.test", pageBaseUrl: "https://app.example.test/api/v1",
+      s3Origins: [] } }))!;
   const control = createArtifactControl(host, scope, "pages.example.test");
   const ensured = await control.handle("ensure", author, { bindingName: randomUUID(), idempotencyKey: randomUUID() });
   expect(ensured.status).toBe(201);
@@ -48,7 +52,7 @@ export async function l5Publication(write = true) {
   ] });
   expect(published.status).toBe(201);
   const releaseId = (published.body as { releaseId: string }).releaseId;
-  const pageHost = `${releaseId}.pinned.pages.example.test`, origin = `https://${pageHost}`;
+  const pageHost = `${releaseId}.pages.example.test`, origin = `https://${pageHost}`;
   for (const person of [f.contributor, f.moderator, f.outsider]) await f.pool.query(
     "INSERT INTO artifacts.artifact_access(artifact_id,principal_id,permission) VALUES($1,$2,'read')", [artifactId, person.sub]);
   return { f, signal, author, scope, artifactId, releaseId, pageHost, origin, control, blobs,
@@ -80,6 +84,8 @@ export async function l5Fixture(write = true) {
   const profile = await storage.authority.getProfile(artifactId);
   const { fingerprintReaderProfile } = await import("../../src/artifacts/reader-profile.js");
   params.set("releaseId", releaseId); params.set("profileFingerprint", fingerprintReaderProfile(profile!));
+  // J1.3a: only an explicit choice records the consent and opens.
+  params.set("decision", "grant");
   const approved = await app.request(`${L5_DOMAIN.appOrigin}/api/v1/artifacts/reader/approve`, { method: "POST",
     headers: { host: new URL(L5_DOMAIN.appOrigin).host, cookie: login.cookie, origin: L5_DOMAIN.appOrigin,
       "content-type": "application/x-www-form-urlencoded" }, body: params.toString() });

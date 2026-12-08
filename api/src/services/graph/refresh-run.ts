@@ -22,12 +22,16 @@ import { materializeRefreshCorpus, refreshCorpusInputHash, type RefreshCorpus,
 import { coverRefreshDocument, failRefreshDocument, planRefreshCoverage, readRefreshCoverage,
   summarizeRefreshCoverage, writeRefreshCoverage } from "./refresh-coverage.js";
 import { appendRefreshDocumentOutcome } from "./refresh-document-outcomes.js";
-import { refreshFallbackReason, type RefreshDocumentModels,
+import { isRefreshFallbackCap, REFRESH_FALLBACK_CAP_REASON, refreshFallbackCapError } from "./refresh-fallback-gate.js";
+import { isRefreshNoRoute, refreshFallbackReason, type RefreshDocumentModels,
   type RefreshModelReceipt } from "./refresh-model-policy.js";
 import { extractRefreshProfile, refreshSourceDocumentDate, type RefreshProfileChunk,
   type RefreshProfileContext } from "./refresh-profile.js";
 import { canonicalHash } from "./replay/canonical-json.js";
 import { extractionToV23Graph } from "./refresh-v23.js";
+import { attachSinglePassAnnotations, type SinglePassPrompt } from "./refresh-single-pass.js";
+import { writeClassAnnotation, type AiClassAnnotation } from "./class-annotations.js";
+import { classifyPublishedRefresh, retryUnclassifiedRefreshSignals, type RefreshClassification } from "./refresh-classify.js";
 import { completeRefreshChunk, matchProjectedRefreshState, matchPublishedRefreshState, openRefreshState,
   readCompletedRefreshChunk, readRefreshStates, recordRefreshModel, reserveRefreshChunk, writeRefreshCandidate,
   writeRefreshStageReceipt, type RefreshStage, type RefreshStateHandle } from "./refresh-state.js";
@@ -240,6 +244,8 @@ export interface RunPvRefreshOptions {
   readonly db: Database;
   readonly profileContext: RefreshProfileContext;
   readonly textClient?: TextJsonGenerationClient;
+  readonly singlePassPrompt?: SinglePassPrompt;
+  readonly classification?: RefreshClassification;
   readonly documentModels?: RefreshDocumentModels;
   readonly onModelReceipt?: (docSha: string, chunkId: string, receipt: RefreshModelReceipt) => void;
   readonly extractPdf: (bytes: Uint8Array, sourceUrl: string) => Promise<string>;
@@ -288,6 +294,17 @@ async function completeStage(store: ObjectStore, handle: RefreshStateHandle,
   });
 }
 
+/**
+ * The error a refused projection throws. Its code (`PROJECTION_POSTGRES_REGRESSION_REFUSED`,
+ * `PROJECTION_ABORTED_BEFORE_PROJECTION`, ...) is what the redacted diagnostic logs; the
+ * message, which may name nodes, is never logged. The prefix is deliberately NOT
+ * `REFRESH_`: that namespace drives the sweep outcomes and the ledger failure reasons
+ * ({@link refreshDocumentFailureReason}); this code is diagnostic only.
+ */
+export function refreshProjectionFailure(reason: string, message: string): Error & { code: string } {
+  return Object.assign(new Error(message), { code: `PROJECTION_${reason.toUpperCase().replace(/-/g, "_")}` });
+}
+
 function requireRunning(signal: AbortSignal | undefined, where: string): void {
   if (signal?.aborted) throw new Error(`Refresh aborted ${where}`);
 }
@@ -306,7 +323,7 @@ async function publishSnapshot(options: RunPvRefreshOptions, initial: RefreshSta
     const failProjection = async (reason: string, message: string): Promise<never> => {
       handle = await writeRefreshStageReceipt(options.store, handle, { stage: "projected",
         status: "failed", reason, recordedAt: now().toISOString() });
-      throw new Error(message);
+      throw refreshProjectionFailure(reason, message);
     };
     if (options.signal?.aborted) await failProjection("aborted-before-projection",
       "Refresh aborted before projection");
@@ -319,10 +336,35 @@ async function publishSnapshot(options: RunPvRefreshOptions, initial: RefreshSta
     }
     if (projected.aborted) await failProjection("postgres-regression-refused",
       `Postgres projection refused: ${projected.reason ?? "regression"}`);
+    if (options.singlePassPrompt) {
+      for (const node of target.snapshot.nodes) {
+        if (node.type !== "Signal" && node.type !== "DesignationEvent") continue;
+        const annotation = node.properties?.["classAnnotation"] as AiClassAnnotation | undefined;
+        if (annotation?.source === "ai") {
+          await writeClassAnnotation(options.db, {
+            ...annotation, citySlug: options.citySlug, nodeType: node.type, nodeId: node.id,
+          });
+        }
+      }
+    }
     if (options.signal?.aborted) await failProjection("aborted-after-projection",
       "Refresh aborted after projection");
     handle = await completeStage(options.store, handle, "projected", snapshotHash, now);
   }, { resume, now });
+  if (options.classification) {
+    const attemptedNodeIds = new Set<string>();
+    const pipelineRunId = options.cycleId ?? backupId;
+    await classifyPublishedRefresh({ classification: options.classification,
+      db: options.db, store: options.store, handle, snapshot, citySlug: options.citySlug,
+      pipelineRunId, now: now(), attemptedNodeIds,
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.onNote ? { onNote: options.onNote } : {}) });
+    await retryUnclassifiedRefreshSignals({ classification: options.classification,
+      db: options.db, citySlug: options.citySlug,
+      pipelineRunId, now: now(), excludeNodeIds: attemptedNodeIds,
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.onNote ? { onNote: options.onNote } : {}) });
+  }
   return { citySlug: options.citySlug, candidateHash: snapshotHash, stateKey: handle.key };
 }
 
@@ -368,6 +410,13 @@ export async function runPvRefresh(options: RunPvRefreshOptions) {
   let ledger = planned.ledger;
   if (planned.changed) await writeRefreshCoverage(options.store, ledger);
   if (planned.workItems.length === 0) {
+    if (options.classification && options.extract !== false) {
+      await retryUnclassifiedRefreshSignals({ classification: options.classification,
+        db: options.db, citySlug: options.citySlug,
+        pipelineRunId: cycleId, now: now(),
+        ...(options.signal ? { signal: options.signal } : {}),
+        ...(options.onNote ? { onNote: options.onNote } : {}) });
+    }
     const newest = candidates[0];
     return { cycleId, citySlug: options.citySlug,
       ...(newest ? { inputHash: newest.inputHash, documentSha: newest.sha } : {}),
@@ -407,6 +456,13 @@ export async function runPvRefresh(options: RunPvRefreshOptions) {
   if (alreadyProjected) {
     ledger = coverRefreshDocument(ledger, selected.sha, now);
     await writeRefreshCoverage(options.store, ledger);
+    if (options.classification) {
+      await retryUnclassifiedRefreshSignals({ classification: options.classification,
+        db: options.db, citySlug: options.citySlug,
+        pipelineRunId: cycleId, now: now(),
+        ...(options.signal ? { signal: options.signal } : {}),
+        ...(options.onNote ? { onNote: options.onNote } : {}) });
+    }
     return { cycleId, citySlug: options.citySlug, inputHash: selected.inputHash,
       documentSha: selected.sha, candidates: candidates.length, status: "up-to-date" as const,
       candidateHash: baselineHash, stateKey: alreadyProjected.key,
@@ -423,14 +479,26 @@ export async function runPvRefresh(options: RunPvRefreshOptions) {
     await writeRefreshCoverage(options.store, ledger);
     return { ...result, coverage: summarizeRefreshCoverage(ledger), submissions };
   } catch (error) {
+    // The run-wide fallback cap is not a failure of the city: the document is
+    // deferred exactly like a model outage (pending, failure counter unchanged)
+    // and the visit ends as `deferred`, so a capped run is neither counted as
+    // failing cities nor halted. The next run picks the document up.
+    const capped = isRefreshFallbackCap(error);
+    const reason = capped ? REFRESH_FALLBACK_CAP_REASON : refreshDocumentFailureReason(error);
     const failed = failRefreshDocument(ledger, selected.sha,
-      refreshDocumentFailureReason(error), maxDocumentFailures, now);
+      reason, maxDocumentFailures, now);
     ledger = failed.ledger;
     // A failure to persist the ledger must not mask the failure being recorded.
     try { await writeRefreshCoverage(options.store, ledger); }
     catch { note("coverage-ledger-write-failed", { documentSha: selected.sha }); }
-    note(failed.abandoned ? "document-abandoned" : "document-failed",
-      { documentSha: selected.sha, failures: failed.failures, submissions });
+    note(failed.abandoned ? "document-abandoned"
+      : failed.deferred ? "document-deferred-unavailable" : "document-failed",
+    { documentSha: selected.sha, reason, failures: failed.failures, submissions });
+    if (capped) {
+      return { cycleId, citySlug: options.citySlug, inputHash: selected.inputHash,
+        documentSha: selected.sha, candidates: candidates.length, status: "deferred" as const,
+        candidateHash: baselineHash, coverage: summarizeRefreshCoverage(ledger), submissions };
+    }
     throw error;
   }
 
@@ -443,7 +511,7 @@ export async function runPvRefresh(options: RunPvRefreshOptions) {
   if (prior) {
     const resumed = baselineJson as Graphify34Snapshot;
     if (canonicalHash(resumed) !== baselineHash) throw new Error("Published refresh state no longer matches canonical bytes");
-    return { ...await publishSnapshot(options, prior, resumed, readAnchor, now), cycleId,
+    return { ...await publishSnapshot({ ...options, cycleId }, prior, resumed, readAnchor, now), cycleId,
       inputHash: selected.inputHash, documentSha: selected.sha, candidates: candidates.length,
       status: "published" as const };
   }
@@ -471,6 +539,11 @@ export async function runPvRefresh(options: RunPvRefreshOptions) {
     let failure: unknown;
     try {
       for (const chunk of document.chunks) {
+        // A chunk that still needs a model call, on a document already known to
+        // go straight to the fallback, with the run's fallback cap spent: defer
+        // before a call is reserved or sent. Completed chunks need no call.
+        if (!handle.state.completedChunks[chunk.id]
+          && options.documentModels?.fallbackCapDefers(chunk.docSha)) throw refreshFallbackCapError();
         const reserved = await reserveRefreshChunk(options.store, handle, chunk.id,
           options.maximumAttempts * (options.documentModels?.maximumAttempts ?? 1));
         handle = reserved;
@@ -497,9 +570,17 @@ export async function runPvRefresh(options: RunPvRefreshOptions) {
           return client.generateJson(input);
         } };
         const extracted = (await extractRefreshProfile([chunk], { textClient,
-          context: options.profileContext, maxOutputTokens: options.maxOutputTokens }))[0]!;
-        const result = await options.documentModels?.verify(extracted, options.maxOutputTokens, record,
-          options.citySlug) ?? extracted;
+          context: options.profileContext, maxOutputTokens: options.maxOutputTokens,
+          ...(options.singlePassPrompt ? { singlePassPrompt: options.singlePassPrompt } : {}) }))[0]!;
+        const result = options.singlePassPrompt ? extracted
+          : await options.documentModels?.verify(extracted, options.maxOutputTokens, record,
+            options.citySlug) ?? extracted;
+        if (options.singlePassPrompt) {
+          const model = receipts.filter((receipt) => receipt.status === "completed"
+            && receipt.transition !== "verification").at(-1)?.modelUsed;
+          if (!model) throw new Error("Single-pass annotation requires an accepted model receipt");
+          attachSinglePassAnnotations(result, { model, prompt: options.singlePassPrompt, pipelineRunId: cycleId });
+        }
         handle = await completeRefreshChunk(options.store, handle, chunk.id, result);
         profiled.push(result);
       }
@@ -529,7 +610,7 @@ export async function runPvRefresh(options: RunPvRefreshOptions) {
   const { snapshot } = enrichGraphify34Snapshot(candidate, options.citySlug);
   const snapshotHash = canonicalHash(snapshot);
   handle = await completeStage(options.store, handle, "enriched", snapshotHash, now);
-  return { ...await publishSnapshot(options, handle, snapshot, readAnchor, now),
+  return { ...await publishSnapshot({ ...options, cycleId }, handle, snapshot, readAnchor, now),
     cycleId, inputHash: corpus.inputHash, documentSha: selected.sha,
     candidates: candidates.length, status: "published" as const };
   }
@@ -595,9 +676,12 @@ export async function recoverRefreshDocumentDates(store: ObjectStore,
 /**
  * The redacted reason code kept against a failing document. Model-side reasons
  * come from the policy's own closed vocabulary; everything else is `error`.
+ * Only `REFRESH_*` codes are read here; `PROJECTION_*` codes (refreshProjectionFailure)
+ * are diagnostic only and never become a ledger reason.
  */
 export function refreshDocumentFailureReason(error: unknown): string {
   const code = error && typeof error === "object" ? (error as { code?: unknown }).code : undefined;
   if (typeof code === "string" && /^REFRESH_[A-Z_]+$/.test(code)) return code.toLowerCase().replace(/_/g, "-");
+  if (isRefreshNoRoute(error)) return "no-route";
   return refreshFallbackReason(error);
 }

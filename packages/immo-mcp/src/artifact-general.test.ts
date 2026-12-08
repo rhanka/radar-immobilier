@@ -3,20 +3,30 @@ import {
   hasForgedArtifactCallerFields,
   IMMO_ARTIFACT_MANIFEST,
 } from "./registry/artifact-provider.js";
-import { ARTIFACT_INVOCATION_SCOPE, ARTIFACT_TOOL_NAMES } from "./registry/artifact-profile.js";
+import { ARTIFACT_INVOCATION_SCOPES, ARTIFACT_TOOL_NAMES } from "./registry/artifact-profile.js";
+import { ARTIFACT_P0B } from "@radar/artifacts-host";
 
 describe("artifact general tool selection", () => {
-  it("exposes exactly the four artifact tools over the invocation scope", () => {
+  it("exposes exactly the four artifact tools over the explicit artifact scopes", () => {
     expect([...ARTIFACT_TOOL_NAMES]).toEqual([
       "artifacts_ensure",
       "artifacts_publish",
       "artifacts_list",
       "artifacts_get",
+      ...(ARTIFACT_P0B ? ["artifacts_get_source", "artifacts_set_access", "artifacts_delete",
+        // Files parity LOT 1 — upload channel.
+        "artifacts_create_upload", "artifacts_commit_upload", "artifacts_publish_bundle",
+        // Files parity LOT 2 — page mint, asset listing, v2 bundle.
+        "artifacts_create_upload_page", "artifacts_list_assets", "artifacts_publish_bundle_v2",
+        // I2 on G2 — share tooling.
+        "artifacts_lookup_people", "artifacts_list_access",
+        // Reader consent LOT 1 — self-revocation.
+        "artifacts_revoke_reader_consent"] : []),
     ]);
     expect(IMMO_ARTIFACT_MANIFEST.tools.map((tool) => tool.name).sort()).toEqual(
       [...ARTIFACT_TOOL_NAMES].sort(),
     );
-    expect(ARTIFACT_INVOCATION_SCOPE).toBe("immo:read");
+    expect(ARTIFACT_INVOCATION_SCOPES).toEqual({ read: "immo:artifacts:read", write: "immo:artifacts:write" });
   });
 });
 

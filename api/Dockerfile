@@ -84,10 +84,14 @@ RUN npm install --no-save esbuild@0.25.12 \
   "    'api/src/scripts/graphify-34-enrich.ts'," \
   "    'api/src/scripts/emit-graphify34-candidates.ts'," \
   "    'api/src/scripts/refresh-pv.ts'," \
+  "    'api/src/scripts/reannotate-signals.ts'," \
   "    'api/src/scripts/refresh-pending-watchdog.ts'," \
+  "    'api/src/scripts/refresh-requeue-abandoned.ts'," \
+  "    'api/src/scripts/refresh-requeue-recurrent.ts'," \
   "    'api/src/scripts/repair-graph-city-key.ts'," \
   "    'api/src/scripts/init-workspace-authority.ts'," \
   "    'api/src/scripts/attach-personal-history.ts'," \
+  "    'api/src/scripts/chaperon-reprise-apply.ts'," \
   "    'api/src/scripts/base-api-personal-activation.ts'," \
 "    'api/src/scripts/database-cutover.ts'," \
   "    'api/src/scripts/base-preprod-job.ts'," \
@@ -162,6 +166,10 @@ COPY --from=build /workspace/packages/immo-mcp/node_modules ./packages/immo-mcp/
 COPY --from=build /workspace/api/drizzle ./api/drizzle
 # Fixtures simulation CS-L6 (JSON lus depuis le disque à la première requête)
 COPY --from=build /workspace/api/src/services/geo/fixtures ./api/fixtures
+# Official Sentropic design-kit stylesheets (verbatim upstream CSS, sha256-pinned
+# in @radar/artifacts-host). Read at runtime by api/dist/artifacts/design-kit.js
+# next to the bundle; served on the reserved content/approval design path.
+COPY --from=build /workspace/api/src/artifacts/design-assets ./api/dist/artifacts/design-assets
 # Shared ontology profile — the exploitation reconciler (reconcile.ts
 # loadRadarProfile) reads it at RUNTIME. The esbuild bundle flattens the module
 # depth (api/dist/index.js + api/dist/scripts/*.js sit shallower than
@@ -170,6 +178,7 @@ COPY --from=build /workspace/api/src/services/geo/fixtures ./api/fixtures
 # both the api deploy and every Job entrypoint at this copy (COPY'd from the
 # build context, not the build stage, which does not ship radar/).
 COPY radar/ontology ./radar/ontology
+COPY radar/prompts ./radar/prompts
 ENV RADAR_ONTOLOGY_PROFILE_PATH=/workspace/radar/ontology/ontology-profile.yaml
 # Deployed build identity (full 40-character git SHA). The CI build passes it
 # (`--build-arg GIT_SHA=<sha>`, see build-push-images.yml) and the running
