@@ -1,3 +1,4 @@
+import { contractSafeParse } from "@radar/domain";
 // Admin routes — account approval workflow + invitations par email.
 //
 //   GET  /api/v1/admin/users            -> list all account_users (admin only)
@@ -7,6 +8,7 @@
 //   POST /api/v1/admin/users/:sub/status  -> set approved/rejected/suspended
 //   POST /api/v1/admin/invitations       -> envoyer une invitation (admin only)
 //   GET  /api/v1/admin/invitations       -> lister les invitations (admin only)
+//   POST /api/v1/admin/invitations/:id/revoke -> revoke an invitation (admin only)
 //
 // All routes require an authenticated session with isAdmin === true in
 // account_users. Returns 401 if no session, 403 if not admin.
@@ -37,6 +39,12 @@ export interface AdminDeps {
   mailer?: MailerConfig;
   /** URL de base de l'app (pour construire le lien d'invitation). */
   appBaseUrl?: string;
+  /**
+   * Lot I1: prod-side mutation emission. Called best-effort after every
+   * account status change; resolves `{ pushed }` (periodic full snapshots
+   * converge regardless). Absent disables emission.
+   */
+  admission?: { emit: (targetSub: string) => Promise<{ pushed: boolean }> };
 }
 
 /** Génère un token d'invitation opaque (base64url, 32 bytes). */
@@ -51,7 +59,7 @@ function generateInvitationToken(): string {
 const AdminStatusTarget = z.enum(["approved", "rejected", "suspended"]);
 type AdminStatusTargetT = z.infer<typeof AdminStatusTarget>;
 
-const StatusBody = z.object({
+export const StatusBody = z.object({
   status: AdminStatusTarget,
   reason: z.string().trim().min(1).max(500).optional(),
 });
@@ -114,6 +122,7 @@ async function updateAccountStatus(
       actorSub: string;
       at: Date;
       reason: string;
+      admissionEmitted: boolean;
     }
   | null
 > {
@@ -152,6 +161,18 @@ async function updateAccountStatus(
     createdAt: at,
   });
 
+  // Lot I1: emit a signed incremental snapshot on mutation (best-effort —
+  // the periodic full snapshot converges regardless, so a push failure never
+  // breaks the admin action; the outcome is reported honestly to the admin).
+  let admissionEmitted = false;
+  if (deps.admission) {
+    try {
+      admissionEmitted = (await deps.admission.emit(params.targetSub)).pushed;
+    } catch {
+      admissionEmitted = false;
+    }
+  }
+
   return {
     sub: params.targetSub,
     fromStatus: rows[0]!.status,
@@ -159,6 +180,7 @@ async function updateAccountStatus(
     actorSub: params.actorSub,
     at,
     reason,
+    admissionEmitted,
   };
 }
 
@@ -179,6 +201,7 @@ function statusResponse(c: Context, change: NonNullable<Awaited<ReturnType<typeo
     sub: change.sub,
     fromStatus: change.fromStatus,
     status: change.status,
+    admissionEmitted: change.admissionEmitted,
     audit: {
       actorSub: change.actorSub,
       at: change.at.toISOString(),
@@ -260,7 +283,7 @@ export function adminRoute(deps: AdminDeps): Hono {
       return c.json({ error: "invalid_json" }, 400);
     }
 
-    const parsed = StatusBody.safeParse(body);
+    const parsed = contractSafeParse(StatusBody, body);
     if (!parsed.success) {
       return c.json(
         { error: "validation_failed", detail: parsed.error.format() },
@@ -301,7 +324,7 @@ export function adminRoute(deps: AdminDeps): Hono {
       return c.json({ error: "invalid_json" }, 400);
     }
 
-    const parsed = InvitationBody.safeParse(body);
+    const parsed = contractSafeParse(InvitationBody, body);
     if (!parsed.success) {
       return c.json(
         { error: "validation_failed", detail: parsed.error.format() },
@@ -324,34 +347,10 @@ export function adminRoute(deps: AdminDeps): Hono {
       ...(note ? { note } : {}),
     });
 
-    // Réhabilitation : si un compte existe DÉJÀ pour cet email avec un statut
-    // négatif (rejected / suspended), une nouvelle invitation est une décision
-    // explicite de l'admin qui doit primer sur l'ancien statut. Sans ça, le
-    // login lirait toujours `account_users.status='rejected'` (la table de
-    // vérité côté `protect`/callback) et l'invité verrait « refusé » malgré
-    // l'invitation `pending`. On repasse le compte en `pending` : il sera
-    // auto-approuvé au prochain login OIDC via le flux invitation (auth.ts),
-    // ce qui évite d'accorder l'accès avant que l'invité ne se soit connecté.
-    const existingForEmail = await deps.db
-      .select()
-      .from(accountUsers)
-      .where(eq(accountUsers.email, email))
-      .limit(1);
-    const reinvited = existingForEmail[0];
-    if (reinvited && (reinvited.status === "rejected" || reinvited.status === "suspended")) {
-      await deps.db
-        .update(accountUsers)
-        .set({ status: "pending" })
-        .where(eq(accountUsers.sub, reinvited.sub));
-      await deps.db.insert(accountUserStatusEvents).values({
-        userSub: reinvited.sub,
-        fromStatus: reinvited.status,
-        toStatus: "pending",
-        actorSub: adminSub,
-        reason: "reinvited",
-        createdAt: at,
-      });
-    }
+    // No reactivation: a `suspended`/`rejected` account is NEVER moved by an
+    // invitation. Only an explicit admin status change reactivates it
+    // (POST /users/:sub/status). The invitation below is recorded for that
+    // email, but the login flow ignores it while the account stays negative.
 
     // Récupère le nom de l'admin pour personnaliser l'email
     const adminRows = await deps.db
@@ -400,6 +399,46 @@ export function adminRoute(deps: AdminDeps): Hono {
       .orderBy(desc(accountInvitations.invitedAt));
 
     return c.json({ ok: true, invitations });
+  });
+
+  /** Revoke a pending invitation (admin only). */
+  app.post("/api/v1/admin/invitations/:id/revoke", async (c) => {
+    const result = await requireAdmin(c, deps);
+    if (isResponse(result)) return result as Response;
+
+    const id = c.req.param("id");
+    if (!z.string().guid().safeParse(id).success) {
+      return c.json({ error: "invalid_invitation_id" }, 400);
+    }
+    const rows = await deps.db
+      .select()
+      .from(accountInvitations)
+      .where(eq(accountInvitations.id, id))
+      .limit(1);
+    if (rows.length === 0) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    const invitation = rows[0]!;
+    if (invitation.status !== "pending") {
+      return c.json(
+        { error: "invitation_not_pending", status: invitation.status },
+        409,
+      );
+    }
+
+    await deps.db
+      .update(accountInvitations)
+      .set({ status: "revoked" })
+      .where(eq(accountInvitations.id, id));
+
+    return c.json({
+      ok: true,
+      invitation: {
+        id: invitation.id,
+        email: invitation.email,
+        status: "revoked",
+      },
+    });
   });
 
   return app;
