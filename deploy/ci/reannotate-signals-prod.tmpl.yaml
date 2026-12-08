@@ -3,7 +3,8 @@
 # deploy/ci/reannotate-signals-prod.sh (.github/workflows/reannotate-signals-prod.yml).
 #
 # Reuses radar-refresh-pv's pinned image digest, securityContext, DB/S3
-# credentials, keyring PVC mount, and two-step B+C / Muse fallback env.
+# credentials, keyring PVC mount, and two-step B+C / Hydrogen fallback env
+# (capped at 10 documents per run, 1 call at a time).
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -30,3 +31,8 @@ spec:
               value: "${REANNOTATION_SINCE_DAYS}"
             - name: PIPELINE_RUN_ID
               value: "${PIPELINE_RUN_ID}"
+            # Owner decision 2026-12-04: Hydrogen fallback capped (10 documents per run, 1 at a time).
+            - name: REFRESH_FALLBACK_MAX_DOCUMENTS
+              value: "${REFRESH_FALLBACK_MAX_DOCUMENTS:-10}"
+            - name: REFRESH_FALLBACK_CONCURRENCY
+              value: "${REFRESH_FALLBACK_CONCURRENCY:-1}"
