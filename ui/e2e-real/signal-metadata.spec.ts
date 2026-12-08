@@ -61,7 +61,7 @@ test("metadata: period relevance filters exclusions and city keep exact counts a
   // Snapshot every visible relevance counter before acting: earlier specs
   // may have moved signals between classes, so counts are baseline-relative.
   const classRow = (name: string) =>
-    relevance.locator(".classement-row").filter({ has: relevance.getByRole("checkbox", { name, exact: true }) });
+    relevance.locator(".classement-row").filter({ has: page.getByRole("checkbox", { name, exact: true }) });
   const countsBefore = new Map<string, number>();
   for (const name of ["Pertinent", "À surveiller", "Non classé", "Écarté"]) {
     const row = classRow(name);
@@ -69,6 +69,8 @@ test("metadata: period relevance filters exclusions and city keep exact counts a
     const raw = (await row.textContent()) ?? "";
     countsBefore.set(name, Number.parseInt(raw.match(/\d+/)?.[0] ?? "0", 10));
   }
+  // The Pertinent row must exist: a missing row would make the relative checks vacuous.
+  expect(countsBefore.has("Pertinent")).toBe(true);
   const pertinentCount = countsBefore.get("Pertinent") ?? 0;
   await pertinentBox.click();
   await expect(page).toHaveURL(/filter.classement=/);
