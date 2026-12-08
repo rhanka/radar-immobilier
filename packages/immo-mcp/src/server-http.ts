@@ -188,6 +188,18 @@ export function getMcpSessionCount(app: Hono): number {
   return sessionStores.get(app)?.size ?? 0;
 }
 
+/**
+ * Build the refusal-audit log line for the RS guard middleware (lot G).
+ * Returns the line (with trailing newline) when `status` is a guard refusal
+ * (401 or 403), else null. Only the status and the challenge error code are
+ * logged — never bearer material, never the sub.
+ */
+export function rsGuardRefusalLog(status: number, challenge: string): string | null {
+  if (status !== 401 && status !== 403) return null;
+  const code = /error="([^"]+)"/.exec(challenge)?.[1] ?? "unknown";
+  return `${JSON.stringify({ kind: "immo-mcp.rs-guard", status, error: code })}\n`;
+}
+
 /** Read the OAuth client identity from verified claims (`azp`, else `client_id`). */
 function ownerClientId(mcpAuth: McpAuthContext): string | undefined {
   const claims = mcpAuth.claims as Record<string, unknown>;
@@ -303,13 +315,11 @@ export function createImmoHttpApp(config: ImmoHttpConfig, deps: ImmoHttpDeps = {
   const rsGuard = requireMcpAuth(mcp, { requiredScopes: config.requiredScopes });
   app.use("/mcp", async (c, next) => {
     await next();
-    const status = c.res.status;
-    if (status !== 401 && status !== 403) return;
-    const challenge = c.res.headers.get("www-authenticate") ?? "";
-    const code = /error="([^"]+)"/.exec(challenge)?.[1] ?? "unknown";
-    process.stderr.write(
-      `${JSON.stringify({ kind: "immo-mcp.rs-guard", status, error: code })}\n`,
+    const line = rsGuardRefusalLog(
+      c.res.status,
+      c.res.headers.get("www-authenticate") ?? "",
     );
+    if (line !== null) process.stderr.write(line);
   });
   app.use("/mcp", rsGuard);
   app.use("/mcp", async (c, next) => {
