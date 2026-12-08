@@ -35,12 +35,17 @@ concurrency:
 
 jobs:
   rollback-preprod:
-    if: inputs.environment == 'preprod'
+    # G0 v3 §5 P7: only from main or a version tag.
+    if: inputs.environment == 'preprod' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     name: Rollback preprod (manual)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      # G0 v3 §5 P7 (#1012 review E2): a version tag deploys only from main history.
+      - name: Refuse a version tag outside main history
+        if: startsWith(github.ref, 'refs/tags/')
+        run: bash deploy/ci/require-main-ancestry.sh
       - uses: azure/setup-kubectl@v4
         with:
           version: v1.31.0
@@ -49,12 +54,12 @@ jobs:
           KUBE_CONFIG_DATA_PREPROD: ${{ secrets.KUBE_CONFIG_DATA_PREPROD }}
         run: |
           mkdir -p "$HOME/.kube"
-          if printf '%s' "$KUBE_CONFIG_DATA_PREPROD" | base64 -d 2>/dev/null | grep -q '^apiVersion:'; then
-            printf '%s' "$KUBE_CONFIG_DATA_PREPROD" | base64 -d > "$HOME/.kube/config"
-          else
-            printf '%s' "$KUBE_CONFIG_DATA_PREPROD" > "$HOME/.kube/config"
-          fi
+          bash deploy/ci/write-kubeconfig.sh "$KUBE_CONFIG_DATA_PREPROD"
           chmod 600 "$HOME/.kube/config"
+      - uses: ./deploy/cutover/lock-action
+        with:
+          action: lock
+          environment: preprod
       - name: Rollback (image-only)
         env:
           NAMESPACE: radar-immobilier-preprod
@@ -66,8 +71,15 @@ jobs:
           echo "::warning title=Manual rollback (preprod)::reason: ${{ inputs.reason }}"
           bash deploy/ci/rollback-release.sh
 
+      - uses: ./deploy/cutover/lock-action
+        if: always() && env.CUTOVER_LOCK_RUN != ''
+        with:
+          action: release-lock
+          environment: preprod
+
   rollback-prod:
-    if: inputs.environment == 'prod'
+    # G0 v3 §5 P7: only from main or a version tag.
+    if: inputs.environment == 'prod' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     name: Rollback prod (manual)
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -75,6 +87,10 @@ jobs:
     environment: production
     steps:
       - uses: actions/checkout@v4
+      # G0 v3 §5 P7 (#1012 review E2): a version tag deploys only from main history.
+      - name: Refuse a version tag outside main history
+        if: startsWith(github.ref, 'refs/tags/')
+        run: bash deploy/ci/require-main-ancestry.sh
       - uses: azure/setup-kubectl@v4
         with:
           version: v1.31.0
@@ -83,12 +99,12 @@ jobs:
           KUBE_CONFIG_DATA: ${{ secrets.KUBE_CONFIG_DATA }}
         run: |
           mkdir -p "$HOME/.kube"
-          if printf '%s' "$KUBE_CONFIG_DATA" | base64 -d 2>/dev/null | grep -q '^apiVersion:'; then
-            printf '%s' "$KUBE_CONFIG_DATA" | base64 -d > "$HOME/.kube/config"
-          else
-            printf '%s' "$KUBE_CONFIG_DATA" > "$HOME/.kube/config"
-          fi
+          bash deploy/ci/write-kubeconfig.sh "$KUBE_CONFIG_DATA"
           chmod 600 "$HOME/.kube/config"
+      - uses: ./deploy/cutover/lock-action
+        with:
+          action: lock
+          environment: prod
       - name: Rollback (image-only)
         env:
           NAMESPACE: radar-immobilier
@@ -99,3 +115,8 @@ jobs:
         run: |
           echo "::warning title=Manual rollback (prod)::reason: ${{ inputs.reason }}"
           bash deploy/ci/rollback-release.sh
+      - uses: ./deploy/cutover/lock-action
+        if: always() && env.CUTOVER_LOCK_RUN != ''
+        with:
+          action: release-lock
+          environment: prod

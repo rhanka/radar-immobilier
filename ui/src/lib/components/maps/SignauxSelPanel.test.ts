@@ -8,11 +8,16 @@
  *
  * No MapLibre, no API: pure click → focus → detail reactivity loop.
  */
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import { render, fireEvent, cleanup } from "@testing-library/svelte";
 import type { MunicipalityT } from "@radar/domain";
 import type { CityMapEntry } from "$lib/maps/maps-data.js";
 import type { GraphSignalNode } from "$lib/signals/graph-signal-detail-client.js";
+import {
+  classementKey,
+  EMPTY_CLASSEMENT_ENTRY,
+  type ClassementEntry,
+} from "$lib/signals/signal-classement.js";
 import type { GeometryProvenanceStatus } from "$lib/maps/geo-provenance.js";
 import {
   createSelectionBucketState,
@@ -20,22 +25,6 @@ import {
   type SelectionBucketState,
 } from "$lib/maps/selection-bucket.js";
 import Harness from "./SignauxSelPanelHarness.svelte";
-
-// §2 — les fiches signal dépliées montent SignalAnnotations, qui appelle le
-// client annotations au mount. On le mocke pour garder ces tests hermétiques
-// (aucun fetch réel ; les fiches restent testées à l'identique).
-vi.mock("$lib/collab/annotations-client.js", () => ({
-  listAnnotations: vi.fn(async () => []),
-  createAnnotation: vi.fn(async () => {}),
-  editAnnotation: vi.fn(async () => {}),
-  deleteAnnotation: vi.fn(async () => {}),
-}));
-// §2 PR2 — SignalAnnotations s'abonne au flux SSE au mount ; on le neutralise
-// (aucun EventSource réel en jsdom).
-vi.mock("$lib/collab/prospect-notes-stream.js", () => ({
-  subscribeNoteFrames: () => () => {},
-  noteMatchesTarget: () => false,
-}));
 
 /**
  * État de sélection avec une ZONE active (focusée), utilisé par les tests du
@@ -209,6 +198,17 @@ describe("SignauxSelPanel — carte signal : bulle d'étape, sans effet densifia
     expect(container.querySelector(".signal-rank-row")).toBeNull();
   });
 
+  it("affiche les dates de publication et de document sur la carte compacte", () => {
+    const { getAllByTestId } = render(Harness, {
+      props: { selectedCity: makeCity(), detailNodes: NODES },
+    });
+    const dates = getAllByTestId("signal-card-dates");
+    expect(dates).toHaveLength(2);
+    expect(dates[0]!.textContent).toContain("Publié");
+    expect(dates[0]!.textContent).toContain("2026-05-19");
+    expect(dates[0]!.textContent).toContain("Date doc.");
+  });
+
   it("étape inconnue → repli honnête : AUCUNE bulle inventée", () => {
     const node = makeSignal("sig-noetape", "Signal sans étape", "Aucune étape annotée.");
     // props sans etape ; aucune classification.
@@ -222,7 +222,7 @@ describe("SignauxSelPanel — carte signal : bulle d'étape, sans effet densifia
 
 describe("SignauxSelPanel — clic signal → fiche détail", () => {
   it("shows unavailable without a false zero or empty-state message", () => {
-    const { container } = render(Harness, {
+    const { container, getByTestId, queryByText } = render(Harness, {
       props: {
         selectedCity: makeCity("sutton", "Sutton"),
         detailNodes: [],
@@ -230,8 +230,13 @@ describe("SignauxSelPanel — clic signal → fiche détail", () => {
       },
     });
 
-    expect(container.textContent).toContain("Signaux indisponibles");
-    expect(container.textContent).toContain("n/d");
+    // Patron icône : plus de grande carte ni de « Réessayer », l'en-tête
+    // Signaux porte le déclencheur ! (le détail complet est couvert par
+    // SignauxSelPanel.reload.test.ts).
+    expect(getByTestId("signaux-reload-trigger")).toBeTruthy();
+    expect(container.querySelector(".sel-alert")).toBeNull();
+    expect(queryByText("Réessayer")).toBeNull();
+    expect(getByTestId("signals-bucket-head").textContent).not.toContain("n/d");
     expect(container.textContent).not.toContain("0 signal");
     expect(container.textContent).not.toContain("Aucun signal indexé");
   });
@@ -341,6 +346,28 @@ function makeLotsResponse(features: LotFeature[]): LotsResponse {
   };
 }
 
+// Préfixe de code → `kind` d'AFFECTATION source (libellé FR). Depuis le retrait
+// de la dérivation par token de code (directive owner), la famille ne vient QUE
+// de la source : les fixtures portent donc un `kind` source pour exercer l'UI
+// famille (couleur/légende/chip/type). Un code sans préfixe connu reste SANS
+// kind source → zone neutre, sans chip ni type dérivé (comportement voulu).
+const FIXTURE_PREFIX_KIND: Record<string, string> = {
+  H: "Habitation",
+  C: "Commerce",
+  I: "industriel",
+  A: "agricole",
+  P: "public",
+  U: "utilité publique",
+  CONS: "Conservation",
+  REC: "Récréation",
+  M: "mixte",
+};
+
+function fixtureSourceKind(code: string): string | null {
+  const token = code.trim().toUpperCase().split(/[^A-Z]+/).filter(Boolean)[0] ?? "";
+  return FIXTURE_PREFIX_KIND[token] ?? null;
+}
+
 function makeZonesResponse(codes: string[]): GeoZonesResponse {
   return {
     ok: true,
@@ -352,19 +379,23 @@ function makeZonesResponse(codes: string[]): GeoZonesResponse {
     warnings: [],
     featureCollection: {
       type: "FeatureCollection",
-      features: codes.map((code) => ({
-        type: "Feature",
-        geometry: null,
-        properties: {
-          code,
-          citySlug: "delson",
-          geometryStatus: "official" as const,
-          confidence: 1,
-          source: "official-zone" as const,
-          lotCount: 0,
-          lots: [],
-        },
-      })),
+      features: codes.map((code) => {
+        const kind = fixtureSourceKind(code);
+        return {
+          type: "Feature" as const,
+          geometry: null,
+          properties: {
+            code,
+            ...(kind !== null ? { kind } : {}),
+            citySlug: "delson",
+            geometryStatus: "official" as const,
+            confidence: 1,
+            source: "official-zone" as const,
+            lotCount: 0,
+            lots: [],
+          },
+        };
+      }),
     },
   };
 }
@@ -482,7 +513,7 @@ describe("SignauxSelPanel — #3a panneau « Zone active » pinné", () => {
   });
 });
 
-describe("SignauxSelPanel — carte lot enrichie (zone, 4+, superficie, TOD, score honnête)", () => {
+describe("SignauxSelPanel — carte lot enrichie (zone, 4+, superficie, TOD, score factuel)", () => {
   const enrichedLot: LotFeature = {
     type: "Feature",
     geometry: null,
@@ -569,7 +600,7 @@ describe("SignauxSelPanel — carte lot enrichie (zone, 4+, superficie, TOD, sco
     expect(queryByText("Périmètre TOD")).toBeNull();
   });
 
-  it("badge zone cliquable → ouvre le détail de la zone (type dérivé, signaux citants)", async () => {
+  it("badge zone cliquable → ouvre le détail de la zone (type = affectation source, signaux citants)", async () => {
     const { getByText, queryByText, getByTitle } = render(Harness, {
       props: {
         selectedCity: makeCity(),
@@ -585,9 +616,10 @@ describe("SignauxSelPanel — carte lot enrichie (zone, 4+, superficie, TOD, sco
     expect(badge.textContent).toContain("H-431");
 
     await fireEvent.click(badge);
-    // Détail zone ouvert : type dérivé du code (H- → Habitation) + section
-    // signaux. Sélecteur précisé : la chip « Habitation » de l'en-tête de
-    // filtre par type (accordéon Zones) porte le même libellé.
+    // Détail zone ouvert : type = affectation/kind SOURCE (la source sert
+    // kind=Habitation pour H-431), pas dérivé du code. Sélecteur précisé : la
+    // chip « Habitation » de l'en-tête de filtre par affectation source
+    // (accordéon Zones) porte le même libellé.
     expect(queryByText("Habitation", { selector: ".entity-meta-val" })).not.toBeNull();
     expect(queryByText("Signaux citant la zone")).not.toBeNull();
     expect(queryByText("Aucun signal ne cite cette zone.")).not.toBeNull();
@@ -884,6 +916,61 @@ describe("SignauxSelPanel — m7 accordéon Règlement et Normes", () => {
     expect(
       queryByText("Aucun règlement cité par les signaux de cette ville."),
     ).not.toBeNull();
+  });
+});
+
+describe("SignauxSelPanel — reglement bucket on failed signal read", () => {
+  it("should preserve geographic norms when signal reads are unavailable", async () => {
+    const zones = makeZonesResponse(["H-431"]);
+    const { getByTestId, getByText, queryByTestId, queryByText } = render(Harness, {
+      props: {
+        selectedCity: makeCity(),
+        detailNodes: [],
+        detailError: "Projection du vivier indisponible.",
+        zonesResponse: zones,
+        lotsResponse: makeLotsResponse([
+          makeLot("100", { zoneCode: "H-431", normes: { hauteur: "12 m" } }),
+        ]),
+      },
+    });
+    expect(getByTestId("reglements-unavailable").textContent).toContain(
+      "Règlements indisponibles",
+    );
+    expect(getByTestId("reglements-reload-trigger")).toBeTruthy();
+    expect(getByTestId("reglements-bucket-count").textContent).not.toContain("n/d");
+    expect(
+      queryByText("Aucun règlement cité par les signaux de cette ville."),
+    ).toBeNull();
+    expect(queryByText("0 signaux")).toBeNull();
+    expect(queryByTestId("reglement-count")).toBeNull();
+    expect(getByTestId("reglement-normes-hint")).toBeTruthy();
+    expect(getByText("H-431", { selector: ".sel-entity-label" })).not.toBeNull();
+    await fireEvent.click(getByText("H-431", { selector: ".sel-entity-label" }));
+    expect(getByTestId("reglement-normes-grid").textContent).toContain("12 m");
+    expect(getByText("100", { selector: ".sel-entity-label" })).not.toBeNull();
+    expect(getByTestId("reglements-bucket-count").textContent).not.toContain("n/d");
+  });
+
+  it("should keep demo documents when signal counts are unavailable", () => {
+    const { getAllByTestId, getByTestId, queryByText } = render(Harness, {
+      props: {
+        selectedCity: makeCity("sainte-martine", "Sainte-Martine"),
+        detailNodes: [],
+        detailError: "Projection du vivier indisponible.",
+      },
+    });
+    expect(getByTestId("reglements-unavailable")).toBeTruthy();
+    expect(getByTestId("reglements-reload-trigger")).toBeTruthy();
+    expect(getByTestId("reglements-bucket-count").textContent).not.toContain("n/d");
+    expect(queryByText("2019-342")).not.toBeNull();
+    expect(queryByText("Voir le PDF du règlement")).not.toBeNull();
+    expect(
+      queryByText("Aucun règlement cité par les signaux de cette ville."),
+    ).toBeNull();
+    expect(queryByText("0 signaux")).toBeNull();
+    for (const count of getAllByTestId("reglement-count")) {
+      expect(count.textContent).toContain("n/d");
+    }
   });
 });
 
@@ -1354,5 +1441,80 @@ describe("SignauxSelPanel — P01 garde preuve signal (non-régression)", () => 
       "https://exemple.gouv.qc.ca/pv/2026-05.pdf",
     );
     expect(getByTestId("signal-stage-badge")).toBeTruthy();
+  });
+});
+
+describe("SignauxSelPanel — carte signal sans triage ni notes (retrait owner)", () => {
+  it("la fiche ouverte ne rend aucun contrôle de triage ni de notes", async () => {
+    const { getByText, queryByText, queryByTestId, container } = render(Harness, {
+      props: { selectedCity: makeCity(), detailNodes: NODES },
+    });
+
+    await fireEvent.click(getByText("Avis de motion règlement zonage H-431"));
+
+    // La fiche est bien ouverte (contenu lecture seule conservé).
+    expect(queryByText("Premier signal de zonage.")).not.toBeNull();
+    expect(queryByText("Preuve")).not.toBeNull();
+    expect(queryByText("Voir la preuve")).not.toBeNull();
+
+    // Aucun contrôle de triage/classement (panneau SignalFacetControls retiré).
+    expect(queryByTestId("signal-facet-controls")).toBeNull();
+    expect(queryByTestId("show-discarded-row")).toBeNull();
+    expect(queryByTestId("facet-badge-pertinent")).toBeNull();
+    expect(queryByTestId("facet-badge-watching")).toBeNull();
+    expect(queryByTestId("facet-badge-archived")).toBeNull();
+    expect(queryByTestId("facet-badge-changed")).toBeNull();
+    expect(queryByTestId("facet-card-note")).toBeNull();
+    expect(queryByTestId("facet-heads-loading")).toBeNull();
+    expect(queryByTestId("facet-heads-error")).toBeNull();
+    expect(queryByTestId("facet-all-archived")).toBeNull();
+    expect(queryByTestId("discarded-notice")).toBeNull();
+    expect(queryByTestId("facet-conflict-notice")).toBeNull();
+    expect(queryByTestId("facet-reload-error")).toBeNull();
+    expect(queryByTestId("facets-unavailable-note")).toBeNull();
+    expect(container.textContent).not.toContain("Montrer les écartés");
+    expect(container.textContent).not.toContain("Ajouter au panier");
+    expect(container.textContent).not.toContain("Code de motif");
+    expect(container.textContent).not.toContain("Choisir un code");
+    expect(container.textContent).not.toContain("Tous les signaux sont écartés");
+    expect(container.textContent).not.toContain("Chargement du classement");
+
+    // Aucun contrôle de notes (SignalAnnotations retiré de la fiche signal).
+    expect(queryByTestId("entity-annotations")).toBeNull();
+    expect(queryByTestId("annotation-add")).toBeNull();
+    expect(queryByTestId("annotation-new")).toBeNull();
+    expect(container.textContent).not.toContain("Ajouter une note");
+  });
+});
+
+describe("SignauxSelPanel — badge Manuel réservé aux signaux classés par un humain", () => {
+  it("n'affiche pas Manuel sur un signal Non classé vierge (cas Farnham Résolution 2026-418) mais l'affiche sur un classement manuel", () => {
+    const untouched: GraphSignalNode = {
+      ...makeSignal("event-2026-418", "Résolution 2026-418", "Signal vierge non classé."),
+      citySlug: "farnham",
+    };
+    const manual: GraphSignalNode = {
+      ...makeSignal("event-2026-511", "Résolution 2026-511", "Signal classé manuellement."),
+      citySlug: "farnham",
+    };
+    const classementMap = new Map<string, ClassementEntry>([
+      [classementKey(manual.type, manual.id, manual.citySlug), {
+        ...EMPTY_CLASSEMENT_ENTRY,
+        classe: "pertinent",
+        pertinentHeadId: "head-1",
+        pertinentExpectedHeadId: "head-1",
+      }],
+    ]);
+
+    const { container } = render(Harness, {
+      props: { selectedCity: makeCity("farnham", "Farnham"), detailNodes: [untouched, manual], classementMap },
+    });
+
+    const untouchedCard = container.querySelector('[data-signal-node="event-2026-418"]')!;
+    expect(untouchedCard.querySelector('[data-testid="signal-annotation-badge"]')).toBeNull();
+    expect(untouchedCard.textContent).not.toContain("Manuel");
+
+    const manualCard = container.querySelector('[data-signal-node="event-2026-511"]')!;
+    expect(manualCard.querySelector('[data-testid="signal-annotation-badge"]')?.textContent?.trim()).toBe("Manuel");
   });
 });
