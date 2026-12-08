@@ -87,6 +87,15 @@ this file and only add tooling glue on top of it.
 - When replacing a system, DELETE the old code in the same change. No dual paths, no temporary shims kept around "just in case".
 - Backwards-compatibility hacks (renamed `_var` placeholders, `// removed` comments, re-exports for unused types) are forbidden. Delete and move on.
 
+## Environment URLs (MANDATORY)
+
+Canonical hostnames — never guess or derive them, copy them from here:
+
+- prod immo: `https://immo.sent-tech.ca`
+- preprod immo: `https://preprod.immo.sent-tech.ca` (never `immo-preprod.sent-tech.ca`)
+- preprod geo API: `https://api.preprod.geo.sent-tech.ca`
+- auth: `https://auth.sent-tech.ca` (prod), `https://preprod.auth.sent-tech.ca` (preprod)
+
 ## Storage Policy
 - Raw documents (HTML, PDF, transcripts, captures) → **Object Storage** (Scaleway S3-compatible bucket `radar-immobilier-raw`, MinIO locally).
 - Structured metadata & scored entities → **Postgres**.
@@ -100,14 +109,53 @@ this file and only add tooling glue on top of it.
 
 ## Scraping Policy
 - Respect `robots.txt` (with documented exceptions if explicitly required for the radar use case).
+  - **DOCUMENTED EXCEPTION — procès-verbaux (PV) sources, owner decision of 2026-09-20 (issue #723).**
+    `robots.txt` is NOT fetched and NOT evaluated at run time by the PV adapter, and that is deliberate,
+    not an omission. Reason, in the owner's terms: radar-immobilier is a specialised alerting tool over a
+    bounded list of municipal council documents, not a search engine reindexing sites every night.
+    The decision is UNCONDITIONAL — it was taken as recorded here, and the measures listed below
+    accompany it; they are not conditions attached to it, and an agent does not add any.
+    Accompanying measures, stated as they actually stand on 2026-09-20:
+    (1) the collection window now bounds a run in practice — an undatable document is still KEPT by
+    `filterPvByWindow` (a new PV may legitimately carry no date), but far fewer documents are undatable:
+    on the measured drummondville index, 240 of 496 links before the fix, 56 after, and a FIRST run goes
+    from 255 documents to 73;
+    (2) a document an earlier run already collected is NOT downloaded again, and is not probed either
+    — no GET and no HEAD. The run READS every city's index, which is the daily check for a new
+    document, and downloads only the differential. A published procès-verbal does not change, so
+    whether a stored document has been updated is a question the cycle does not ask (owner decision of
+    the same day). The memory is a cumulative per-source state
+    (`runs/{source}/collected-urls.jsonl`) that never shrinks, so a night with nothing new erases
+    nothing. In force on BOTH callers: the `radar-refresh-pv` CronJob (the scheduled cycle) and the
+    on-demand `worker-live` mass scrape. Measured on drummondville: one night went from 1 index
+    request + 255 document downloads to 1 index request and nothing else;
+    (3) requests are spaced on the live-scrape path — `runLiveScrape` gives the adapter
+    `PV_MIN_REQUEST_INTERVAL_MS` and the adapter then spaces its index page, sitemap, session pages and
+    documents alike. The adapter's own default is `0`, and the pipeline executor path
+    (`adapter-registry.ts`) does not set it yet.
+    Scope and limits of record: 15 of the 553 PV hosts `Disallow` a directory that can hold PV
+    (inventory of 2026-09-20); for `www.saint-henri.ca` all 397 PV are under a disallowed
+    `/wp-content/uploads/`. That is a fact on file, not a run-time gate. Reopening this decision is the
+    owner's, not an agent's. Code anchor: `PV_ROBOTS_TXT_CONSULTED` in `proces-verbaux-generic.ts`.
 - Rate-limit aggressively : at most 1 req / 2 s by default per source, more conservative for small municipal sites.
-- Identify the user-agent honestly (`radar-immobilier/0.x (+contact)`); anti-detect via Obscura is for reliability, not deception.
+  - Held in code on the live-scrape path rather than in each caller's goodwill: the PV adapter spaces
+    every request it makes — index page, sitemap, session pages, documents (`minRequestIntervalMs`) —
+    when the caller sets that interval, which `runLiveScrape` does on the real network. Before
+    2026-09-20 the adapter documented the limit as "the caller's responsibility"; the refresh path
+    (`refresh-run.ts`) did pace its DOCUMENT fetches, no caller paced the INDEX fetch, and the pipeline
+    executor path still paces nothing.
+- Identify the user-agent truthfully (`radar-immobilier/0.x (+contact)`); anti-detect via Obscura is for reliability, not deception.
 - Cache raw payloads in S3 to avoid re-fetching during dev / tests.
 
 ## Language Policy
 - All code, comments, commits, PR titles, API schemas, error messages: **English**.
 - All Markdown / spec / rules files: **English**.
 - Discuss with the user in **French** (or English if requested).
+
+## Naming of People and Roles (MANDATORY — owner decision 2026-11-03)
+- Refer to the client as **Chaperon Immobilier**, never by a person's first name ("Steve").
+- Refer to the product role as **Product Owner**, never by a person's first name ("Farid"), except in a specific case that requires the named person (for example an account, an access grant or a direct invitation).
+- Applies to every new artifact, report, decision dossier, spec, brief, PR, issue, UI copy and message to the owner. Existing historical documents are not rewritten unless the owner asks.
 
 ## Multi-agent Policy
 - This file is the single source of truth. Agent-specific pointers (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`) reference it and only add per-tool glue.
@@ -127,6 +175,11 @@ human baseline (e.g. a manual ChatGPT run) — for the demo or anywhere else.
 - **Honest reporting**: "we do better" must be proven by the frozen metrics + sources; if the human is better on a metric, say so.
 - Reference methodology: `docs/spec/SPEC_EVOL_DEMO_FINDINGS.md`.
 
+## Production CD Only (MANDATORY)
+- Never apply, patch, edit, or delete Kubernetes objects in production (`radar-immobilier`) manually outside a declared GitHub Actions CD workflow (`deploy/ci/prod-cd-paths.json`, checked in CI by `deploy/ci/check-prod-cd-paths.mjs`).
+- Every new production manifest under `deploy/` MUST declare its owning CD workflow in `deploy/ci/prod-cd-paths.json` before merge.
+- Only break-glass exceptions with explicit Product Owner GO, pre-apply `kubectl diff`, and same-day recording plus planned CD return in `docs/operator/manual-operations-log.md` are allowed. See `docs/runbooks/prod-promotion.md`.
+
 ## Other Rules Files
 - `rules/workflow.md` — branching, commits, PR, orchestration.
 - `rules/conductor.md` — conductor orchestration, fixed UAT ports, multi-agent lane registry, `conductor-report`.
@@ -135,6 +188,7 @@ human baseline (e.g. a manual ChatGPT run) — for the demo or anywhere else.
 - `rules/security.md` — secrets, SAST, container scanning, vulnerability register.
 - `rules/sources.md` — radar-specific scraping etiquette and source adapter contract.
 - `rules/scoring.md` — radar-specific scoring transparency.
+- `rules/llm-costs.md` — LLM accounts held by the cluster mesh, detection on subscription seats only (no pay-per-token fallback), Muse Wonder as preferred alternative, and the benchmark v11 cost/recall reference.
 
 ## WARNING — Most-Violated Rules (review before any change)
 - VERIFY BRANCH before any work: `git branch --show-current` should NOT be `main`.
