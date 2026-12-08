@@ -36,7 +36,8 @@ export interface ExchangeHttpOptions {
  * retry, no redirect following, no broader-scope fallback.
  *
  * Refusals: `exchange_redirect_refused`, `exchange_response_too_large`,
- * `exchange_http_error:<status>`, `exchange_invalid_response`,
+ * `exchange_http_error:<status>` (`:code` suffix on 4xx with a closed-list
+ * OAuth `error` body — never `error_description`), `exchange_invalid_response`,
  * `exchange_refresh_token_refused`.
  */
 export async function requestTokenExchange(
@@ -83,7 +84,7 @@ export async function requestTokenExchange(
     throw new Error("exchange_redirect_refused");
   }
   const text = await readExchangeResponse(res, maxBytes);
-  if (!res.ok) throw new Error(`exchange_http_error:${res.status}`);
+  if (!res.ok) throw new Error(`exchange_http_error:${res.status}${exchangeErrorSuffix(res.status, text)}`);
   let payload: Record<string, unknown>;
   try {
     payload = JSON.parse(text) as Record<string, unknown>;
@@ -118,4 +119,35 @@ export async function requestTokenExchange(
 
 function asScope(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+/**
+ * Closed OAuth error codes (RFC 6749 §5.2 plus the RFC 8693 token-exchange
+ * `invalid_target`): the only body values ever appended to
+ * `exchange_http_error:<status>`. Anything else — unknown code, non-JSON
+ * body, non-4xx status — keeps the bare status, and `error_description` is
+ * never copied (it may carry IdP internals).
+ */
+const EXCHANGE_ERROR_CODES: ReadonlySet<string> = new Set([
+  "invalid_request",
+  "invalid_client",
+  "invalid_grant",
+  "unauthorized_client",
+  "unsupported_grant_type",
+  "invalid_scope",
+  "invalid_target",
+]);
+
+function exchangeErrorSuffix(status: number, body: string): string {
+  if (status < 400 || status >= 500) return "";
+  let payload: unknown;
+  try {
+    payload = JSON.parse(body);
+  } catch {
+    return "";
+  }
+  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) return "";
+  const code = (payload as Record<string, unknown>)["error"];
+  if (typeof code !== "string" || !EXCHANGE_ERROR_CODES.has(code)) return "";
+  return `:${code}`;
 }
