@@ -156,6 +156,34 @@ describe("fine signal metadata on PostgreSQL", () => {
       .toMatchObject({ pertinent: 0, non_classe: 1 });
   });
 
+  it("should still count the MCP class after an old manual deselection without an active head", async () => {
+    const f = await workspaceFixture();
+    const [node] = await f.db.insert(graphNodes).values({ id: randomUUID(), citySlug: "metadata-mcp-history",
+      type: "Signal", label: "Projet de zonage résidentiel", props }).returning();
+    await f.db.transaction((tx) => bumpGraphSourceRevision(tx, node!.citySlug));
+    // AI annotation pertinent — would be suppressed by a later manual history.
+    await writeClassAnnotation(f.db, { citySlug: node!.citySlug, nodeType: "Signal", nodeId: node!.id,
+      classe: "pertinent", reason: "Synthetic AI class", source: "ai", model: "synthetic", effort: "medium",
+      promptId: "test", promptSha256: "a".repeat(64), inputSha256: "b".repeat(64), pipelineRunId: "test" });
+    const target = { citySlug: node!.citySlug, type: "Signal" as const, id: node!.id };
+    // Old manual deselection — inactive history, no active head, AI suppressed.
+    await writeScopedPersonalFacet(f.db, f.contributor.sub, f.workspaceId,
+      { action: "deselect", basket: "pertinent", target, expectedHeadId: null,
+        displayedFingerprint: targetFingerprint(node!), commandKey: randomUUID() });
+    // Without MCP, the signal is non_classe (AI suppressed by manual history).
+    expect((await readSignalMetadata(f.db, f.contributor.sub, f.workspaceId, filter)).classCounts)
+      .toMatchObject({ pertinent: 0, non_classe: 1, a_surveiller: 0 });
+    // MCP classification still applies even though manual history exists, like scoped-by-city.
+    await f.db.execute(sql`INSERT INTO signal_mcp_events
+      (workspace_id, actor_id, scope, city_slug, node_type, node_id, kind, source,
+        model, client_id, oauth_sub, validation, classe, reason, previous_version)
+      VALUES (${f.workspaceId}, ${f.contributor.id}, 'personal', ${node!.citySlug}, 'Signal', ${node!.id},
+        'class', 'mcp', 'synthetic', 'synthetic-client', 'synthetic-oauth',
+        'auto', 'pertinent', 'Synthetic MCP class', 'v1')`);
+    expect((await readSignalMetadata(f.db, f.contributor.sub, f.workspaceId, filter)).classCounts)
+      .toMatchObject({ pertinent: 1, non_classe: 0 });
+  });
+
   it("should version the HTTP contract explicitly and preserve the old reader", async () => {
     const f = await workspaceFixture();
     await f.db.insert(graphNodes).values({ id: "http", citySlug: "metadata-http", type: "Signal",
