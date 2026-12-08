@@ -197,6 +197,83 @@ describe("30-day signal reannotation", () => {
     expect(gate.stats()).toMatchObject({ documents: 1, refused: 1 });
   });
 
+  it("caps distinct fallback documents and serializes fallback calls during runReannotation", async () => {
+    const gate = createRefreshFallbackGate({ maxDocuments: 2, concurrency: 1 });
+    let fallbackActive = 0;
+    let peakFallbackActive = 0;
+    const fallbackCalls: string[] = [];
+    const policy = createRefreshModelPolicy({
+      primary,
+      fallback,
+      primaryQualityAttempts: 1,
+      forceFallback: false,
+      timeoutMs: 1000,
+      fallbackGate: gate,
+      createClient: (model) => ({
+        mode: "mesh",
+        provider: model.provider,
+        model: model.model,
+        async generateJson(request) {
+          if (model.provider === "openai") throw Object.assign(new Error("quota exceeded"), { status: 429 });
+          fallbackActive += 1;
+          peakFallbackActive = Math.max(peakFallbackActive, fallbackActive);
+          fallbackCalls.push(model.model);
+          try {
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            await request.validateResponse?.(JSON.stringify({
+              classe: "pertinent",
+              reason: "Residential project",
+              reasonCode: "P-DENSITE",
+              ambiguous: false,
+            }));
+            return { status: "completed", mode: "mesh", provider: model.provider, model: model.model, audit: {} };
+          } finally {
+            fallbackActive -= 1;
+          }
+        },
+      }),
+    });
+    const writes: ReannotationWrite[] = [];
+    const repo: ReannotationRepository = {
+      list: async () => [
+        { ...signal, id: "act-1", props: { n: 1 }, sourceRef: "doc-a" },
+        { ...signal, id: "act-2", props: { n: 2 }, sourceRef: "doc-a" },
+        { ...signal, id: "act-3", props: { n: 3 }, sourceRef: null },
+        { ...signal, id: "act-4", props: { n: 4 }, sourceRef: "doc-b" },
+        { ...signal, id: "act-5", props: { n: 5 }, sourceRef: "doc-c" },
+      ],
+      annotation: async () => undefined,
+      write: async (input) => { writes.push(input); return "written"; },
+    };
+    const report = await runReannotation({
+      repository: repo,
+      prompt,
+      primary,
+      fallback,
+      concurrency: 2,
+      apply: true,
+      now,
+      pipelineRunId: "reannotate-cap-run",
+      classify: createReannotationClassifier(policy, prompt, undefined, reannotationFallbackUnit),
+    });
+    expect(peakFallbackActive).toBe(1);
+    expect(fallbackCalls).toHaveLength(3);
+    expect(writes.map((entry) => entry.nodeId).sort()).toEqual(["act-1", "act-2", "act-3"]);
+    expect(report).toMatchObject({
+      candidates: 5,
+      processed: 5,
+      classified: 3,
+      written: 3,
+      failed: 2,
+    });
+    expect(report.failures.map((entry) => ({ nodeId: entry.nodeId, code: entry.code })).sort((a, b) =>
+      a.nodeId.localeCompare(b.nodeId))).toEqual([
+      { nodeId: "act-4", code: "REFRESH_FALLBACK_CAP" },
+      { nodeId: "act-5", code: "REFRESH_FALLBACK_CAP" },
+    ]);
+    expect(gate.stats()).toEqual({ maxDocuments: 2, concurrency: 1, documents: 2, refused: 2, peakInFlight: 1 });
+  });
+
   it("derives the fallback unit from refs docSha, then sourceRef, then the act", () => {
     const base = { ...signal, id: "act-9", sourceRef: null, props: {} };
     expect(reannotationFallbackUnit({ ...base, props: { refs: [{ docSha: "  " }, { docSha: " doc-a " }] } }))
