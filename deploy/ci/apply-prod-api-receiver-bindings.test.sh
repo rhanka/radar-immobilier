@@ -50,10 +50,23 @@ if [[ "$*" == *"patch deploy radar-api"* ]]; then
     const c = cs.find((x) => x && x.name === "api");
     if (!c) { console.error("fake kubectl: container api absent"); process.exit(1); }
     for (const op of patch) {
+      if (!/^\/spec\/template\/spec\/containers\/[0-9]+\/env(\/([0-9]+|-))?$/.test(op.path)) {
+        console.error("fake kubectl: unexpected patch path " + op.path); process.exit(1);
+      }
       const m = /\/env(?:\/(\d+|-))?$/.exec(op.path);
-      if (!m) { console.error("fake kubectl: unexpected patch path " + op.path); process.exit(1); }
-      if (op.op === "add" && m[1] === "-") { c.env.push(op.value); }
-      else if (op.op === "replace") { c.env[Number(m[1])] = op.value; }
+      if (op.op === "add" && m[1] === undefined) {
+        if (c.env !== undefined) { console.error("fake kubectl: whole-array env add but env present"); process.exit(1); }
+        if (!Array.isArray(op.value)) { console.error("fake kubectl: whole-array env add needs an array"); process.exit(1); }
+        c.env = op.value;
+      }
+      else if (op.op === "add" && m[1] === "-") {
+        if (!Array.isArray(c.env)) { console.error("fake kubectl: cannot append to absent env (RFC 6902 needs the parent)"); process.exit(1); }
+        c.env.push(op.value);
+      }
+      else if (op.op === "replace") {
+        if (!Array.isArray(c.env)) { console.error("fake kubectl: cannot replace in absent env"); process.exit(1); }
+        c.env[Number(m[1])] = op.value;
+      }
       else { console.error("fake kubectl: unexpected op " + op.op); process.exit(1); }
     }
     fs.writeFileSync(process.argv[1], JSON.stringify(live));
@@ -70,17 +83,17 @@ exit 99
 EOF
 chmod +x "$TMP/bin/kubectl"
 
-write_live() { # $1 = state dir; stdin = env JSON array
+write_live() { # $1 = state dir; stdin = env JSON array, or the literal ABSENT for no env field
   local dir="$1"
   node -e '
     const fs = require("fs");
-    const env = JSON.parse(fs.readFileSync(0, "utf8"));
+    const raw = fs.readFileSync(0, "utf8").trim();
+    const container = { name: "api", image: process.env.PINNED };
+    if (raw !== "ABSENT") container.env = JSON.parse(raw);
     fs.writeFileSync(process.argv[1] + "/live.json", JSON.stringify({
       apiVersion: "apps/v1", kind: "Deployment",
       metadata: { name: "radar-api", namespace: "radar-immobilier" },
-      spec: { template: { spec: { containers: [
-        { name: "api", image: process.env.PINNED, env },
-      ] } } },
+      spec: { template: { spec: { containers: [ container ] } } },
     }));
   ' "$dir" < /dev/stdin
 }
@@ -108,7 +121,7 @@ if FAKE_KUBECTL_STATE="$S1" KUBECTL="$TMP/bin/kubectl" bash "$SCRIPT" "$ROOT" >"
     const live = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
     const names = process.env.RECEIVER_NAMES.trim().split(/\s+/);
     const c = live.spec.template.spec.containers.find((x) => x.name === "api");
-    const badPath = patch.some((op) => !/\/env(\/(\d+|-))?$/.test(op.path));
+    const badPath = patch.some((op) => !/^\/spec\/template\/spec\/containers\/[0-9]+\/env(\/([0-9]+|-))?$/.test(op.path));
     const touchesImage = JSON.stringify(patch).includes("\"image\"");
     const missing = names.filter((n) => !c.env.some((e) => e.name === n &&
       e.valueFrom && e.valueFrom.configMapKeyRef && e.valueFrom.configMapKeyRef.key === n));
@@ -196,6 +209,63 @@ if ! grep -Fq "39-mcp-receiver-config" "$SCRIPT" && ! grep -Eq "apply\s+(-f|k)" 
   ok "script never applies any manifest (no 39 reference, no apply)"
 else
   bad "script references a manifest apply"
+fi
+
+# 7. Container without any env field: single whole-array add, strict fake applies it.
+S7="$TMP/s7"; mkdir -p "$S7"
+echo "ABSENT" | write_live "$S7"
+if FAKE_KUBECTL_STATE="$S7" KUBECTL="$TMP/bin/kubectl" bash "$SCRIPT" "$ROOT" >"$S7/out.txt" 2>&1 \
+  && [ "$(jq -r 'length' "$S7/patch.json")" = "1" ] \
+  && jq -e '.[0].op == "add" and .[0].path == "/spec/template/spec/containers/0/env" and (.[0].value | length == 17)' "$S7/patch.json" >/dev/null \
+  && [ "$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).spec.template.spec.containers[0].env.length)' "$S7/live.json")" = "17" ]; then
+  ok "absent env field heals with one whole-array add (strict fake accepts)"
+else
+  bad "absent env ($(cat "$S7/out.txt" 2>/dev/null))"
+fi
+
+# 8. Reordered object keys in live env: field compare sees no drift, no patch.
+S8="$TMP/s8"; mkdir -p "$S8"
+{ receiver_env_json | node -e '
+    const fs = require("fs");
+    const recv = JSON.parse(fs.readFileSync(0, "utf8"));
+    const reordered = recv.map((e) => ({ valueFrom: { configMapKeyRef:
+      { optional: e.valueFrom.configMapKeyRef.optional, key: e.valueFrom.configMapKeyRef.key, name: e.valueFrom.configMapKeyRef.name } }, name: e.name }));
+    console.log(JSON.stringify(reordered));
+  '; } | write_live "$S8"
+if FAKE_KUBECTL_STATE="$S8" KUBECTL="$TMP/bin/kubectl" bash "$SCRIPT" "$ROOT" >"$S8/out.txt" 2>&1 \
+  && [[ ! -f "$S8/patch.json" ]] \
+  && grep -Fq "up-to-date" "$S8/out.txt"; then
+  ok "reordered keys trigger no patch (field-by-field compare)"
+else
+  bad "reordered keys ($(cat "$S8/out.txt" 2>/dev/null))"
+fi
+
+# 9. Manifest without MCP_SIGNAL_SEARCH_ENABLED is refused before any patch.
+S9="$TMP/s9"; mkdir -p "$S9/root/deploy/k8s"
+grep -v "MCP_SIGNAL_SEARCH_ENABLED" "$ROOT/deploy/k8s/30-api.yaml" > "$S9/root/deploy/k8s/30-api.yaml"
+node -e 'console.log(JSON.stringify([{ name: "NODE_OPTIONS", value: "--max-old-space-size=640" }]))' | write_live "$S9"
+if FAKE_KUBECTL_STATE="$S9" KUBECTL="$TMP/bin/kubectl" bash "$SCRIPT" "$S9/root" >"$S9/out.txt" 2>&1; then
+  bad "manifest without MCP_SIGNAL_SEARCH_ENABLED accepted"
+elif [[ ! -f "$S9/patch.json" ]] && grep -Fq "MCP_SIGNAL_SEARCH_ENABLED absent" "$S9/out.txt"; then
+  ok "manifest without MCP_SIGNAL_SEARCH_ENABLED refused before patch"
+else
+  bad "signal refusal ($(cat "$S9/out.txt" 2>/dev/null))"
+fi
+
+# 10. Optional flag drift is replaced in place, never duplicated.
+S10="$TMP/s10"; mkdir -p "$S10"
+{ receiver_env_json | node -e '
+    const fs = require("fs");
+    const recv = JSON.parse(fs.readFileSync(0, "utf8"));
+    recv[0].valueFrom.configMapKeyRef.optional = false;
+    console.log(JSON.stringify(recv));
+  '; } | write_live "$S10"
+if FAKE_KUBECTL_STATE="$S10" KUBECTL="$TMP/bin/kubectl" bash "$SCRIPT" "$ROOT" >"$S10/out.txt" 2>&1 \
+  && [ "$(jq '[.[] | select(.op=="replace")] | length' "$S10/patch.json")" = "1" ] \
+  && [ "$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).spec.template.spec.containers[0].env.filter((e)=>e.name==="MCP_SIGNAL_SEARCH_ENABLED").length)' "$S10/live.json")" = "1" ]; then
+  ok "optional drift replaced in place, never duplicated"
+else
+  bad "optional drift ($(cat "$S10/out.txt" 2>/dev/null))"
 fi
 
 echo "apply-prod-api-receiver-bindings.test.sh: $PASS passed, $FAIL failed"
