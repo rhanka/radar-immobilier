@@ -23,12 +23,11 @@
  * over the candidate.
  */
 import {
-  buildNodeRow,
-  mergeNodeRows,
+  countCompleteSignals,
+  evaluateProjectionGuards,
   findMissingBusinessProperties,
   findMissingSourceRefs,
-  countCompleteSignals,
-  graphifyGraphSchema,
+  prepareCityProjection,
   type BusinessPropertyRegression,
   type SourceRefRegression,
 } from "./graph-store.js";
@@ -72,7 +71,7 @@ export interface CandidatePreflightResult {
  * @param citySlug        City scope (injected on candidate nodes, as the projection does).
  * @param beforeRows      Current PG node snapshot for this city ({id, type, props}).
  * @param graphJson       The candidate (parsed graph/<city>/latest.json).
- * @param intendedRemovals Node ids removed ON PURPOSE (exempt from gate 1), as upsertGraphAtomic.
+ * @param intendedRemovals Node ids removed ON PURPOSE (out of the guard baseline), as upsertGraphAtomic.
  */
 export function predictProjectionAbort(
   citySlug: string,
@@ -80,39 +79,33 @@ export function predictProjectionAbort(
   graphJson: unknown,
   intendedRemovals: ReadonlySet<string> = new Set(),
 ): CandidatePreflightResult {
-  const parsed = graphifyGraphSchema.parse(graphJson);
-  const nodeRows = mergeNodeRows(parsed.nodes.map((n) => buildNodeRow(n, citySlug)));
+  // SHARED projection shape: schema parse, node/edge row builders, duplicate
+  // collapse AND the severed-source materialization (a Signal/DesignationEvent
+  // whose source was severed by the projection gets its conforming ref rebuilt
+  // from its edge evidence) — exactly the rows the real projection writes.
+  const { nodeRows } = prepareCityProjection(citySlug, graphJson);
 
-  // Gate 1 — business-property regression (upsertGraphAtomic step 4). Same call,
-  // same args: current snapshot as "before", candidate node rows as "after".
-  const propertyRegressions = findMissingBusinessProperties(
-    beforeRows.map((row) => ({ id: row.id, props: row.props })),
-    nodeRows,
-    citySlug,
-    intendedRemovals,
-  );
+  // Nodes deleted ON PURPOSE are out of the guard baseline (as upsertGraphAtomic's
+  // baselineExcludeIds): their disappearance is intended, not a silent data loss.
+  const baselineRows =
+    intendedRemovals.size > 0 ? beforeRows.filter((row) => !intendedRemovals.has(row.id)) : beforeRows;
 
-  // Gate 3 — source-ref provenance regression (upsertGraphAtomic, after gate1).
-  // Same call, same args: a node's existing source docSha must not disappear.
-  const sourceRefRegressions = findMissingSourceRefs(
-    beforeRows.map((row) => ({ id: row.id, props: row.props })),
-    nodeRows,
-    citySlug,
-    intendedRemovals,
-  );
+  // SHARED guard verdict: gates 1 + 3 + 2 in one evaluator, the same pure path
+  // the city-key repair's "before" verdict uses (evaluateProjectionGuards).
+  // REPLACE makes the post-projection city node set == the candidate, so gate 2
+  // is evaluated with the candidate rows as the projected state. wouldAbort is
+  // this verdict — it cannot drift from the shared gate sequencing.
+  const verdict = evaluateProjectionGuards(citySlug, baselineRows, nodeRows);
+  const wouldAbort = verdict.verdict === "refused";
 
-  // Gate 2 — completeness regression (upsertGraphAtomic step 5). REPLACE makes
-  // the post-projection city node set == the candidate, so completeAfter is
-  // counted over the candidate directly. countCompleteSignals filters to
-  // SIGNAL_NODE_TYPES internally, matching the guard's after-query filter.
-  const completeBefore = countCompleteSignals(
-    beforeRows.map((r) => ({ type: r.type, props: r.props })),
-    { ignoreProvisional: true },
-  );
-  const completeAfter = countCompleteSignals(
-    nodeRows.map((r) => ({ type: r.type, props: r.props })),
-    { ignoreProvisional: true },
-  );
+  // Detail views of the SAME evaluation for the operator report: the evaluator
+  // returns only a verdict, so the pure sub-guards are called over the identical
+  // inputs to expose the per-gate findings (they cannot disagree: same rows,
+  // same functions). Same calls as before, now over the materialized rows.
+  const propertyRegressions = findMissingBusinessProperties(baselineRows, nodeRows, citySlug);
+  const sourceRefRegressions = findMissingSourceRefs(baselineRows, nodeRows, citySlug);
+  const completeBefore = countCompleteSignals(baselineRows, { ignoreProvisional: true });
+  const completeAfter = countCompleteSignals(nodeRows, { ignoreProvisional: true });
   const completenessRegression = completeAfter < completeBefore;
 
   const reasons: string[] = [];
@@ -143,10 +136,7 @@ export function predictProjectionAbort(
 
   return {
     citySlug,
-    wouldAbort:
-      propertyRegressions.length > 0 ||
-      sourceRefRegressions.length > 0 ||
-      completenessRegression,
+    wouldAbort,
     propertyRegressions,
     sourceRefRegressions,
     completeBefore,
