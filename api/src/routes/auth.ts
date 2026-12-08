@@ -30,12 +30,21 @@ import {
   exchangeCode,
   fetchDiscovery,
   verifyAccessToken,
+  verifyExchangedSearchToken,
   verifyIdToken,
   type FetchLike,
   type OidcDiscovery,
 } from "../services/auth/oidc.js";
+import {
+  isStrictArmingInvalid,
+  isStrictSearchRequest,
+  isStrictWiringComplete,
+  strictRequestPath,
+} from "../artifacts/strict-receiver.js";
 import type { Database } from "../db/client.js";
 import { accountUsers, accountInvitations } from "../db/schema.js";
+import { readerLoginReturn } from "../artifacts/reader-login-return.js";
+import { reconcilePreprodSub } from "../admission/jit.js";
 
 /** Transient cookie holding the per-login flow state until the callback. */
 const FLOW_COOKIE_NAME = "radar_oauth_flow";
@@ -56,6 +65,13 @@ export interface AuthRouteOptions {
    * backward compatibility for tests without DB).
    */
   db?: Database;
+  /**
+   * Lot I1 (R1): trusted OIDC issuers for JIT reconciliation of the preprod
+   * sub by verified email at login. When set (and non-empty) with `db`, the
+   * callback links a prod-approved user before enrollment. Absent/empty keeps
+   * the historical behaviour (JIT disabled).
+   */
+  admissionTrustedIssuers?: string[];
 }
 
 /** Is the request a browser navigation (vs. an XHR/fetch from the SPA)? */
@@ -138,6 +154,8 @@ async function maybeSlideSession(
     sub: session.sub,
     ...(session.name !== undefined ? { name: session.name } : {}),
     ...(session.email !== undefined ? { email: session.email } : {}),
+    ...(session.emailVerified !== undefined ? { emailVerified: session.emailVerified } : {}),
+    ...(session.idpIssuer !== undefined ? { idpIssuer: session.idpIssuer } : {}),
     ...(session.iat0 !== undefined ? { iat0: session.iat0 } : {}),
   };
   await signAndSetSessionCookie(c, auth, claims, nowMs);
@@ -163,9 +181,9 @@ export function authRoute(
   /**
    * Mint and set the RP session cookie for an authenticated user.
    *
-   * IMPORTANT: this is called for EVERY authenticated user, including those
-   * whose account status is `pending`/`rejected`/`suspended`. Previously the
-   * callback redirected non-approved users to `/pending` (or `/rejected`)
+   * Non-approved users keep a session for `/me` to render their account status.
+   * Protected routes still require approval. Previously the callback
+   * redirected non-approved users to `/pending` (or `/rejected`)
    * WITHOUT setting the session cookie. The SPA then probed `/api/v1/auth/me`,
    * got `authenticated:false` (no cookie), and the auth guard bounced back to
    * `/login` — which the IdP silently re-authorized — producing an infinite
@@ -173,10 +191,7 @@ export function authRoute(
    * report `authenticated:true` + the real `status`, so the SPA renders the
    * static Pending/Rejected screen instead of looping.
    */
-  async function mintSessionCookie(
-    c: Context,
-    claims: { sub: string; name?: string; email?: string },
-  ): Promise<void> {
+  async function mintSessionCookie(c: Context, claims: SessionClaims): Promise<void> {
     // First mint: no `iat0` passed → signSession anchors it to the current iat.
     await signAndSetSessionCookie(c, auth, claims, nowFn());
   }
@@ -191,7 +206,8 @@ export function authRoute(
       return c.json({ error: "idp_unreachable", detail: String(e) }, 502);
     }
 
-    const flow = createAuthFlowState();
+    const returnTo = readerLoginReturn(c.req.query("returnTo"), auth.appBaseUrl);
+    const flow = { ...createAuthFlowState(), ...(returnTo ? { returnTo } : {}) };
     // Stash the flow state (state/nonce/PKCE verifier) in a short-lived,
     // HttpOnly cookie; it is consumed and cleared at the callback.
     setCookie(c, FLOW_COOKIE_NAME, JSON.stringify(flow), {
@@ -258,7 +274,7 @@ export function authRoute(
     // The flow cookie is single-use regardless of outcome.
     deleteCookie(c, FLOW_COOKIE_NAME, { path: "/" });
 
-    let flow: { state: string; nonce: string; codeVerifier: string };
+    let flow: { state: string; nonce: string; codeVerifier: string; returnTo?: string };
     try {
       flow = JSON.parse(flowRaw);
     } catch {
@@ -302,18 +318,38 @@ export function authRoute(
       return c.json({ error: "id_token_invalid", detail: String(e) }, 401);
     }
 
-    // Claims carried in the RP session cookie. Built once and reused for both
-    // the success path and the not-yet-approved paths (so the cookie is always
-    // set — see mintSessionCookie's note on the ping-pong bug).
+    // Claims carried in the RP session cookie. Built once and reused for the
+    // success path and the non-approved paths (limited session for the status
+    // screen — see mintSessionCookie's note on the ping-pong bug).
     const sessionClaims = {
       sub: user.sub,
       ...(user.name !== undefined ? { name: user.name } : {}),
       ...(user.email !== undefined ? { email: user.email } : {}),
+      // Lot I1: carry the login-time verification so the reader opening flow
+      // can JIT-reconcile before getRights without re-contacting the IdP.
+      ...(user.emailVerified === true ? { emailVerified: true as const } : {}),
+      ...(typeof user.iss === "string" ? { idpIssuer: user.iss } : {}),
     };
 
     // Enrollment: create or look up the account when DB is available.
     // When db is absent (tests without DB), skip enrollment (fail-open).
     if (options.db) {
+      // Lot I1 (R1/b): JIT reconciliation BEFORE enrollment, so a user
+      // approved in prod — unknown in preprod, different sub — links (or is
+      // created approved) instead of landing pending. JIT never blocks: it
+      // only links, and enrollment below decides the landing.
+      if (options.admissionTrustedIssuers && options.admissionTrustedIssuers.length > 0) {
+        await reconcilePreprodSub(
+          options.db,
+          {
+            sub: user.sub,
+            ...(user.email !== undefined ? { email: user.email } : {}),
+            emailVerified: user.emailVerified === true,
+            issuer: user.iss,
+          },
+          { trustedIssuers: options.admissionTrustedIssuers, now: nowFn },
+        );
+      }
       const existing = await options.db
         .select()
         .from(accountUsers)
@@ -322,29 +358,33 @@ export function authRoute(
 
       if (existing.length === 0) {
         // First login: create account. Auto-approve for the designated admin
-        // or for users with a pending invitation matching their email.
+        // or for users with a valid (pending, unexpired) invitation matching
+        // their email. Only the retained invitation is consumed, by its id.
         const isAdmin = user.email === "admin@sent-tech.ca";
 
         // Check invitation by email
-        let hasInvitation = false;
+        let validInvitation: RetainedInvitation | null = null;
         if (!isAdmin && user.email) {
           const invitations = await options.db
             .select()
             .from(accountInvitations)
-            .where(eq(accountInvitations.email, user.email))
-            .limit(1);
-          hasInvitation = invitations.some((inv) => inv.status === "pending");
+            .where(eq(accountInvitations.email, user.email));
+          validInvitation = pickValidInvitation(
+            invitations as RetainedInvitation[],
+            nowFn(),
+          );
 
-          if (hasInvitation) {
-            // Mark invitation as accepted
+          if (validInvitation) {
+            // Mark ONLY the retained invitation as accepted (by id — never
+            // by email, which would also consume revoked/expired rows).
             await options.db
               .update(accountInvitations)
               .set({ status: "accepted", acceptedAt: new Date(nowFn()) })
-              .where(eq(accountInvitations.email, user.email));
+              .where(eq(accountInvitations.id, validInvitation.id));
           }
         }
 
-        const autoApproved = isAdmin || hasInvitation;
+        const autoApproved = isAdmin || validInvitation !== null;
         await options.db.insert(accountUsers).values({
           sub: user.sub,
           email: user.email ?? null,
@@ -363,40 +403,42 @@ export function authRoute(
         const account = existing[0]!;
 
         if (account.status !== "approved") {
-          // A pending invitation for this email is an explicit admin decision
-          // and PRIMES over any non-approved status — including
-          // `rejected`/`suspended`. Without this, a stale negative
-          // `account_users.status` would shadow a fresh invitation (the login
-          // reads account status, not the invitation), so the invitee would
-          // land on /rejected despite being re-invited.
-          let hasInvitation = false;
-          if (user.email) {
-            const invitations = await options.db
-              .select()
-              .from(accountInvitations)
-              .where(eq(accountInvitations.email, user.email))
-              .limit(1);
-            hasInvitation = invitations.some((inv) => inv.status === "pending");
-          }
+          // Only `pending`/`invited` accounts can be auto-approved by a valid
+          // invitation. A `suspended`/`rejected` account is NEVER reactivated
+          // by an invitation: only an explicit admin status change reactivates
+          // it. Revoked/expired invitations are ignored, and only the retained
+          // invitation is consumed, by its id.
+          if (account.status === "pending" || account.status === "invited") {
+            let validInvitation: RetainedInvitation | null = null;
+            if (user.email) {
+              const invitations = await options.db
+                .select()
+                .from(accountInvitations)
+                .where(eq(accountInvitations.email, user.email));
+              validInvitation = pickValidInvitation(
+                invitations as RetainedInvitation[],
+                nowFn(),
+              );
+            }
 
-          if (hasInvitation && user.email) {
-            const now = new Date(nowFn());
-            await options.db
-              .update(accountUsers)
-              .set({ status: "approved", approvedAt: now, approvedBy: "invitation" })
-              .where(eq(accountUsers.sub, user.sub));
-            await options.db
-              .update(accountInvitations)
-              .set({ status: "accepted", acceptedAt: now })
-              .where(eq(accountInvitations.email, user.email));
-            // continue to session minting (approved)
-          } else if (account.status === "pending" || account.status === "invited") {
-            await mintSessionCookie(c, sessionClaims);
-            return c.redirect(`${auth.appBaseUrl}/pending`, 302);
+            if (validInvitation && user.email) {
+              const now = new Date(nowFn());
+              await options.db
+                .update(accountUsers)
+                .set({ status: "approved", approvedAt: now, approvedBy: "invitation" })
+                .where(eq(accountUsers.sub, user.sub));
+              await options.db
+                .update(accountInvitations)
+                .set({ status: "accepted", acceptedAt: now })
+                .where(eq(accountInvitations.id, validInvitation.id));
+              // continue to session minting (approved)
+            } else {
+              await mintSessionCookie(c, sessionClaims);
+              return c.redirect(`${auth.appBaseUrl}/pending`, 302);
+            }
           } else {
-            // rejected / suspended (or any other non-approved status) and no
-            // pending invitation: keep the negative status. This MUST NOT depend
-            // on `user.email` — an emailless token must never bypass the gate.
+            // Keep the session only for the status screen; an invitation
+            // cannot reactivate this account, even without an email claim.
             await mintSessionCookie(c, sessionClaims);
             return c.redirect(`${auth.appBaseUrl}/rejected`, 302);
           }
@@ -406,7 +448,8 @@ export function authRoute(
 
     // Approved user (or DB-less fail-open path): set the session and land home.
     await mintSessionCookie(c, sessionClaims);
-    return c.redirect(auth.appBaseUrl || "/", 302);
+    const returnTo = readerLoginReturn(flow.returnTo, auth.appBaseUrl);
+    return c.redirect(returnTo ? new URL(returnTo, auth.appBaseUrl).href : auth.appBaseUrl || "/", 302);
   });
 
   app.get("/api/v1/auth/logout", (c) => {
@@ -455,27 +498,55 @@ export function authRoute(
     });
     if (!session) return c.json({ authenticated: false });
 
-    // Sliding re-mint: the SPA polls /me, so this is where a returning user's
-    // 15-day window is silently extended (no IdP round-trip). No-op until the
-    // session crosses its half-life.
-    await maybeSlideSession(c, auth, session, nowFn());
-
-    // Enrich with account status if DB is available.
     let status: string | undefined;
     let isAdmin: boolean | undefined;
     if (options.db) {
-      const rows = await options.db
+      let rows = await options.db
         .select()
         .from(accountUsers)
         .where(eq(accountUsers.sub, session.sub))
         .limit(1);
-      if (rows.length > 0) {
-        status = rows[0]!.status;
-        isAdmin = rows[0]!.isAdmin;
+      // Lot I1 (R1/b): a session minted before the prod snapshot was
+      // ingested carries no usable account yet. Reconcile by verified email
+      // before refusing, so an already-logged-in user lands approved after
+      // the next sync instead of staying stuck on `/pending`.
+      if (
+        (rows.length === 0 || rows[0]!.status !== "approved") &&
+        session.emailVerified === true &&
+        typeof session.email === "string" &&
+        session.email.trim() !== "" &&
+        typeof session.idpIssuer === "string" &&
+        options.admissionTrustedIssuers &&
+        options.admissionTrustedIssuers.length > 0
+      ) {
+        await reconcilePreprodSub(
+          options.db,
+          { sub: session.sub, email: session.email, emailVerified: true, issuer: session.idpIssuer },
+          { trustedIssuers: options.admissionTrustedIssuers, now: nowFn },
+        );
+        rows = await options.db
+          .select()
+          .from(accountUsers)
+          .where(eq(accountUsers.sub, session.sub))
+          .limit(1);
       }
+      if (rows.length === 0) {
+        return c.json(
+          { error: "account_not_approved", status: "unknown" },
+          403,
+        );
+      }
+      status = rows[0]!.status;
+      isAdmin = status === "approved" && rows[0]!.isAdmin;
     }
 
+    // Keep the identity in a refused response for the SPA's status screen.
+    // Only approved accounts extend their session window.
+    const refused = status !== undefined && status !== "approved";
+    if (!refused) await maybeSlideSession(c, auth, session, nowFn());
+
     return c.json({
+      ...(refused ? { error: "account_not_approved", status } : {}),
       authenticated: true,
       user: {
         sub: session.sub,
@@ -484,7 +555,7 @@ export function authRoute(
         ...(status !== undefined ? { status } : {}),
         ...(isAdmin !== undefined ? { isAdmin } : {}),
       },
-    });
+    }, refused ? 403 : 200);
   });
 
   return app;
@@ -529,6 +600,9 @@ const PUBLIC_PREFIXES = [
   "/api/v1/auth/me",
   "/api/geo/collections",
   "/api/documents/raw",
+  // Lot I1: the prod -> preprod ingest webhook authenticates by Ed25519
+  // signature, not by preprod session (prod holds none).
+  "/api/v1/admission/ingest",
 ];
 
 function isPublicPath(path: string): boolean {
@@ -542,6 +616,31 @@ function extractBearerToken(header: string | undefined): string | undefined {
   if (!header) return undefined;
   const match = /^Bearer\s+(.+)$/i.exec(header.trim());
   return match ? match[1]!.trim() : undefined;
+}
+
+/** A retained invitation: the single row an acceptance may consume. */
+export interface RetainedInvitation {
+  id: string;
+  status: string;
+  expiresAt: Date | string | null;
+}
+
+/**
+ * Pick a valid invitation among rows for one email (`pending` and unexpired).
+ * `revoked`/`accepted`/`expired`
+ * rows and rows past `expires_at` are ignored. Returns null when none is
+ * valid. Pure (testable): `nowMs` is epoch milliseconds.
+ */
+export function pickValidInvitation<T extends RetainedInvitation>(
+  invitations: T[],
+  nowMs: number,
+): T | null {
+  return invitations.find((inv) => {
+    if (inv.status !== "pending") return false;
+    if (inv.expiresAt === null || inv.expiresAt === undefined) return true;
+    const exp = new Date(inv.expiresAt).getTime();
+    return Number.isFinite(exp) && exp > nowMs;
+  }) ?? null;
 }
 
 /** Radar account status for a `sub`, or `null` when no account row exists. */
@@ -572,6 +671,11 @@ export function protect(
   options: {
     now?: () => number;
     db?: Database;
+    /**
+     * Lot I1 (R1): trusted OIDC issuers for opportunistic JIT reconciliation
+     * on the per-user path. Absent/empty keeps the historical behaviour.
+     */
+    admissionTrustedIssuers?: string[];
     /**
      * JWKS key getter used to verify a USER bearer token. Defaults to a cached
      * remote JWKS off `auth.jwksUri`. Injectable so tests verify a test-signed
@@ -607,9 +711,30 @@ export function protect(
 
     if (session) {
       if (options.db) {
-        const status = await fetchAccountStatus(options.db, session.sub);
-        if (status !== null && status !== "approved") {
-          return c.json({ error: "account_not_approved", status }, 403);
+        let status = await fetchAccountStatus(options.db, session.sub);
+        // Lot I1 (R1/b): same pre-sync session repair as `/me` — a cookie
+        // minted before ingestion must not stay 403 after the sync lands.
+        if (
+          status !== "approved" &&
+          session.emailVerified === true &&
+          typeof session.email === "string" &&
+          session.email.trim() !== "" &&
+          typeof session.idpIssuer === "string" &&
+          options.admissionTrustedIssuers &&
+          options.admissionTrustedIssuers.length > 0
+        ) {
+          await reconcilePreprodSub(
+            options.db,
+            { sub: session.sub, email: session.email, emailVerified: true, issuer: session.idpIssuer },
+            { trustedIssuers: options.admissionTrustedIssuers, now: nowFn },
+          );
+          status = await fetchAccountStatus(options.db, session.sub);
+        }
+        if (status !== "approved") {
+          return c.json(
+            { error: "account_not_approved", status: status ?? "unknown" },
+            403,
+          );
         }
       }
       // Sliding re-mint on every approved protected request: a user actively
@@ -624,22 +749,121 @@ export function protect(
     const bearer = extractBearerToken(c.req.header("authorization"));
     if (bearer) {
       const getKey = resolveBearerKeyGetter();
-      let sub: string | null = null;
-      if (getKey) {
+      if (!getKey) return c.json({ error: "unauthenticated" }, 401);
+      // H4 P5: verify a delegated (exchanged) presentation against the strict
+      // receiver before considering the plain user path.
+      if (auth.strict) {
+        if (isStrictArmingInvalid(auth)) {
+          return c.json({ error: "strict_receiver_receipt_invalid" }, 401);
+        }
         try {
-          // Signature (JWKS) + iss + exp + aud-allowlist + sub are all enforced.
-          const claims = await verifyAccessToken(bearer, {
-            issuer: auth.issuer,
-            audiences: auth.bearerAudiences,
+          const exchanged = await verifyExchangedSearchToken(bearer, {
+            issuer: auth.strict.issuer,
+            apiAudience: auth.strict.apiAudience,
+            workloadSub: auth.strict.workloadSub,
+            workloadClientId: auth.strict.workloadClientId,
+            requiredScope: auth.strict.requiredScope,
+            maxLifetimeS: auth.strict.maxLifetimeS,
             getKey,
             now: nowFn(),
           });
-          sub = claims.sub;
-        } catch {
-          sub = null; // invalid / expired / wrong iss / wrong aud → treat as no id
+          const rawPath = strictRequestPath(c.req.url) ?? "";
+          if (!isStrictSearchRequest(c.req.method, rawPath, new URL(c.req.url).searchParams, c.req.header("accept"))) {
+            return c.json({ error: "delegated_scope_refused" }, 403);
+          }
+          if (!options.db) return c.json({ error: "unauthenticated" }, 401);
+          const exchangedStatus = await fetchAccountStatus(options.db, exchanged.sub);
+          if (exchangedStatus !== "approved") {
+            // Lot I1 (R1/b): first-time MCP users arrive with no preprod row.
+            // When the (verified) exchanged token carries a verified email AND
+            // the exchange issuer is trusted for JIT, reconcile before
+            // refusing — otherwise the MCP path can never link on its own.
+            if (
+              exchanged.email !== undefined &&
+              exchanged.emailVerified &&
+              options.admissionTrustedIssuers &&
+              options.admissionTrustedIssuers.length > 0 &&
+              options.admissionTrustedIssuers.includes(auth.strict.issuer)
+            ) {
+              await reconcilePreprodSub(
+                options.db,
+                { sub: exchanged.sub, email: exchanged.email, emailVerified: true, issuer: auth.strict.issuer },
+                { trustedIssuers: options.admissionTrustedIssuers, now: nowFn },
+              );
+              const retryStatus = await fetchAccountStatus(options.db, exchanged.sub);
+              if (retryStatus === "approved") {
+                c.set("session" as never, { sub: exchanged.sub, via: "exchanged" } as never);
+                return next();
+              }
+              return c.json(
+                { error: "account_not_approved", status: retryStatus ?? "unknown" },
+                403,
+              );
+            }
+            return c.json(
+              { error: "account_not_approved", status: exchangedStatus ?? "unknown" },
+              403,
+            );
+          }
+          c.set("session" as never, { sub: exchanged.sub, via: "exchanged" } as never);
+          return next();
+        } catch (err) {
+          if (err instanceof Error && err.message === "strict_scope_refused") {
+            return c.json({ error: "delegated_scope_refused" }, 403);
+          }
+          // Once armed, every protected bearer must meet the exchanged profile.
+          // This also refuses original MCP tokens on admin/facet routes (#865).
+          if (auth.strict.enabled) {
+            return c.json({ error: "unauthenticated" }, 401);
+          }
         }
       }
+      let sub: string | null = null;
+      let jitEmail: string | undefined;
+      let jitEmailVerified = false;
+      try {
+        // Signature (JWKS) + iss + exp + aud-allowlist + sub are all enforced.
+        const claims = await verifyAccessToken(bearer, {
+          issuer: auth.issuer,
+          audiences: auth.bearerAudiences,
+          getKey,
+          now: nowFn(),
+        });
+        // A delegated presentation that reached the plain path is refused except
+        // for disarmed wiring without verification references (A2 continuity
+        // via the plain account check); complete or armed wiring stays strict.
+        const disarmedIncomplete =
+          auth.strict !== undefined &&
+          auth.strict.enabled !== true &&
+          auth.strict.armingRequested !== true &&
+          !isStrictWiringComplete(auth);
+        if (claims.delegated && !disarmedIncomplete) {
+          return c.json({ error: "delegated_scope_refused" }, 403);
+        }
+        sub = claims.sub;
+        jitEmail = claims.email;
+        jitEmailVerified = claims.emailVerified;
+      } catch {
+        sub = null; // invalid / expired / wrong iss / wrong aud → treat as no id
+      }
       if (!sub) return c.json({ error: "unauthenticated" }, 401);
+
+      // Lot I1 (R1/b): opportunistic JIT on the per-user path when the token
+      // carries a verified email. Without email claims the token alone cannot
+      // link (a first login then needs a prior app login); the approved check
+      // below decides as before.
+      if (
+        options.db &&
+        jitEmail !== undefined &&
+        options.admissionTrustedIssuers &&
+        options.admissionTrustedIssuers.length > 0
+      ) {
+        await reconcilePreprodSub(
+          options.db,
+          { sub, email: jitEmail, emailVerified: jitEmailVerified, issuer: auth.issuer },
+          { trustedIssuers: options.admissionTrustedIssuers, now: nowFn },
+        );
+      }
 
       // Per-user authorisation: a bearer may carry ANY IdP user, so require an
       // APPROVED radar account (stricter than the cookie path, where an unknown
@@ -653,9 +877,23 @@ export function protect(
       return next();
     }
 
-    if (isBrowserNavigation(c.req.header("accept"))) {
+    if (isBrowserNavigation(c.req.header("accept")) && !path.startsWith("/api/v1/signal-facets/")) {
       return c.redirect("/api/v1/auth/login", 302);
     }
     return c.json({ error: "unauthenticated" }, 401);
   };
+}
+
+/**
+ * Viewer for the graph-signals discard predicate, read from the session set
+ * by `protect` (`c.get("session")`): the verified session `sub`, else `null`
+ * (open mode — auth disabled — or session-less tests). A missing session
+ * while auth is enabled is a wiring error, never an anonymous viewer:
+ * callers must reject it instead of serving unfiltered data.
+ */
+export function resolveGraphSignalsViewer(c: Context): string | null {
+  const session = c.get("session" as never) as unknown;
+  if (typeof session !== "object" || session === null) return null;
+  const sub = (session as Record<string, unknown>).sub;
+  return typeof sub === "string" && sub.length > 0 ? sub : null;
 }

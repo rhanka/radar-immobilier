@@ -1,4 +1,5 @@
 import type { GraphSignalNode } from "./graph-signal-detail-client.js";
+import { matchesDocumentDateWindow, type DocumentDateBasis, type DocumentDateWindow } from "@radar/domain";
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
@@ -9,6 +10,14 @@ export interface SignalTimeRange {
   to: number;
 }
 
+/**
+ * The acquisition clock only applies to a custom (absolute) period: every
+ * relative preset, `Illimité` included, always reads document dates.
+ */
+export function dateBasisForTimeRange(range: SignalTimeRange, basis: DocumentDateBasis): DocumentDateBasis {
+  return range.mode === "absolute" ? basis : "document";
+}
+
 export interface SignalTimeRangePreset {
   token: string;
   label: string;
@@ -16,17 +25,28 @@ export interface SignalTimeRangePreset {
 }
 
 /**
- * Domain labels for the canonical DS TimeRangePicker. Its preset resolver
- * needs a duration, while Radar normalizes the selected range to calendar
- * months below before it reaches the display lens.
+ * Domain labels for the canonical DS TimeRangePicker, in display order. Its
+ * preset resolver needs a duration, while Radar normalizes the selected range
+ * to calendar days/months below before it reaches the display lens.
  */
 export const SIGNAL_TIME_RANGE_PRESETS: SignalTimeRangePreset[] = [
+  { token: "7d", label: "Dernière semaine", durationMs: 7 * DAY_MS },
+  { token: "1mo", label: "Dernier mois", durationMs: 30 * DAY_MS },
   { token: "3mo", label: "3 derniers mois", durationMs: 90 * DAY_MS },
   { token: "6mo", label: "6 derniers mois", durationMs: 180 * DAY_MS },
   { token: "12mo", label: "12 derniers mois", durationMs: 365 * DAY_MS },
+  // « Illimité » — aucune borne temporelle. La durée nourrit seulement le
+  // résolveur du picker DS ; le filtrage réel passe par des bornes NULLES
+  // (dateRangeFromSignalTimeRange), qu'isWithinRange traite comme ±∞.
+  { token: "all", label: "Illimité", durationMs: 100 * 365 * DAY_MS },
 ];
 
+const DAYS_BY_PRESET: Record<string, number> = {
+  "7d": 7,
+};
+
 const MONTHS_BY_PRESET: Record<string, number> = {
+  "1mo": 1,
   "3mo": 3,
   "6mo": 6,
   "12mo": 12,
@@ -49,26 +69,43 @@ function calendarMonthsAgo(to: number, months: number): number {
   ).getTime();
 }
 
+/** Same local time-of-day, N calendar days earlier (DST-safe, unlike N × 24 h). */
+function calendarDaysAgo(to: number, days: number): number {
+  const end = new Date(to);
+  return new Date(
+    end.getFullYear(),
+    end.getMonth(),
+    end.getDate() - days,
+    end.getHours(),
+    end.getMinutes(),
+    end.getSeconds(),
+    end.getMilliseconds(),
+  ).getTime();
+}
+
 function signalTimeRangeForPreset(token: string, to: number): SignalTimeRange | null {
+  const days = DAYS_BY_PRESET[token];
   const months = MONTHS_BY_PRESET[token];
-  if (!months) return null;
+  if (!days && !months) return null;
 
   return {
     mode: "relative",
     relative: token,
-    from: calendarMonthsAgo(to, months),
+    from: days ? calendarDaysAgo(to, days) : calendarMonthsAgo(to, months),
     to,
   };
 }
 
-/** The Radar opens on its established six-calendar-month temporal lens. */
+/** The Radar opens on the last week (owner decision 2026-10-09). */
+export const DEFAULT_SIGNAL_TIME_RANGE_PRESET = "7d";
+
 export function defaultSignalTimeRange(now = Date.now()): SignalTimeRange {
-  return signalTimeRangeForPreset("6mo", now)!;
+  return signalTimeRangeForPreset(DEFAULT_SIGNAL_TIME_RANGE_PRESET, now)!;
 }
 
 /**
  * The DS resolves custom presets as a duration. Convert Radar's relative
- * month presets to their calendar-month equivalent before filtering data.
+ * presets to their calendar-day/month equivalent before filtering data.
  */
 export function normalizeSignalTimeRange(
   range: SignalTimeRange,
@@ -110,94 +147,34 @@ function localDate(timestamp: number): Date {
 
 /** Adapts the DS epoch range to inclusive local civil dates for graph data. */
 export function dateRangeFromSignalTimeRange(range: SignalTimeRange): SignalDateRange {
+  // Preset « Illimité » : aucune borne (isWithinRange lit null comme ±∞).
+  if (range.mode === "relative" && range.relative === "all") {
+    return { start: null, end: null };
+  }
+  // Relative presets ("7d", "1mo", …) keep an open upper bound so upcoming
+  // council sessions and agendas published ahead of their date stay visible.
+  if (range.mode === "relative") {
+    return { start: localDate(range.from), end: null };
+  }
   return { start: localDate(range.from), end: localDate(range.to) };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+/** The API and client consume identical civil-date boundaries and date basis. */
+export function signalDocumentDateWindow(range: SignalDateRange, dateBasis: DocumentDateBasis = "document"): DocumentDateWindow {
+  const civil = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  return {
+    dateBasis,
+    ...(range.start ? { dateFrom: civil(range.start) } : {}),
+    ...(range.end ? { dateTo: civil(range.end) } : {}),
+  };
 }
 
-function dateValue(node: GraphSignalNode): string | null {
-  const props = isRecord(node.props) ? node.props : {};
-  const nested = isRecord(props.properties) ? props.properties : {};
-  const keys = [
-    "etapeDate",
-    "etape_date",
-    "meetingDate",
-    "meeting_date",
-    "documentDate",
-    "date",
-  ];
-
-  for (const record of [nested, props]) {
-    for (const key of keys) {
-      const value = record[key];
-      if (typeof value === "string" && value.trim() !== "") return value;
-    }
-  }
-
-  return node.publishedAt ?? node.createdAt ?? null;
-}
-
-function parseSignalDate(value: string): Date | null {
-  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (dateOnly) {
-    const year = Number(dateOnly[1]);
-    const month = Number(dateOnly[2]);
-    const day = Number(dateOnly[3]);
-    const parsed = new Date(year, month - 1, day);
-    return parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day
-      ? parsed
-      : null;
-  }
-
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-}
-
-/** Unknown or invalid dates remain visible: the filter never invents recency. */
-export function signalEtapeDate(node: GraphSignalNode): Date | null {
-  const value = dateValue(node);
-  if (!value) return null;
-  return parseSignalDate(value);
-}
-
-function startOfDay(date: Date): number {
-  return new Date(
-    date.getFullYear(),
-    date.getMonth(),
-    date.getDate(),
-    0,
-    0,
-    0,
-    0,
-  ).getTime();
-}
-
-function endOfDay(date: Date): number {
-  return new Date(
-    date.getFullYear(),
-    date.getMonth(),
-    date.getDate(),
-    23,
-    59,
-    59,
-    999,
-  ).getTime();
-}
-
-export function isWithinRange(date: Date | null, range: SignalDateRange): boolean {
-  if (!date) return true;
-  const timestamp = date.getTime();
-  const lower = range.start ? startOfDay(range.start) : Number.NEGATIVE_INFINITY;
-  const upper = range.end ? endOfDay(range.end) : Number.POSITIVE_INFINITY;
-  return timestamp >= lower && timestamp <= upper;
-}
-
-/** Applies the date lens after the server-authoritative A/B projection. */
-export function filterNodesByEtapeDate(
+/** Presentation metadata never changes the persisted-reference membership. */
+export function filterNodesByDocumentDate(
   nodes: readonly GraphSignalNode[],
   range: SignalDateRange,
+  dateBasis: DocumentDateBasis = "document",
 ): GraphSignalNode[] {
-  return nodes.filter((node) => isWithinRange(signalEtapeDate(node), range));
+  const window = signalDocumentDateWindow(range, dateBasis);
+  return nodes.filter((node) => matchesDocumentDateWindow(node.props, window));
 }
