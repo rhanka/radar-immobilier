@@ -1,0 +1,38 @@
+# Declarative override contract applied to a Job derived from
+# CronJob/radar-refresh-pv in namespace radar-immobilier by
+# deploy/ci/reannotate-signals-prod.sh (.github/workflows/reannotate-signals-prod.yml).
+#
+# Reuses radar-refresh-pv's pinned image digest, securityContext, DB/S3
+# credentials, keyring PVC mount, and two-step B+C / Hydrogen fallback env
+# (capped at 10 documents per run, 1 call at a time).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ${JOB_NAME}
+  namespace: radar-immobilier
+spec:
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: radar-reannotate-signals
+    spec:
+      containers:
+        - name: refresh-pv
+          command:
+            - /usr/bin/flock
+            - -n
+            - /keyring/runtime/.refresh.lock
+            - node
+            - dist/scripts/reannotate-signals.js
+            - --${REANNOTATION_MODE}
+          env:
+            - name: REANNOTATION_SINCE_DAYS
+              value: "${REANNOTATION_SINCE_DAYS}"
+            - name: PIPELINE_RUN_ID
+              value: "${PIPELINE_RUN_ID}"
+            # Owner decision 2026-12-04: Hydrogen fallback capped (10 documents per run, 1 at a time).
+            - name: REFRESH_FALLBACK_MAX_DOCUMENTS
+              value: "${REFRESH_FALLBACK_MAX_DOCUMENTS:-10}"
+            - name: REFRESH_FALLBACK_CONCURRENCY
+              value: "${REFRESH_FALLBACK_CONCURRENCY:-1}"

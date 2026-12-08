@@ -26,6 +26,16 @@ import {
   propRecords,
   zoneRefComparableKey,
 } from "$lib/maps/signaux-map-geo.js";
+import {
+  aggregateRegulatoryStatus,
+  isReglementAvisOnly,
+  readRegulatoryStatus,
+  REGLEMENT_STAGES_FERMES,
+  RegulatoryStageKind,
+  type RegulatoryStatusT,
+} from "@radar/domain";
+
+export { isReglementAvisOnly, REGLEMENT_STAGES_FERMES };
 
 export interface ReglementEntry {
   /** Numéro de règlement affiché VERBATIM (ex. "2008-102", "1926-26"). */
@@ -40,12 +50,39 @@ export interface ReglementEntry {
   zoneCodes: string[];
   /** URLs de grille de zonage PDF des zones liées (dédup). */
   grillePdfUrls: string[];
+  /** Statut réglementaire agrégé : ferme si au moins un nœud est ferme. */
+  regulatoryStatus: RegulatoryStatusT;
   /**
    * Signal représentatif porteur d'une source documentaire OUVRABLE (rawRef
    * en priorité — rendu PDF same-origin — sinon documentUrl/sourceUrl). null
    * quand aucun signal citant n'expose de source ouvrable.
    */
   evidenceNodeId: string | null;
+  /**
+   * §7.1 — URL du PDF du RÈGLEMENT lui-même (source municipale, lien direct).
+   * DISTINCT du PV source (`evidenceNodeId`) et de la grille de zonage
+   * (`grillePdfUrls`). `null` quand aucun PDF de règlement n'est connu.
+   */
+  reglementPdfUrl: string | null;
+}
+
+/**
+ * Titre EXACT du document ouvert depuis le drawer Règlements dans le viewer
+ * partagé. Ce document N'EST PAS le PDF du règlement lui-même : aucun texte de
+ * règlement n'est modélisé ici. C'est le PROCÈS-VERBAL source du signal
+ * représentatif — celui qui CITE ce règlement (cf. `ReglementEntry.evidenceNodeId`).
+ *
+ * Le titre doit donc marquer explicitement « PV source », distinct :
+ *   (a) de la preuve d'un signal (fiche Signaux, « Voir la preuve »),
+ *   (b) du PDF de règlement (non disponible),
+ *   (c) de la grille de zonage (« Grille de zonage — … »).
+ *
+ * Sans ce marquage, le PV serait présenté comme s'il était le règlement — la
+ * substitution que la spec §3.1 interdit (« distinguish a source document from
+ * a regulation or zoning-grid PDF »).
+ */
+export function reglementSourceViewerTitle(number: string): string {
+  return `PV source — règlement ${number}`;
 }
 
 /**
@@ -92,6 +129,27 @@ export function normalizeReglementKey(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, "");
 }
 
+/** Étape servie en 1re-classe, avec repli sur les props des anciens payloads. */
+export function readNodeEtape(node: GraphSignalNode): string | null {
+  const values = [node.etape, ...propRecords(node).map((record) => record.etape)];
+  for (const value of values) {
+    if (typeof value === "string" && value.trim().length > 0) {
+      return value.trim().toLowerCase();
+    }
+  }
+  return null;
+}
+
+/** Statut de cycle secondaire, validé par le contrat domaine. */
+function readNodeStatut(node: GraphSignalNode) {
+  const values = propRecords(node).flatMap((record) => [record.statut, record.status]);
+  for (const value of values) {
+    const parsed = RegulatoryStageKind.safeParse(value);
+    if (parsed.success) return parsed.data;
+  }
+  return null;
+}
+
 /** Une preuve est ouvrable si elle porte une source documentaire (rawRef/URL). */
 function evidenceOpenable(evidence: SignalEvidence): boolean {
   return (
@@ -101,10 +159,11 @@ function evidenceOpenable(evidence: SignalEvidence): boolean {
   );
 }
 
-interface MutableEntry extends ReglementEntry {
+interface MutableEntry extends Omit<ReglementEntry, "regulatoryStatus"> {
   _seenZone: Set<string>;
   _seenGrille: Set<string>;
   _hasRawEvidence: boolean;
+  _regulatoryStatuses: RegulatoryStatusT[];
 }
 
 /**
@@ -137,6 +196,12 @@ export function aggregateReglements(
     const evidence = extractSignalEvidence(node);
     const openable = evidenceOpenable(evidence);
     const hasRaw = evidence.rawRef !== null;
+    const etape = readNodeEtape(node);
+    const regulatoryStatus = readRegulatoryStatus({
+      regulatoryStatus: node.regulatoryStatus,
+      statut: readNodeStatut(node),
+      etape,
+    });
 
     for (const number of numbers) {
       const key = normalizeReglementKey(number);
@@ -150,13 +215,16 @@ export function aggregateReglements(
           zoneCodes: [],
           grillePdfUrls: [],
           evidenceNodeId: null,
+          reglementPdfUrl: null,
           _seenZone: new Set(),
           _seenGrille: new Set(),
           _hasRawEvidence: false,
+          _regulatoryStatuses: [],
         };
         byKey.set(key, entry);
         order.push(key);
       }
+      entry._regulatoryStatuses.push(regulatoryStatus);
       if (!entry.signalNodeIds.includes(node.id)) {
         entry.signalNodeIds.push(node.id);
         entry.signalCount += 1;
@@ -185,23 +253,116 @@ export function aggregateReglements(
     }
   }
 
-  const entries: ReglementEntry[] = order.map((key) => {
-    const entry = byKey.get(key)!;
-    return {
-      number: entry.number,
-      key: entry.key,
-      signalCount: entry.signalCount,
-      signalNodeIds: entry.signalNodeIds,
-      zoneCodes: entry.zoneCodes,
-      grillePdfUrls: entry.grillePdfUrls,
-      evidenceNodeId: entry.evidenceNodeId,
-    };
-  });
+  const entries: ReglementEntry[] = order
+    .filter(
+      (key) =>
+        aggregateRegulatoryStatus(byKey.get(key)!._regulatoryStatuses) === "firm",
+    )
+    .map((key) => {
+      const entry = byKey.get(key)!;
+      return {
+        number: entry.number,
+        key: entry.key,
+        signalCount: entry.signalCount,
+        signalNodeIds: entry.signalNodeIds,
+        zoneCodes: entry.zoneCodes,
+        grillePdfUrls: entry.grillePdfUrls,
+        regulatoryStatus: aggregateRegulatoryStatus(entry._regulatoryStatuses),
+        evidenceNodeId: entry.evidenceNodeId,
+        reglementPdfUrl: null,
+      };
+    });
   entries.sort(
     (a, b) =>
       b.signalCount - a.signalCount || a.number.localeCompare(b.number, "fr"),
   );
   return entries;
+}
+
+/** §7.1 démo — un règlement de zonage municipal (numéro + PDF source direct). */
+export interface DemoReglementPdf {
+  numero: string;
+  pdfUrl: string;
+}
+
+/**
+ * §7.1 DÉMO — liens PDF de règlement par ville, source municipale LIVE
+ * (URLs vérifiées 200/PDF par geo-cond). C'est un **LINK-ONLY** vers le PDF
+ * publié par la municipalité : ce N'EST PAS la version geo-servie stable
+ * (capture CAS + provenance sha256), qui viendra ensuite (owner-gated). L'UI le
+ * marque explicitement « source municipale · démo ». Numéros + URLs fournis
+ * VERBATIM (NE RIEN INVENTER). 4 villes de la démo.
+ */
+export const DEMO_REGLEMENT_PDFS: Record<string, DemoReglementPdf[]> = {
+  "sainte-martine": [
+    {
+      numero: "2019-342",
+      pdfUrl:
+        "https://sainte-martine.ca/wp-content/uploads/2020/10/2019-342-Reglement-zonage.pdf",
+    },
+  ],
+  "calixa-lavallee": [
+    {
+      numero: "275",
+      pdfUrl:
+        "https://calixa-lavallee.ca/wp-content/uploads/2025/03/Dct3uN-275-Reg.-Zonage-Version-administrative-6-juillet-2021-002.pdf",
+    },
+  ],
+  richelieu: [
+    {
+      numero: "14-R-186",
+      pdfUrl:
+        "https://ville.richelieu.qc.ca/wp-content/uploads/2025/04/Reglement-urbanisme-14-R-186-complet.pdf",
+    },
+  ],
+  "saint-remi": [
+    {
+      numero: "V654-2017-00",
+      pdfUrl:
+        "https://www.saint-remi.ca/wp-content/uploads/2026/03/En-vigueur-Reglement-de-zonage-V654-2017-00-V654-2025-32.pdf",
+    },
+  ],
+};
+
+/**
+ * §7.1 démo — attache le PDF municipal (link-only) aux règlements d'une ville.
+ * - Entrée EXISTANTE (numéro déjà cité par un signal, ex. Ste-Martine 2019-342)
+ *   → on ne fait qu'ajouter `reglementPdfUrl` (le compte/les signaux inchangés).
+ * - Entrée ABSENTE (villes sans nœud immo portant le numéro) → on MATÉRIALISE
+ *   une entrée `firm` (règlement EN VIGUEUR) avec numéro + PDF, sans PV source.
+ * Ville hors carte démo → renvoie la MÊME référence (non destructif).
+ */
+export function applyDemoReglementPdfUrls(
+  entries: ReglementEntry[],
+  citySlug: string | null | undefined,
+): ReglementEntry[] {
+  const demos = citySlug ? DEMO_REGLEMENT_PDFS[citySlug] : undefined;
+  if (!demos || demos.length === 0) return entries;
+  const out = entries.map((entry) => ({ ...entry }));
+  const byKey = new Map(out.map((entry) => [entry.key, entry] as const));
+  for (const demo of demos) {
+    const key = normalizeReglementKey(demo.numero);
+    if (key.length === 0) continue;
+    const existing = byKey.get(key);
+    if (existing) {
+      existing.reglementPdfUrl = demo.pdfUrl;
+    } else {
+      const created: ReglementEntry = {
+        number: demo.numero,
+        key,
+        signalCount: 0,
+        signalNodeIds: [],
+        zoneCodes: [],
+        grillePdfUrls: [],
+        regulatoryStatus: "firm",
+        evidenceNodeId: null,
+        reglementPdfUrl: demo.pdfUrl,
+      };
+      out.push(created);
+      byKey.set(key, created);
+    }
+  }
+  return out;
 }
 
 /**
