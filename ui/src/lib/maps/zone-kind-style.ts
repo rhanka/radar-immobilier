@@ -1,20 +1,20 @@
 /**
  * zone-kind-style — teinte des aplats de ZONE par kind (langage couleur du
  * zonage : résidentiel jaune, commercial rouge, industriel violet, agricole
- * vert…), dérivée des TOKENS catégoriels du design-system
- * (`--st-semantic-data-category1..8`) — aucune palette inventée.
+ * vert…), dérivée des tokens sémantiques du design-system. Les huit tokens
+ * catégoriels couvrent huit familles ; l'utilité publique emploie un neutre DS.
  *
  * Parité concurrente (vue Signaux) : les zones ne sont plus des contours gris
  * uniformes mais des aplats doux distincts par famille, sous les lots colorés
- * par flags. Le kind est résolu de façon TOLÉRANTE :
+ * par flags. La famille est résolue dans cet ordre :
  *   1. libellé `affectation` de la source quand présent — le plus fiable
  *      (« Conservation », « CV - Résidentielle de faible densité »…) ;
  *   2. sinon `kind` de la source : libellé (« habitation », « mixed-use »…),
- *      lettre canonique, ou code court de la taxonomie geo (« CO », « Rv »,
- *      « Af/b »… — `kindFromZoneCode`) ;
- *   3. sinon tokens du code de zone (H-431, CO-939… — `kindFromZoneCode`) ;
- *   4. sinon teinte neutre « Type non déterminé » (gris clair honnête,
- *      PAS blanc invisible) — aucune invention.
+ *      lettre canonique, ou code court de la taxonomie geo (« CO », « Rec/f »,
+ *      « Af/b »… — `kindFromZoneCode` sur le champ `kind` SOURCE) ;
+ *   3. sinon code réel de la zone (« H-12 », « CO-939 »).
+ * Le code reste l'identité affichée de la zone ; la famille pilote uniquement
+ * sa couleur, sa légende et son filtre.
  */
 
 import { kindFromZoneCode, type ZoneKind } from "./lot-potential-visual.js";
@@ -34,9 +34,9 @@ export interface ZoneKindStyle {
 }
 
 /**
- * Teintes par kind canonique — tokens catégoriels DS (valeurs sent-tech en
- * fallback hors DOM). Choix aligné sur le langage couleur classique du
- * zonage municipal.
+ * Teintes par kind canonique — tokens sémantiques DS (valeurs sent-tech en
+ * fallback hors DOM). Choix aligné sur le langage couleur classique du zonage
+ * municipal, avec un neutre distinct pour la neuvième famille.
  */
 export const ZONE_KIND_STYLES: Record<Exclude<ZoneKind, "AUTRE">, ZoneKindStyle> = {
   H: { token: "--st-semantic-data-category6", fallback: "#EDC948", label: "Habitation" },
@@ -45,17 +45,18 @@ export const ZONE_KIND_STYLES: Record<Exclude<ZoneKind, "AUTRE">, ZoneKindStyle>
   I: { token: "--st-semantic-data-category7", fallback: "#B07AA1", label: "Industriel" },
   P: { token: "--st-semantic-data-category1", fallback: "#4E79A7", label: "Public / institutionnel" },
   A: { token: "--st-semantic-data-category5", fallback: "#59A14F", label: "Agricole" },
-  // CONS et REC partagent teinte ET libellé : une seule entrée de légende.
-  CONS: { token: "--st-semantic-data-category4", fallback: "#76B7B2", label: "Conservation / récréation" },
-  REC: { token: "--st-semantic-data-category4", fallback: "#76B7B2", label: "Conservation / récréation" },
-  U: { token: "--st-semantic-data-category8", fallback: "#FF9DA7", label: "Utilité publique" },
+  CONS: { token: "--st-semantic-data-category4", fallback: "#76B7B2", label: "Conservation" },
+  REC: { token: "--st-semantic-data-category8", fallback: "#FF9DA7", label: "Récréation / tourisme" },
+  U: { token: "--st-semantic-text-muted", fallback: "#64748B", label: "Utilité publique" },
 };
 
 /**
- * Teinte neutre d'une zone au kind irrésolu — gris clair HONNÊTE (« Type non
- * déterminé ») : un aplat blanc est invisible sur fond de carte clair et se
- * confond avec « pas de zonage ». Token surface-hover (gris slate léger, même
- * fallback que le reste du repo), survol grisé plus franc (cf. hover-paint).
+ * Teinte neutre d'une zone au kind source irrésolu — gris clair discret : un
+ * aplat blanc est invisible sur fond de carte clair et se confond avec « pas de
+ * zonage ». Token surface-hover (gris slate léger, même fallback que le reste du
+ * repo), survol grisé plus franc (cf. hover-paint). NB : ce style n'a plus
+ * d'entrée de légende ni de chip — aucun libellé de catégorie pour une zone
+ * sans famille source (le vrai code de zone reste, lui, affiché).
  */
 export const ZONE_KIND_NEUTRAL: ZoneKindStyle = {
   token: "--st-semantic-surface-hover",
@@ -130,14 +131,14 @@ function kindFromLabel(label: string | null | undefined): StyledZoneKind | null 
 }
 
 /**
- * Résout le kind canonique d'une zone, dans l'ordre de fiabilité :
+ * Résout le kind canonique d'une zone :
  *   1. libellé `affectation` (« Conservation » → CONS, « CV - Résidentielle
  *      de faible densité » → H…) ;
  *   2. `kind` source : lettre canonique (« H »), libellé (« habitation »,
- *      « mixed-use »), ou code court de la taxonomie geo (« CO », « Rv »,
- *      « Af/b » — `kindFromZoneCode`) ;
- *   3. tokens du code de zone (H-431 → H, CO-939 → CONS).
- * null si irrésolu (teinte neutre, aucune invention).
+ *      « mixed-use »), ou code court de la taxonomie geo (« CO », « Rec/f »,
+ *      « Af/b » — `kindFromZoneCode` sur le champ `kind`) ;
+ *   3. code de zone (« H-431 » → H, « CO-939 » → CONS).
+ * Le code reste inchangé comme identité. null si aucune famille ne correspond.
  */
 export function canonicalZoneKind(
   kind: string | null | undefined,
@@ -234,12 +235,13 @@ export function zoneKindLegend(
   zones: ReadonlyArray<{ kind?: string | null; code: string; affectation?: string | null }>,
   el?: Element | null,
 ): ZoneKindLegendEntry[] {
+  // Familles SOURCE présentes uniquement. Les zones au kind irrésolu (aplat
+  // neutre) n'ajoutent PLUS d'entrée « Type non déterminé » (directive owner :
+  // pas de catégorie inventée en légende).
   const seen = new Set<StyledZoneKind>();
-  let hasNeutral = false;
   for (const zone of zones) {
     const canonical = canonicalZoneKind(zone.kind ?? null, zone.code, zone.affectation ?? null);
     if (canonical) seen.add(canonical);
-    else hasNeutral = true;
   }
   const entries: ZoneKindLegendEntry[] = [];
   const emittedLabels = new Set<string>();
@@ -249,12 +251,6 @@ export function zoneKindLegend(
     if (!seen.has(kind) || emittedLabels.has(style.label)) continue;
     emittedLabels.add(style.label);
     entries.push({ color: resolveToken(style.token, style.fallback, el), label: style.label });
-  }
-  if (hasNeutral) {
-    entries.push({
-      color: resolveToken(ZONE_KIND_NEUTRAL.token, ZONE_KIND_NEUTRAL.fallback, el),
-      label: ZONE_KIND_NEUTRAL.label,
-    });
   }
   return entries;
 }

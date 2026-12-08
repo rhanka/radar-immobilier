@@ -151,4 +151,10 @@ describe("geo route query state", () => {
       openPanelSections: [],
     });
   });
+
+  it("carries business filter keys verbatim (filter.zonage=1)", () => {
+    const query = buildGeoQuery({ filters: { zonage: ["1"] } });
+    expect(query).toBe("?mode=signal&filter.zonage=1");
+    expect(parseGeoQuery(query).filters).toEqual({ zonage: ["1"] });
+  });
 });
