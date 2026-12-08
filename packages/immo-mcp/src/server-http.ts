@@ -297,7 +297,21 @@ export function createImmoHttpApp(config: ImmoHttpConfig, deps: ImmoHttpDeps = {
 
   // OAuth Resource Server guard: validates the bearer (issuer/audience/scope), or returns
   // 401/403 with the proper WWW-Authenticate (resource_metadata + scope) challenge.
-  app.use("/mcp", requireMcpAuth(mcp, { requiredScopes: config.requiredScopes }));
+  // Refusal audit (lot G): log status + WWW-Authenticate error code on 401/403.
+  // Never the bearer token, never the sub — the challenge code alone tells an
+  // expired/refused token from a scope refusal.
+  const rsGuard = requireMcpAuth(mcp, { requiredScopes: config.requiredScopes });
+  app.use("/mcp", async (c, next) => {
+    await next();
+    const status = c.res.status;
+    if (status !== 401 && status !== 403) return;
+    const challenge = c.res.headers.get("www-authenticate") ?? "";
+    const code = /error="([^"]+)"/.exec(challenge)?.[1] ?? "unknown";
+    process.stderr.write(
+      `${JSON.stringify({ kind: "immo-mcp.rs-guard", status, error: code })}\n`,
+    );
+  });
+  app.use("/mcp", rsGuard);
   app.use("/mcp", async (c, next) => {
     if (!await ready) return c.json({ error: "composition_unavailable" }, 503);
     return await next();
