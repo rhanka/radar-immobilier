@@ -1,5 +1,6 @@
 import { Hono } from "hono";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { Database } from "../db/client.js";
 import type { ObjectStore } from "../storage/object-store.js";
 import {
   decodeMcpDocumentList,
@@ -98,5 +99,38 @@ describe("MCP document list scope gate (deny by default)", () => {
     const res = await get(routeApp({ sub: "u", via: "exchanged", scopes: ["immo:documents:read"] }));
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "capability_unavailable" });
+  });
+
+  it("never returns an unlisted error message, only fixed public codes", async () => {
+    vi.resetModules();
+    const { ScopeError } = await import("../services/facets/scope.js");
+    vi.doMock("../services/facets/mcp-document-list.js", () => ({
+      listMcpDocuments: async () => { throw new ScopeError(403, "internal: pg host db-7 password"); },
+    }));
+    const { mcpDocumentListRoute: fresh } = await import("./mcp-document-list.js");
+    const app = new Hono();
+    app.use("*", (c, next) => { c.set("session" as never, { sub: "u", via: "exchanged", scopes: ["immo:documents:read"] } as never); return next(); });
+    app.route("/", fresh({ db: {} as Database, store: {} as ObjectStore, auth: { enabled: true }, mcpDocumentList: { enabled: true } }));
+    const res = await app.request(`${MCP_DOCUMENT_LIST_PATH}?city=sutton`);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "document_list_unavailable" });
+    vi.doUnmock("../services/facets/mcp-document-list.js");
+    vi.resetModules();
+  });
+  it("passes a listed public code through", async () => {
+    vi.resetModules();
+    const { ScopeError } = await import("../services/facets/scope.js");
+    vi.doMock("../services/facets/mcp-document-list.js", () => ({
+      listMcpDocuments: async () => { throw new ScopeError(400, "invalid_cursor"); },
+    }));
+    const { mcpDocumentListRoute: fresh } = await import("./mcp-document-list.js");
+    const app = new Hono();
+    app.use("*", (c, next) => { c.set("session" as never, { sub: "u", via: "exchanged", scopes: ["immo:documents:read"] } as never); return next(); });
+    app.route("/", fresh({ db: {} as Database, store: {} as ObjectStore, auth: { enabled: true }, mcpDocumentList: { enabled: true } }));
+    const res = await app.request(`${MCP_DOCUMENT_LIST_PATH}?city=sutton`);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "invalid_cursor" });
+    vi.doUnmock("../services/facets/mcp-document-list.js");
+    vi.resetModules();
   });
 });

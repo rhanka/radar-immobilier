@@ -52,17 +52,24 @@ describe("isStrictDocumentsRequest", () => {
 });
 
 describe("strictRequiredScopeForRequest", () => {
+  const qualified = { requiredScope: "immo:search", documentsQualified: true };
+  const signalsOnly = { requiredScope: "immo:search" };
+  const q = (p: string) => new URLSearchParams(p);
   it("keeps one scope per profile and refuses every other request", () => {
-    expect(strictRequiredScopeForRequest("GET", "/api/v1/mcp/facets/signals/search",
-      new URLSearchParams("city=sutton"))).toBe("immo:search");
-    expect(strictRequiredScopeForRequest("GET", "/api/v1/mcp/facets/documents",
-      new URLSearchParams("city=sutton"))).toBe("immo:documents:read");
-    expect(strictRequiredScopeForRequest("GET", "/api/graph-signals/by-city",
-      new URLSearchParams(""))).toBeNull();
-    expect(strictRequiredScopeForRequest("POST", "/api/v1/mcp/facets/documents",
-      new URLSearchParams("city=sutton"))).toBeNull();
-    expect(strictRequiredScopeForRequest("GET", "/api/v1/mcp/facets/documents",
-      new URLSearchParams("city=sutton"), "text/event-stream")).toBeNull();
+    expect(strictRequiredScopeForRequest(qualified, "GET", "/api/v1/mcp/facets/signals/search", q("city=sutton"))).toBe("immo:search");
+    expect(strictRequiredScopeForRequest(qualified, "GET", "/api/v1/mcp/facets/documents", q("city=sutton"))).toBe("immo:documents:read");
+    expect(strictRequiredScopeForRequest(qualified, "GET", "/api/graph-signals/by-city", q(""))).toBeNull();
+    expect(strictRequiredScopeForRequest(qualified, "POST", "/api/v1/mcp/facets/documents", q("city=sutton"))).toBeNull();
+    expect(strictRequiredScopeForRequest(qualified, "GET", "/api/v1/mcp/facets/documents", q("city=sutton"), "text/event-stream")).toBeNull();
+  });
+  it("returns the configured signals scope verbatim", () => {
+    expect(strictRequiredScopeForRequest({ requiredScope: "immo:custom" }, "GET",
+      "/api/v1/mcp/facets/signals/search", q("city=sutton"))).toBe("immo:custom");
+  });
+  it("keeps documents closed without its own qualification", () => {
+    expect(strictRequiredScopeForRequest(signalsOnly, "GET", "/api/v1/mcp/facets/documents", q("city=sutton"))).toBeNull();
+    expect(strictRequiredScopeForRequest({ ...signalsOnly, documentsQualified: false }, "GET",
+      "/api/v1/mcp/facets/documents", q("city=sutton"))).toBeNull();
   });
 });
 
