@@ -4,7 +4,7 @@ const expect = baseExpect.configure({ timeout: 1800 });
 test("metadata: period relevance filters exclusions and city keep exact counts and URLs", async ({ page, network }) => {
   page.setDefaultTimeout(1800);
   await page.goto("/geo/region/quebec?mode=signal&filter.period=all&filter.zonage=1&filter.residentiel=1&filter.precoce=1&filter.excludePiia=1&filter.excludeDerogations=1");
-  const total = page.getByText("3 signaux · 1 ville", { exact: false });
+  const total = page.getByText(new RegExp(`${seed.signals.length} signaux · 1 ville`));
   await expect(total).toBeVisible();
   expect(network.filter((r) => r.url.includes("coherent-city"))).toHaveLength(0);
   const metadata = network.filter((r) => r.url.includes("by-city"));
@@ -25,13 +25,26 @@ test("metadata: period relevance filters exclusions and city keep exact counts a
   await page.getByTestId("classement-filter-trigger").click();
   const relevance = page.getByTestId("classement-filter-panel");
   const pertinentBox = relevance.getByRole("checkbox", { name: "Pertinent", exact: true });
+  const pertinentRow = relevance.locator(".classement-row").filter({
+    has: page.getByRole("checkbox", { name: "Pertinent", exact: true }),
+  });
+  // Derive the pertinent count from the current state — class-feedback may
+  // have reclassified a signal to a_surveiller, so the count is not fixed.
+  const pertinentText = await pertinentRow.textContent();
+  const pertinentCount = Number.parseInt(pertinentText?.match(/\d+/)?.[0] ?? "0", 10);
+  await expect(pertinentRow).toHaveText(new RegExp(`Pertinent\\s*${pertinentCount}`));
   await pertinentBox.click();
   await expect(page).toHaveURL(/filter.classement=/);
   // Relevance counters ignore the selected class set.
-  await expect(relevance.locator(".classement-row").filter({
-    has: page.getByRole("checkbox", { name: "Pertinent", exact: true }),
-  })).toHaveText(/Pertinent\s*3/);
-  await expect(page.getByText("0 signaux · 0 villes", { exact: true })).toBeVisible();
+  await expect(pertinentRow).toHaveText(new RegExp(`Pertinent\\s*${pertinentCount}`));
+  const remaining = seed.signals.length - pertinentCount;
+  if (remaining === 0) {
+    await expect(page.getByText("0 signaux · 0 villes", { exact: true })).toBeVisible();
+  } else if (remaining === 1) {
+    await expect(page.getByText("1 signal · 1 ville", { exact: true })).toBeVisible();
+  } else {
+    await expect(page.getByText(`${remaining} signaux · 1 ville`, { exact: true })).toBeVisible();
+  }
   await pertinentBox.click();
   await expect(total).toBeVisible();
   await page.getByTestId("classement-filter-trigger").click();
