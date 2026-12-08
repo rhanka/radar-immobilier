@@ -132,7 +132,13 @@ YAML
           if (ref) env.push({ name: name[1], valueFrom: { configMapKeyRef: { name: "radar-mcp-receiver", key: ref[1], optional: ref[2] === "true" } } });
         }
         const drop = process.env.FAKE_DROP_ENV || "";
-        const kept = env.filter((e) => e.name !== drop);
+        const wrongKey = (process.env.FAKE_WRONG_KEY || "").split(":");
+        const offOptional = process.env.FAKE_OPTIONAL_OFF || "";
+        const kept = env.filter((e) => e.name !== drop).map((e) => {
+          if (wrongKey.length === 2 && e.name === wrongKey[0]) e.valueFrom.configMapKeyRef.key = wrongKey[1];
+          if (e.name === offOptional) e.valueFrom.configMapKeyRef.optional = false;
+          return e;
+        });
         console.log(JSON.stringify({ spec: { template: { spec: { containers: [
           { name: "api", image: process.env.FAKE_SERVED, env: kept },
         ] } } } }));
@@ -186,6 +192,48 @@ echo "ok: ConfigMap drift reports clear (object, field) summary"
 ! run_case env FAKE_DROP_ENV=MCP_SIGNAL_SEARCH_ENABLED
 grep -Fq "DRIFT (Deployment/radar-api, env.MCP_SIGNAL_SEARCH_ENABLED)" "$TMP/out"
 echo "ok: missing receiver binding fails loudly with (Deployment, env.NAME)"
+
+! run_case env FAKE_WRONG_KEY="STRICT_RECEIVER_ARMED:WRONG_KEY"
+grep -Fq "DRIFT (Deployment/radar-api, env.STRICT_RECEIVER_ARMED.valueFrom)" "$TMP/out"
+echo "ok: present binding with a wrong key fails loudly on valueFrom"
+
+! run_case env FAKE_OPTIONAL_OFF=MCP_SIGNAL_SEARCH_ENABLED
+grep -Fq "DRIFT (Deployment/radar-api, env.MCP_SIGNAL_SEARCH_ENABLED.valueFrom)" "$TMP/out"
+echo "ok: optional flag drift fails loudly on valueFrom (aligned with lot A)"
+
+# F2: tool error with no DRIFT line (manifest without the Deployment doc)
+# must fail as env-check-error, never PASS.
+TROOT="$TMP/troot-nodeploy"; mkdir -p "$TROOT/deploy/ci" "$TROOT/deploy/k8s"
+ln -s "$ROOT/deploy/ci/backup" "$TROOT/deploy/ci/backup"
+ln -s "$ROOT/deploy/ci/bascule-preprod" "$TROOT/deploy/ci/bascule-preprod"
+ln -s "$ROOT/deploy/ci/kfilter.sh" "$TROOT/deploy/ci/kfilter.sh"
+ln -s "$ROOT/deploy/ci/kfilter.jq" "$TROOT/deploy/ci/kfilter.jq"
+ln -s "$ROOT/deploy/k8s/refresh-cronjobs" "$TROOT/deploy/k8s/refresh-cronjobs"
+ln -s "$ROOT/deploy/k8s/immo-mcp" "$TROOT/deploy/k8s/immo-mcp"
+printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: radar-api\n' > "$TROOT/deploy/k8s/30-api.yaml"
+! PATH="$TMP/bin:$PATH" FAKE_CALLS="$TMP/calls" FAKE_APISERVER="https://hlhedx.c1.bhs5.k8s.ovh.net" \
+  FAKE_SERVED="$SERVED" FAKE_REFRESH_PV="$SERVED" FAKE_BACKUP_PINNED="$BACKUP_PINNED" \
+  FAKE_MANIFEST="$ROOT/deploy/k8s/30-api.yaml" FAKE_CAN_I_SECRETS=no \
+  bash "$ROOT/deploy/ci/check-prod-drift.sh" "$TROOT" > "$TMP/out" 2>&1
+grep -Fq "DRIFT (Deployment/radar-api, env-check-error)" "$TMP/out"
+! grep -Fq "PASS prod-drift-check" "$TMP/out"
+echo "ok: tool error without a DRIFT line fails as env-check-error, never PASS"
+
+# F4: manifest without MCP_SIGNAL_SEARCH_ENABLED is refused.
+TROOT2="$TMP/troot-nosignal"; mkdir -p "$TROOT2/deploy/ci" "$TROOT2/deploy/k8s"
+ln -s "$ROOT/deploy/ci/backup" "$TROOT2/deploy/ci/backup"
+ln -s "$ROOT/deploy/ci/bascule-preprod" "$TROOT2/deploy/ci/bascule-preprod"
+ln -s "$ROOT/deploy/ci/kfilter.sh" "$TROOT2/deploy/ci/kfilter.sh"
+ln -s "$ROOT/deploy/ci/kfilter.jq" "$TROOT2/deploy/ci/kfilter.jq"
+ln -s "$ROOT/deploy/k8s/refresh-cronjobs" "$TROOT2/deploy/k8s/refresh-cronjobs"
+ln -s "$ROOT/deploy/k8s/immo-mcp" "$TROOT2/deploy/k8s/immo-mcp"
+grep -v "MCP_SIGNAL_SEARCH_ENABLED" "$ROOT/deploy/k8s/30-api.yaml" > "$TROOT2/deploy/k8s/30-api.yaml"
+! PATH="$TMP/bin:$PATH" FAKE_CALLS="$TMP/calls" FAKE_APISERVER="https://hlhedx.c1.bhs5.k8s.ovh.net" \
+  FAKE_SERVED="$SERVED" FAKE_REFRESH_PV="$SERVED" FAKE_BACKUP_PINNED="$BACKUP_PINNED" \
+  FAKE_MANIFEST="$ROOT/deploy/k8s/30-api.yaml" FAKE_CAN_I_SECRETS=no \
+  bash "$ROOT/deploy/ci/check-prod-drift.sh" "$TROOT2" > "$TMP/out" 2>&1
+grep -Fq "DRIFT (Deployment/radar-api, env.MCP_SIGNAL_SEARCH_ENABLED)" "$TMP/out"
+echo "ok: manifest without MCP_SIGNAL_SEARCH_ENABLED is refused"
 
 ! run_case env FAKE_REFRESH_PV="$OLD_DIGEST"
 grep -Fq "DRIFT (CronJob/radar-refresh-pv," "$TMP/out"

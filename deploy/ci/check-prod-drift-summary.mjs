@@ -182,9 +182,13 @@ function cmdVerifyDeploymentEnv(args) {
     const ref = /^valueFrom: \{\s*configMapKeyRef: \{\s*name: radar-mcp-receiver,\s*key: (\S+?),\s*optional: (true|false)\s*\}\s*\}$/.exec(
       (lines[i + 1] || '').trim(),
     );
-    if (ref) desired.push({ name: name[1], key: ref[1] });
+    if (ref) desired.push({ name: name[1], key: ref[1], optional: ref[2] === 'true' });
   }
   if (desired.length === 0) die(`no radar-mcp-receiver bindings parsed from ${manifestFile}`);
+  if (!desired.some((d) => d.name === 'MCP_SIGNAL_SEARCH_ENABLED')) {
+    console.log(`DRIFT|Deployment/radar-api|env.MCP_SIGNAL_SEARCH_ENABLED|absent from manifest bindings (search stays off with no alert)`);
+    process.exit(1);
+  }
   const issues = [];
   const wanted = new Set(desired.map((d) => d.name));
   for (const want of desired) {
@@ -194,8 +198,8 @@ function cmdVerifyDeploymentEnv(args) {
       continue;
     }
     const ref = got.valueFrom && got.valueFrom.configMapKeyRef;
-    if (!ref || ref.name !== 'radar-mcp-receiver' || ref.key !== want.key) {
-      issues.push(`DRIFT|Deployment/radar-api|env.${want.name}.valueFrom|live ref differs from manifest (want radar-mcp-receiver key ${want.key})`);
+    if (!ref || ref.name !== 'radar-mcp-receiver' || ref.key !== want.key || ref.optional !== want.optional) {
+      issues.push(`DRIFT|Deployment/radar-api|env.${want.name}.valueFrom|live ref differs from manifest (want radar-mcp-receiver key ${want.key} optional ${want.optional})`);
     }
   }
   for (const name of liveByName.keys()) {
