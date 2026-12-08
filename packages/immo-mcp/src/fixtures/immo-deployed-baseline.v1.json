@@ -60,6 +60,11 @@
       "to": "base=https://radar-api.example.test"
     },
     {
+      "field": "captures.http.calls.*.result.content[].text (not_wired errors, lot I1)",
+      "from": "(only search_signals is wired to the real radar API in this seam; for PV documents use get_pv_pdf, for zoning events use query_zoning_events)",
+      "to": "base=https://radar-api.example.test (only search_signals is wired to the real radar API in this seam)"
+    },
+    {
       "field": "correlationId in error JSON text",
       "rule": "Captured UUIDs are retained. Comparisons validate UUID v4 format and replace only the UUID value with a fixed UUID; all other bytes remain unchanged."
     }
