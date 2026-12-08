@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   assertStrictRecoveryEligible,
   isStrictArmingInvalid,
+  isStrictDocumentsRequest,
   isStrictReceiverEnforced,
   isStrictSearchRequest,
   isStrictWiringComplete,
   strictReceiverTestAuth,
   strictReceiverTestConfig,
   strictRequestPath,
+  strictRequiredScopeForRequest,
 } from "./strict-receiver.js";
 
 describe("isStrictSearchRequest", () => {
@@ -27,6 +29,40 @@ describe("isStrictSearchRequest", () => {
     ["GET", path, ""], ["GET", "/api/v1/workspaces/anything/signal-facets/coherent-city", "city=sutton"],
   ])("refuses %s %s?%s", (method, route, query) => {
     expect(isStrictSearchRequest(method, route, new URLSearchParams(query))).toBe(false);
+  });
+});
+
+describe("isStrictDocumentsRequest", () => {
+  const path = "/api/v1/mcp/facets/documents";
+  it("accepts only the exact GET and the validated documents subset", () => {
+    expect(isStrictDocumentsRequest("GET", path, new URLSearchParams("city=sutton&limit=20"))).toBe(true);
+    expect(isStrictDocumentsRequest("GET", path, new URLSearchParams(""), "text/event-stream")).toBe(false);
+  });
+  it.each([
+    ["POST", path, "city=sutton"], ["GET", "/api/v1/mcp/facets/signals/search", "city=sutton"],
+    ["GET", path + "/", "city=sutton"], ["GET", path + "/extra", "city=sutton"],
+    ["GET", "/api/v1/mcp/facets/%64ocuments", "city=sutton"],
+    ["GET", path, "city=sutton&city=sutton"], ["GET", path, "city=sutton&limit=1&limit=2"],
+    ["GET", path, "city=sutton&sub=other"], ["GET", path, "city=Sutton"],
+    ["GET", path, "city=sutton&workspaceId=default"], ["GET", path, "city=sutton&limit=101"],
+    ["GET", path, "cursor=a&cursor=b"], ["GET", "/api/graph-signals/sutton", ""],
+  ])("refuses %s %s?%s", (method, route, query) => {
+    expect(isStrictDocumentsRequest(method, route, new URLSearchParams(query))).toBe(false);
+  });
+});
+
+describe("strictRequiredScopeForRequest", () => {
+  it("keeps one scope per profile and refuses every other request", () => {
+    expect(strictRequiredScopeForRequest("GET", "/api/v1/mcp/facets/signals/search",
+      new URLSearchParams("city=sutton"))).toBe("immo:search");
+    expect(strictRequiredScopeForRequest("GET", "/api/v1/mcp/facets/documents",
+      new URLSearchParams("city=sutton"))).toBe("immo:documents:read");
+    expect(strictRequiredScopeForRequest("GET", "/api/graph-signals/by-city",
+      new URLSearchParams(""))).toBeNull();
+    expect(strictRequiredScopeForRequest("POST", "/api/v1/mcp/facets/documents",
+      new URLSearchParams("city=sutton"))).toBeNull();
+    expect(strictRequiredScopeForRequest("GET", "/api/v1/mcp/facets/documents",
+      new URLSearchParams("city=sutton"), "text/event-stream")).toBeNull();
   });
 });
 

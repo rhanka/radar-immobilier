@@ -386,10 +386,33 @@ describe("verifyExchangedSearchToken (H4 P5 strict receiver)", () => {
     expect(await rejected({ scope: ["immo:search", false] })).toBe("strict_scope_refused");
   });
 
+  it("verifies the documents profile scope without widening the search profile", async () => {
+    const documents = await makeExchanged({ scope: "immo:documents:read" });
+    expect(await verifyExchangedSearchToken(documents.presented, {
+      ...EXCHANGE, getKey: documents.getKey, requiredScope: "immo:documents:read",
+    })).toEqual({
+      sub: "human-7",
+      scope: "immo:documents:read",
+      emailVerified: false,
+    });
+    // The same token still fails the search-only profile: no widening.
+    const err = await verifyExchangedSearchToken(documents.presented, {
+      ...EXCHANGE, getKey: documents.getKey,
+    }).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("strict_scope_refused");
+    // And the search token fails the documents profile.
+    const search = await makeExchanged();
+    const searchErr = await verifyExchangedSearchToken(search.presented, {
+      ...EXCHANGE, getKey: search.getKey, requiredScope: "immo:documents:read",
+    }).catch((e: unknown) => e);
+    expect((searchErr as Error).message).toBe("strict_scope_refused");
+  });
+
   it("accepts one API audience and refuses multiple or repeated audiences", async () => {
     const { presented, getKey } = await makeExchanged({ aud: [EXCHANGE.apiAudience] });
     expect(await verifyExchangedSearchToken(presented, { ...EXCHANGE, getKey })).toEqual({
       sub: "human-7",
+      scope: "immo:search",
       emailVerified: false,
     });
     for (const aud of [[EXCHANGE.apiAudience, EXCHANGE.apiAudience], [EXCHANGE.apiAudience, `${EXCHANGE.apiAudience}/mcp`]]) {
@@ -401,12 +424,14 @@ describe("verifyExchangedSearchToken (H4 P5 strict receiver)", () => {
     const { presented, getKey } = await makeExchanged({ email: "mcp@example.ca", email_verified: true });
     expect(await verifyExchangedSearchToken(presented, { ...EXCHANGE, getKey })).toEqual({
       sub: "human-7",
+      scope: "immo:search",
       email: "mcp@example.ca",
       emailVerified: true,
     });
     const without = await makeExchanged();
     expect(await verifyExchangedSearchToken(without.presented, { ...EXCHANGE, getKey: without.getKey })).toEqual({
       sub: "human-7",
+      scope: "immo:search",
       emailVerified: false,
     });
   });
