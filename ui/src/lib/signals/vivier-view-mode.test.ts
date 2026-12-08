@@ -309,6 +309,28 @@ describe("Vivier A / B view contract", () => {
       .toEqual({ available: false, count: null, nodes: [] });
   });
 
+  it("default B view keeps an early zoning signal whose residential nature is unknown", () => {
+    // event-26-220 (la-peche): first draft bylaw, no description nor category in
+    // the graph → instrument `autre`, residential `indetermine`, stage
+    // `projet_reglement`. Unknown is not non-residential: it stays in the view.
+    const earlyUnknown = node("event-26-220", true, false, true,
+      classification("oui", "indetermine", null, "autre", "projet_reglement"));
+    const lateUnknown = node("late-unknown", true, false, false,
+      classification("oui", "indetermine", null, "autre", "adoption"));
+    const nodes = [earlyUnknown, lateUnknown];
+    expect(projectNodesForVivierKey(nodes, null, "vivier-v2").nodes.map((n) => n.id))
+      .toEqual(["event-26-220"]);
+    // With Précoce unchecked, the late unknown (not a rezoning) stays filtered by r.
+    expect(projectComposedVivierB(nodes, { z: true, r: true, p: false }).nodes.map((n) => n.id))
+      .toEqual(["event-26-220"]);
+    expect(projectComposedVivierB(nodes, { z: true, r: false, p: false }).count).toBe(2);
+    // Rail parity: the bulk server counter reads the same shared predicate.
+    const vivierV2Counts = countVivierClassifications(
+      nodes.map((n) => vivierV2Schema.parse(n.classification) as VivierV2),
+    );
+    expect(countForVivierCity({ subsetCounts: {}, vivierV2Counts }, "vivier-v2")).toBe(1);
+  });
+
   it("marks B unavailable rather than inventing a client classification", () => {
     const unclassified = { ...SUTTON_RAW[0]!, classification: undefined };
     expect(projectNodesForVivierKey([unclassified], SUTTON_AUTHORITY, "vivier-v2")).toEqual({
@@ -561,23 +583,28 @@ describe("Vivier A / B view contract", () => {
     );
   });
 
-  it("resynchronizes route mode and keys route identity by A/B", () => {
+  it("migrates every route/stored subset to B — the A rail is retired (BR14-EX1)", () => {
     const route = (subset: string[]): GeoRoute => ({
       level: "city",
       citySlug: "sutton",
       state: normalizeGeoRouteState({ filters: { subset } }),
     });
-    expect(routeSubsetKey(route(["z", "m", "p"]))).toBe("z|m|p");
+    // Any deep-linked subset — the legacy A vocabulary included — resolves to B.
+    expect(routeSubsetKey(route(["z", "m", "p"]))).toBe("vivier-v2");
     expect(routeSubsetKey(route(["vivier-v2"]))).toBe("vivier-v2");
     expect(routeSubsetKey(route([]))).toBeNull();
-    expect(routeSubsetKey(route(["z"]))).toBe("z|m|p");
-    // Une vieille URL/préférence z|p retombe sur A, jamais sur B.
-    expect(routeSubsetKey(route(["z", "p"]))).toBe("z|m|p");
-    expect(reconcileVivierRouteSubset(route([]), "z|p")).toBe("z|m|p");
-    expect(initialVivierSubsetKey(route([]), "z|p")).toBe("z|m|p");
+    expect(routeSubsetKey(route(["z"]))).toBe("vivier-v2");
+    // Une vieille URL/préférence A (z|p, z|m|p) migre vers B, jamais un blanc.
+    expect(routeSubsetKey(route(["z", "p"]))).toBe("vivier-v2");
+    expect(reconcileVivierRouteSubset(route([]), "z|p")).toBe("vivier-v2");
+    // CRITIQUE — clé A persistée (localStorage) → atterrit sur B.
+    expect(initialVivierSubsetKey(route([]), "z|p")).toBe("vivier-v2");
+    expect(initialVivierSubsetKey(route([]), A_SUBSET_KEY)).toBe("vivier-v2");
     expect(initialVivierSubsetKey(route([]), "vivier-v2")).toBe("vivier-v2");
-    expect(initialVivierSubsetKey(null, null)).toBe(A_SUBSET_KEY);
-    expect(vivierRouteKey(route(["z", "m", "p"]))).not.toBe(vivierRouteKey(route(["vivier-v2"])));
+    // CRITIQUE — défaut vierge (aucune route, aucun stockage) = B.
+    expect(initialVivierSubsetKey(null, null)).toBe(B_SUBSET_KEY);
+    // Un lien A et un lien B désignent désormais la MÊME vue (B) → même identité.
+    expect(vivierRouteKey(route(["z", "m", "p"]))).toBe(vivierRouteKey(route(["vivier-v2"])));
   });
 
   it("preserves the LIVE sub-selection across a same-mode city navigation (m1.8)", () => {
@@ -599,8 +626,8 @@ describe("Vivier A / B view contract", () => {
     // preserves the absence of `p`.
     expect(reconcileVivierRouteSubset(route(["vivier-v2"]), "vivier-v2|-r")).toBe("vivier-v2|-r");
     expect(bAxesFromVivierKey("vivier-v2|-r")).toMatchObject({ p: false });
-    // A : une sous-sélection d'axes (multi 4+ décoché) survit de même.
-    expect(reconcileVivierRouteSubset(route(["z", "m", "p"]), "z|p")).toBe("z|p");
+    // Une route A legacy migre vers B (le rail A est retiré) — aucune survie A.
+    expect(reconcileVivierRouteSubset(route(["z", "m", "p"]), "z|p")).toBe("vivier-v2");
     // Un VRAI changement de mode (deep-link A→B) repart du défaut du tab B.
     expect(reconcileVivierRouteSubset(route(["vivier-v2"]), "z|p")).toBe("vivier-v2");
   });
