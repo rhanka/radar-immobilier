@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Read-only production drift check (8 non-Deployment objects rendered from main,
-# plus a names-only Deployment/radar-api env check against deploy/k8s/30-api.yaml).
+# Read-only production drift check: 8 non-Deployment objects rendered from main,
+# plus the env/envFrom bindings the prod manifests declare for every Deployment
+# the prod CD rolls (deploy/ci/prod-deployment-bindings.mjs; names and
+# ConfigMap/Secret references only).
 # Never modifies the cluster and never reads Secret values.
 set -euo pipefail
 
@@ -60,23 +62,51 @@ TARGETS=(
 : > "$tmp/findings.txt"
 clean_count=0
 
-# Receiver bindings drift (lot mcp-fix/B): every receiver env NAME bound in
-# deploy/k8s/30-api.yaml must exist on the live Deployment/radar-api with the
-# same configmap/key reference. Names and references only — values are never
-# read and Secret values never transit here (only the already-fetched
-# Deployment JSON and the manifest).
-if ! env_out="$(node "$SCRIPT_DIR/check-prod-drift-summary.mjs" verify-deployment-env "$tmp/served-deploy.json" "$ROOT/deploy/k8s/30-api.yaml" 2>&1)"; then
-  drift_lines="$(printf '%s\n' "$env_out" | grep '^DRIFT|' || true)"
-  if [ -n "$drift_lines" ]; then
-    printf '%s\n' "$drift_lines" >> "$tmp/findings.txt"
-  else
-    tool_msg="$(printf '%s' "$env_out" | tr '\n' ' ' | cut -c1-200)"
-    echo "DRIFT|Deployment/radar-api|env-check-error|verify-deployment-env failed without a DRIFT line: ${tool_msg}" >> "$tmp/findings.txt"
-  fi
-  printf '%s\n' "$env_out" | grep -v '^DRIFT|' >&2 || true
+# Deployment bindings drift: every env/envFrom entry declared in the prod
+# manifests must exist on the live Deployment with the same source — the prod
+# CD rolls images only, so a declared binding can stay out of prod unseen
+# (incident 2026-11-18). Same reader as the CD writer
+# (apply-prod-deployment-bindings.sh). Names and references only: a live
+# literal is compared in memory, never printed; no Secret is read.
+binding_error() { # <deployment> <message>: a check that cannot conclude is a finding, never a PASS
+  echo "DRIFT|Deployment/${1}|bindings-check-error|$(printf '%s' "$2" | tr '\n|' '  ' | cut -c1-200)" >> "$tmp/findings.txt"
+}
+deploy_targets=()
+if desired_out="$(node "$SCRIPT_DIR/prod-deployment-bindings.mjs" desired "$ROOT" "$tmp/bindings-desired.json" 2>&1)"; then
+  mapfile -t deploy_targets < <(jq -r '.targets[].deployment' "$tmp/bindings-desired.json")
+  [ "${#deploy_targets[@]}" -gt 0 ] || binding_error '*' 'no prod Deployment target resolved'
 else
-  printf '%s\n' "$env_out"
+  binding_error '*' "declared bindings unreadable: ${desired_out}"
 fi
+bound_count=0
+for dep in "${deploy_targets[@]}"; do
+  live_file="$tmp/deploy-${dep}.json"
+  if [ "$dep" = radar-api ]; then
+    cp "$tmp/served-deploy.json" "$live_file"
+  else
+    # Only NotFound means absent (radar-immo-mcp is bootstrapped out of band).
+    if ! found="$(kubectl -n "$NAMESPACE" get deploy "$dep" --ignore-not-found -o name 2>&1)"; then
+      binding_error "$dep" "live get failed: ${found}"; continue
+    fi
+    if [ -z "$found" ]; then
+      echo "INFO Deployment/${dep} absent from ${NAMESPACE} — no binding to check"; continue
+    fi
+    if ! kubectl -n "$NAMESPACE" get deploy "$dep" -o json > "$live_file" 2> "$tmp/deploy-${dep}.err"; then
+      binding_error "$dep" "live get failed: $(cat "$tmp/deploy-${dep}.err")"; continue
+    fi
+  fi
+  if env_out="$(node "$SCRIPT_DIR/prod-deployment-bindings.mjs" verify "$tmp/bindings-desired.json" "$dep" "$live_file" 2>&1)"; then
+    printf '%s\n' "$env_out"
+    bound_count=$((bound_count + 1))
+  else
+    drift_lines="$(printf '%s\n' "$env_out" | grep '^DRIFT|' || true)"
+    if [ -n "$drift_lines" ]; then
+      printf '%s\n' "$drift_lines" >> "$tmp/findings.txt"
+    else
+      binding_error "$dep" "verify failed without a DRIFT line: ${env_out}"
+    fi
+  fi
+done
 for spec in "${TARGETS[@]}"; do
   kind="${spec%%|*}"; name="${spec##*|}"
   file="$rendered/${name}.yaml"
@@ -142,7 +172,7 @@ if [ -s "$tmp/findings.txt" ]; then
   exit 1
 fi
 
-echo "PASS prod-drift-check: ${clean_count}/${#TARGETS[@]} non-Deployment objects match main; Deployment/radar-api env names match 30-api.yaml; images verified"
+echo "PASS prod-drift-check: ${clean_count}/${#TARGETS[@]} non-Deployment objects match main; declared env/envFrom bindings live on ${bound_count} Deployment(s); images verified"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-  echo "### Prod drift check PASSED (${clean_count}/${#TARGETS[@]} non-Deployment objects clean, Deployment env names clean, served=${served_api})" >> "$GITHUB_STEP_SUMMARY"
+  echo "### Prod drift check PASSED (${clean_count}/${#TARGETS[@]} non-Deployment objects clean, Deployment bindings clean on ${bound_count}, served=${served_api})" >> "$GITHUB_STEP_SUMMARY"
 fi
