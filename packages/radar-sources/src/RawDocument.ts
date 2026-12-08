@@ -1,5 +1,9 @@
+import { contractUrl } from "@radar/domain";
+import { contractDateTime } from "@radar/domain";
+import { contractParse } from "@radar/domain";
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { DocumentDateSchema, type DocumentDate } from "./DocumentDate.js";
 
 /**
  * RECUEIL substrate — the persisted record of one raw document collected from
@@ -40,7 +44,7 @@ export const RawDocumentRecordSchema = z.object({
   /** Source id that produced the document (e.g. "avis-publics-valleyfield"). */
   source: z.string().min(1),
   /** Exact URL the bytes were fetched from (anti-invention: the real link). */
-  sourceUrl: z.string().url(),
+  sourceUrl: contractUrl(),
   /** Human title exposed by the source listing, when available. */
   title: z.string().min(1).optional(),
   /**
@@ -48,19 +52,31 @@ export const RawDocumentRecordSchema = z.object({
    * May be an ISO date (`YYYY-MM-DD`) or an ISO datetime depending on source.
    */
   publishedAt: z.string().min(4).optional(),
+  documentDate: DocumentDateSchema.optional(),
   /** SHA-256 hex digest of the raw bytes — the idempotency key. */
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   /** ISO timestamp of the fetch. */
-  fetchedAt: z.string().datetime(),
+  fetchedAt: contractDateTime(),
   /** Object-storage key under which the raw bytes live (`raw/<source>/<Y>/<M>/<D>/<sha>.<ext>`). */
   storageKey: z.string().min(1),
+  /**
+   * Companion key holding the PARSEABLE text extracted from a binary payload
+   * (e.g. a PDF's pdftotext output), `<storageKey>.txt`. Present only when the
+   * adapter attached `RawDocument.text`. EXPLOITATION reads THIS (not the binary
+   * body) so it reconciles on real legal text; the binary `storageKey` stays the
+   * canonical, openable evidence (the reglement drawer's rawRef).
+   */
+  textKey: z.string().min(1).optional(),
   /** MIME type of the stored payload. */
   contentType: z.string().min(1),
   /** End-to-end provenance. */
   provenance: RawDocumentRecordProvenanceSchema,
   /** Length of the raw payload in bytes. */
   bytesLen: z.number().int().nonnegative(),
-});
+}).refine((record) => record.documentDate === undefined
+  || (record.documentDate.status === "known"
+    ? record.publishedAt === record.documentDate.value : record.publishedAt === undefined),
+"Documentary metadata and publishedAt must agree");
 export type RawDocumentRecord = z.infer<typeof RawDocumentRecordSchema>;
 
 /** SHA-256 hex digest of raw bytes (idempotency primitive). */
@@ -121,6 +137,15 @@ export function rawMetaKey(storageKey: string): string {
 }
 
 /**
+ * Companion PARSEABLE-text key for a binary CAS raw object:
+ * `<storageKey>` → `….txt`. Holds the adapter's extracted text (pdftotext) so
+ * EXPLOITATION reconciles on real text instead of decoding the binary body.
+ */
+export function rawTextKey(storageKey: string): string {
+  return `${storageKey}.txt`;
+}
+
+/**
  * Build a validated `RawDocumentRecord` from raw bytes + fetch context. Computes
  * the sha256, the idempotent id and the canonical storage key. Does NOT perform
  * any I/O — the caller is responsible for putting the bytes in object storage
@@ -131,7 +156,12 @@ export function buildRawDocumentRecord(input: {
   sourceUrl: string;
   title?: string;
   publishedAt?: string;
+  documentDate?: DocumentDate;
   body: Uint8Array;
+  /** Parseable text extracted from a binary body (pdftotext); when present, the
+   *  record carries a `textKey` and the RECUEIL persists the text beside the
+   *  binary so EXPLOITATION reconciles on real text (not the decoded binary). */
+  text?: string;
   fetchedAt: string;
   contentType: string;
   provenance: RawDocumentRecordProvenance;
@@ -142,15 +172,17 @@ export function buildRawDocumentRecord(input: {
     sha256,
     contentType: input.contentType,
   });
-  return RawDocumentRecordSchema.parse({
+  return contractParse(RawDocumentRecordSchema, {
     id: rawDocumentId(input.source, sha256),
     source: input.source,
     sourceUrl: input.sourceUrl,
     ...(input.title !== undefined ? { title: input.title } : {}),
     ...(input.publishedAt !== undefined ? { publishedAt: input.publishedAt } : {}),
+    ...(input.documentDate !== undefined ? { documentDate: input.documentDate } : {}),
     sha256,
     fetchedAt: input.fetchedAt,
     storageKey,
+    ...(input.text !== undefined ? { textKey: rawTextKey(storageKey) } : {}),
     contentType: input.contentType,
     provenance: input.provenance,
     bytesLen: input.body.byteLength,

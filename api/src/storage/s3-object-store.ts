@@ -9,14 +9,36 @@ import {
   type S3ClientConfig,
 } from "@aws-sdk/client-s3";
 import type { AppConfig, ScrapeS3Config } from "../config.js";
-import { resolveScrapeS3Config } from "../config.js";
+import { resolveGeoDocumentsS3Config, resolveScrapeS3Config } from "../config.js";
 import type { ProbeResult } from "../routes/health.js";
 import {
   isCanonicalGraphKey,
   type ObjectInfo,
+  type ObjectReader,
   type ObjectStore,
   type StoredObject,
 } from "./object-store.js";
+
+/**
+ * Bucket-/config-level S3 faults that are ALSO HTTP 404 but must NEVER be read
+ * as "object absent": a mistyped bucket (`NoSuchBucket`) or a region/endpoint
+ * redirect would otherwise be masked as an ordinary document miss and hide the
+ * cutover being broken. These propagate as errors instead of degrading to null.
+ */
+const S3_CONFIG_FAULTS = new Set([
+  "NoSuchBucket",
+  "PermanentRedirect",
+  "AuthorizationHeaderMalformed",
+]);
+
+/** Whether an S3 error means "object absent" (vs. a real access/config fault). */
+export function isMissingObjectError(error: unknown): boolean {
+  const name = (error as { name?: string })?.name ?? "";
+  if (S3_CONFIG_FAULTS.has(name)) return false;
+  const status = (error as { $metadata?: { httpStatusCode?: number } })?.$metadata
+    ?.httpStatusCode;
+  return name === "NoSuchKey" || name === "NotFound" || status === 404;
+}
 
 /** Thrown when an unguarded `put()` targets `graph/<city>/latest.json`. */
 export class CanonicalGraphWriteRefused extends Error {
@@ -86,8 +108,8 @@ export class S3ObjectStore implements ObjectStore {
    * as a conditional `If-Match` / `If-None-Match` header so the backend
    * rejects the write if another writer moved the object in between.
    *
-   * LIMIT, declared: conditional writes on PUT are honoured by AWS S3 and by
-   * MinIO, but Scaleway's Object Storage support is not verified here. The
+   * LIMIT, declared: conditional writes on PUT are honoured by the supported
+   * S3 backends, but the application does not assume that is universal. The
    * caller therefore ALSO performs a HEAD re-check immediately before this
    * call (`canonical-graph-writer.ts`). That pair narrows the race to the few
    * milliseconds between HEAD and PUT when the header is ignored; it does not
@@ -105,9 +127,10 @@ export class S3ObjectStore implements ObjectStore {
     return this.putUnchecked(key, body, contentType, conditions);
   }
 
-  async get(key: string): Promise<Uint8Array> {
+  async get(key: string, options?: { signal?: AbortSignal }): Promise<Uint8Array> {
     const res = await this.client.send(
       new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+      options?.signal ? { abortSignal: options.signal } : undefined,
     );
     if (!res.Body) throw new Error(`empty body for ${key}`);
     return res.Body.transformToByteArray();
@@ -140,10 +163,11 @@ export class S3ObjectStore implements ObjectStore {
     return { key, body: await res.Body.transformToByteArray(), etag: res.ETag ?? null };
   }
 
-  async head(key: string): Promise<ObjectInfo | null> {
+  async head(key: string, options?: { signal?: AbortSignal }): Promise<ObjectInfo | null> {
     try {
       const res = await this.client.send(
         new HeadObjectCommand({ Bucket: this.bucket, Key: key }),
+        options?.signal ? { abortSignal: options.signal } : undefined,
       );
       return {
         key,
@@ -202,6 +226,62 @@ export class S3ObjectStore implements ObjectStore {
   }
 }
 
+/**
+ * Read-only S3 capability for the immo→geo document repoint. It exposes ONLY
+ * `get`/`head` (the `ObjectReader` boundary) — no `put`, `list`, `ensureBucket`,
+ * or any write/mutate/enumerate method exists on this class. That is the
+ * enforcement of zero-copy + read-only: the immo api physically cannot write to,
+ * copy within, or scan the geo bucket through this object.
+ *
+ * `head` returns `null` for a genuinely absent object but PROPAGATES any other
+ * failure (e.g. AccessDenied on a misconfigured read key): a silent null there
+ * would masquerade a credential/endpoint fault as a plain 404 and hide the
+ * cutover breaking.
+ */
+export class S3ObjectReader implements ObjectReader {
+  constructor(
+    private readonly client: S3Client,
+    private readonly bucket: string,
+  ) {}
+
+  async get(key: string, options?: { signal?: AbortSignal }): Promise<Uint8Array> {
+    const res = await this.client.send(
+      new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+      options?.signal ? { abortSignal: options.signal } : undefined,
+    );
+    if (!res.Body) throw new Error(`empty body for ${key}`);
+    return res.Body.transformToByteArray();
+  }
+
+  async head(key: string, options?: { signal?: AbortSignal }): Promise<ObjectInfo | null> {
+    try {
+      const res = await this.client.send(
+        new HeadObjectCommand({ Bucket: this.bucket, Key: key }),
+        options?.signal ? { abortSignal: options.signal } : undefined,
+      );
+      return {
+        key,
+        size: res.ContentLength,
+        contentType: res.ContentType,
+        etag: res.ETag,
+      };
+    } catch (error) {
+      if (isMissingObjectError(error)) return null;
+      throw error;
+    }
+  }
+}
+
+/**
+ * Build the read-only geo document reader from a full AppConfig. Only called
+ * when GEO_DOCUMENTS_REPOINT=1; `resolveGeoDocumentsS3Config` throws if the
+ * dedicated GEO_DOCUMENTS_S3_* wiring is incomplete (no immo fallback).
+ */
+export function getGeoDocumentsReader(config: AppConfig): S3ObjectReader {
+  const geoConfig = resolveGeoDocumentsS3Config(config);
+  return new S3ObjectReader(createScrapeS3Client(geoConfig), geoConfig.bucket);
+}
+
 export function createS3Client(config: AppConfig): S3Client {
   const clientConfig: S3ClientConfig = {
     region: config.S3_REGION,
@@ -238,8 +318,8 @@ export function createScrapeS3Client(scrapeConfig: ScrapeS3Config): S3Client {
 
 /**
  * Build the dedicated scraping-document store from a full AppConfig.
- * In production (SCRAPE_S3_* set to SCW), this targets `radar-immobilier-docs`
- * on `https://s3.fr-par.scw.cloud`. Locally (no SCRAPE_S3_* set), it falls back
+ * In production (SCRAPE_S3_* set to OVH), this targets `radar-immobilier-docs`
+ * in BHS. Locally (no SCRAPE_S3_* set), it falls back
  * to the same MinIO instance as the main store, using the `radar-immobilier-docs`
  * bucket name (which ensureBucket will create on first use).
  */
