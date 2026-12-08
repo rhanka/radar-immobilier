@@ -2,7 +2,9 @@
 #
 # Renders the 8 non-Deployment production objects from main, runs read-only
 # `kubectl diff` against the live cluster, checks pinned image digests against
-# the served release digest, and never reads Secret values.
+# the served release digest, checks that every env/envFrom binding the prod
+# manifests declare is on the live Deployments (names and references only),
+# and never reads Secret values.
 name: prod-drift-check (read-only non-Deployment drift check)
 
 on:
