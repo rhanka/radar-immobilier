@@ -11,6 +11,7 @@ import { hydrateGraphDocumentDates } from "../sources/document-date-metadata.js"
 import { FakeGraphStore } from "./canonical-graph-store.fixture.js";
 import type { Graphify34SnapshotStore } from "./graphify-34-snapshot.js";
 import { readRefreshCoverage } from "./refresh-coverage.js";
+import { createRefreshFallbackGate, type RefreshFallbackGate } from "./refresh-fallback-gate.js";
 import { createRefreshModelPolicy, type RefreshModelReceipt } from "./refresh-model-policy.js";
 import type { RefreshProfileContext } from "./refresh-profile.js";
 import { extractionToV23Graph } from "./refresh-v23.js";
@@ -479,6 +480,80 @@ describe("refreshDocumentFailureReason and availability non-abandonment (#1177)"
     expect(notes.filter((entry) => entry.note === "document-failed")).toEqual([]);
     expect(notes.filter((entry) => entry.note === "document-deferred-unavailable")).toHaveLength(4);
     expect(receipts.every((receipt) => receipt.failureReason === "quota")).toBe(true);
+  });
+
+  it("defers a document over the run-wide fallback cap instead of failing the city", async () => {
+    const store = fakeGraphStore();
+    const { docSha, acquire, profileContext } = await seedSingleDoc(store, "beloeil");
+    const notes: { note: string; detail?: Record<string, unknown> }[] = [];
+    let primaryCalls = 0;
+    let fallbackCalls = 0;
+
+    const makePolicy = (fallbackGate: RefreshFallbackGate) => createRefreshModelPolicy({
+      primary: { provider: "openai", model: "gpt-6.2-astra", effort: "low" },
+      fallback: { provider: "gemini", model: "gemini-4-hydrogen", effort: "low" },
+      forceFallback: false,
+      primaryQualityAttempts: 2,
+      timeoutMs: 1_000,
+      fallbackGate,
+      createClient(model) {
+        return {
+          mode: "mesh",
+          provider: model.provider,
+          model: model.model,
+          async generateJson() {
+            if (model.provider === "openai") {
+              primaryCalls += 1;
+              throw Object.assign(new Error("quota exceeded"), { status: 429 });
+            }
+            fallbackCalls += 1;
+            throw Object.assign(new Error("fallback down"), { statusCode: 503 });
+          },
+        };
+      },
+    });
+    const run = (fallbackGate: RefreshFallbackGate) => runPvRefresh({
+      citySlug: "beloeil",
+      store,
+      db: fakeDb(),
+      profileContext,
+      documentModels: makePolicy(fallbackGate),
+      onNote: (note, detail) => notes.push({ note, ...(detail ? { detail } : {}) }),
+      extractPdf: async () => "Séance ordinaire du conseil municipal\f",
+      profileHash: "sha256:profile",
+      registryHash: "sha256:registry",
+      packageVersion: "0.18.0",
+      modelPolicy: "test",
+      budgetLimit: 100,
+      maximumAttempts: 1,
+      maxOutputTokens: 512,
+      maxDocumentFailures: 3,
+      acquire,
+    });
+
+    // Each pass is a new run whose single fallback slot is already taken by
+    // another document, as it is for the 11th document of a capped run.
+    for (let pass = 0; pass < 4; pass += 1) {
+      const spent = createRefreshFallbackGate({ maxDocuments: 1 });
+      spent.admit("another-document");
+      await expect(run(spent)).resolves.toMatchObject({ status: "deferred", documentSha: docSha });
+    }
+
+    expect(fallbackCalls).toBe(0);
+    // Pass 1 asks the primary (it might have served the document). Later passes
+    // restore the fallback affinity and are deferred before any call at all.
+    expect(primaryCalls).toBe(1);
+    const { ledger } = await readRefreshCoverage(store, "beloeil");
+    expect(ledger?.documents[docSha]).toMatchObject({ state: "pending", failures: 0, lastReason: "fallback-cap" });
+    const deferred = notes.filter((entry) => entry.note === "document-deferred-unavailable");
+    expect(deferred).toHaveLength(4);
+    expect(deferred.every((entry) => entry.detail?.["reason"] === "fallback-cap")).toBe(true);
+    expect(notes.filter((entry) => entry.note === "document-failed" || entry.note === "document-abandoned"))
+      .toEqual([]);
+
+    // The next run has a free slot: the SAME document is now sent to the fallback.
+    await expect(run(createRefreshFallbackGate({ maxDocuments: 1 }))).rejects.toThrow("fallback down");
+    expect(fallbackCalls).toBe(1);
   });
 
   it("keeps a document pending across repeated empty-output failures from Muse", async () => {
