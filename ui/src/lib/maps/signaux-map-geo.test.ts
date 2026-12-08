@@ -144,11 +144,21 @@ describe("opacityForSelectionKey", () => {
 
   it("keeps selected entities full color and unselected entities at 50 percent", () => {
     const selectedKey = makeKey("zone", `${CITY_SLUG}/H-609`);
-    const otherKey = makeKey("lot", `${CITY_SLUG}/4 516 943`);
+    const otherKey = makeKey("zone", `${CITY_SLUG}/C-186`);
     const state = createSelectionBucketState({ selectedKeys: [selectedKey] });
 
     expect(opacityForSelectionKey(state, selectedKey, 0.42)).toBe(FULL_SELECTION_OPACITY);
     expect(opacityForSelectionKey(state, otherKey, 0.42)).toBe(DIMMED_SELECTION_OPACITY);
+  });
+
+  it("city selected only → other kinds keep the layer default (no cross-kind dimming)", () => {
+    const cityKey = makeKey("municipality", CITY_SLUG);
+    const state = createSelectionBucketState({ selectedKeys: [cityKey] });
+
+    expect(opacityForSelectionKey(state, makeKey("municipality", "delson"), 0.75)).toBe(DIMMED_SELECTION_OPACITY);
+    expect(opacityForSelectionKey(state, cityKey, 0.75)).toBe(FULL_SELECTION_OPACITY);
+    expect(opacityForSelectionKey(state, makeKey("zone", `${CITY_SLUG}/H-609`), 0.42)).toBe(0.42);
+    expect(opacityForSelectionKey(state, makeKey("lot", `${CITY_SLUG}/4 516 943`), 0.42)).toBe(0.42);
   });
 });
 
@@ -434,6 +444,57 @@ describe("decorateLotsWithSignalProjection", () => {
 
     expect(decorated.features.map((feature) => feature.properties.signalProjection ?? "none"))
       .toEqual(["inherited", "inherited", "direct"]);
+  });
+});
+
+describe("6D lot-indicator parity — derived projections never remove cadastral lots", () => {
+  const cityZones = () => [zone("H-609", ["4 516 943", "4 516 944"])];
+
+  it("removing the last referencing signal clears the projection but keeps every lot", () => {
+    const before = decorateLotsWithSignalProjection(
+      lots(),
+      cityZones(),
+      [signal("sig-1", { targets_lot: ["4516944"] })],
+    );
+    expect(before.features[1]!.properties.signalProjection).toBe("direct");
+    // The referencing signal is archived: the refreshed population is empty.
+    const after = decorateLotsWithSignalProjection(lots(), cityZones(), []);
+    expect(after.features.map((feature) => feature.properties.noLot)).toEqual([
+      "4 516 943",
+      "4 516 944",
+      "4 516 945",
+    ]);
+    expect(
+      after.features.every(
+        (feature) => (feature.properties.signalProjection ?? "none") === "none",
+      ),
+    ).toBe(true);
+  });
+
+  it("an archived direct signal falls back to surviving zone signals only", () => {
+    const afterArchive = decorateLotsWithSignalProjection(
+      lots(),
+      cityZones(),
+      [signal("sig-zone", { zone_ref: "H-609" })],
+    );
+    expect(
+      afterArchive.features.map((feature) => feature.properties.signalProjection ?? "none"),
+    ).toEqual(["inherited", "inherited", "none"]);
+    // Cadastral attributes are untouched by the derived projection.
+    expect(afterArchive.features[0]!.properties.noLot).toBe("4 516 943");
+  });
+
+  it("unknown signal refs produce no projection and no count", () => {
+    const decorated = decorateLotsWithSignalProjection(
+      lots(),
+      cityZones(),
+      [signal("sig-ghost", { targets_lot: ["9 999 999"] })],
+    );
+    expect(decorated.features).toHaveLength(3);
+    // Unknown refs stay explicit: no projection set, never a zero count.
+    expect(
+      decorated.features.every((feature) => feature.properties.signalProjection === undefined),
+    ).toBe(true);
   });
 });
 

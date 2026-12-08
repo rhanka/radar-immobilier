@@ -23,10 +23,14 @@
   import LoginView from "$lib/components/auth/LoginView.svelte";
   import AdminView from "$lib/components/admin/AdminView.svelte";
   import RapportView from "$lib/components/rapport/RapportView.svelte";
+  import PalierMatrix from "$lib/palier/PalierMatrix.svelte";
   import { chatWidgetLayout } from "$lib/chat/chat-widget-layout";
+  import { acquireChatTrigger } from "$lib/chat/chat-trigger";
   import { setChatContext } from "$lib/chat/chat-context";
   import type { SignalT } from "@radar/domain";
-  import { authStore } from "$lib/auth/auth-store.js";
+  import { authStore, type AuthState } from "$lib/auth/auth-store.js";
+  import { workspaceContext } from "$lib/signals/workspace-client.js";
+  import WorkspacePicker from "$lib/components/workspace/WorkspacePicker.svelte";
   import {
     activeGeoRoute,
     activeRouteView,
@@ -44,6 +48,23 @@
 
   // Auth state
   $: authState = $authStore;
+
+  // 6H workspace context: App owns it. Resolved once per login incarnation
+  // after /auth/me, for approved accounts with authentication enabled only;
+  // every other state resets it so no scoped request can be issued.
+  $: syncWorkspaceContext(authState);
+  function syncWorkspaceContext(state: AuthState): void {
+    if (state.loading) return;
+    const sub = state.user?.sub ?? null;
+    const eligible = state.authenticated && !state.authDisabled
+      && state.user?.status === "approved" && sub !== null;
+    const current = workspaceContext.current();
+    if (!eligible) {
+      if (current.status !== "idle") workspaceContext.reset();
+      return;
+    }
+    if (current.sub !== sub || current.status === "idle") void workspaceContext.load(sub);
+  }
 
   // Libellés lisibles par type de signal
   const TYPE_LABELS_SHORT: Record<string, string> = {
@@ -121,10 +142,41 @@
   // When the chat is docked + open, reserve space on the right so the demo
   // content is never hidden behind the panel.
   $: chatLayout = $chatWidgetLayout;
+  // §5 R3 P2 — en MOBILE (≤639px), chat-ui FORCE le mode docked et publie
+  // `dockWidthCss:"100vw"` : le dock rend un overlay PLEIN-ÉCRAN. Réserver 100vw
+  // ÉCRASE tout le contenu (padding-right:100vw ⇒ largeur de contenu 0) et pousse le
+  // cluster de contrôles carte HORS-ÉCRAN (mesuré x≈-30px). On NE réserve donc
+  // l'espace QUE lorsque le dock a une largeur PARTIELLE (desktop : 33vw/50vw) ; en
+  // plein-écran, la coexistence du cluster passe par son z-index (GeoCityMapBase,
+  // au-dessus de l'overlay z-50), pas par une réservation de largeur. Desktop (#579)
+  // inchangé : `dockWidthCss` y vaut 33vw/50vw ≠ 100vw → réservation identique.
   $: dockPaddingCss =
-    chatLayout.mode === "docked" && chatLayout.isOpen
+    chatLayout.mode === "docked" &&
+    chatLayout.isOpen &&
+    chatLayout.dockWidthCss !== "100vw"
       ? chatLayout.dockWidthCss
       : "0px";
+
+  // ── §5 R2 point 2 — bulle de chat masquée sur la vue Signaux ────────────────
+  // Sur les routes Signaux, le déclencheur du chat est le bouton CARRÉ de la
+  // rangée de contrôles carte (SignauxMapView → slot socle) : on SUPPRIME donc la
+  // bulle ronde flottante globale pour ne pas avoir DEUX déclencheurs. Mécanisme
+  // UNIQUE : le store #564 (`acquireChatTrigger`, ref-compté → robuste aux
+  // transitions de route). Les AUTRES vues gardent la bulle actuelle inchangée.
+  let releaseChatBubble: (() => void) | undefined;
+  function syncChatBubbleSuppression(onSignaux: boolean): void {
+    if (onSignaux && !releaseChatBubble) {
+      releaseChatBubble = acquireChatTrigger();
+    } else if (!onSignaux && releaseChatBubble) {
+      releaseChatBubble();
+      releaseChatBubble = undefined;
+    }
+  }
+  // Dépend UNIQUEMENT de `activeView` (les seules vues qui montent SignauxMapView
+  // sont « signaux » et le deep-link legacy « carte-signaux » — cf. App template).
+  $: syncChatBubbleSuppression(
+    activeView === "signaux" || activeView === "carte-signaux",
+  );
 
   // ── Guard auth ────────────────────────────────────────────────────────────
   // Quand l'utilisateur n'est pas authentifié et que l'auth est activée, on
@@ -168,6 +220,8 @@
   onDestroy(() => {
     cleanupRouter?.();
     cleanupBetaShortcut?.();
+    // §5 R2 — libère la suppression de bulle #564 si App est détruit sur Signaux.
+    releaseChatBubble?.();
   });
 </script>
 
@@ -186,8 +240,16 @@
   {:else if authState.user?.status === "rejected"}
     <RejectedView />
   {:else}
+    <!-- §5 R5 mobile — ancrage viewport du shell au PETIT viewport (`app-shell`,
+         cf. <style>). `h-screen` (=100vh) valait la hauteur GRAND viewport (barre
+         d'URL masquée) : en mobile barre AFFICHÉE la bande de contrôle bas
+         (clusters + attribution, ancrés `bottom-20` du bord bas de la carte)
+         tombait SUR la ligne de flottaison (mesuré : bas bande à 764 = fold 764,
+         clearance 0). `100svh` (petit viewport = barre visible) est STABLE — il
+         ne se recalcule pas quand la barre se masque, donc la bande ne bouge pas
+         (mesuré : clearance 80 constant, drift 0 vs 80 px sous `dvh`). -->
     <div
-      class="flex h-screen flex-col overflow-hidden transition-[padding] duration-200"
+      class="app-shell flex flex-col overflow-hidden transition-[padding] duration-200"
       style={`padding-right: ${dockPaddingCss};`}
     >
       <!-- Barre de navigation horizontale -->
@@ -197,6 +259,7 @@
         {authState}
         onLogout={handleLogout}
       />
+      <WorkspacePicker />
 
       <!-- Zone de contenu -->
       <!-- 4 vues principales -->
@@ -244,6 +307,11 @@
       {:else if activeView === "kanban"}
         <!-- WP6 — Kanban WorkPackages (projection 4 niveaux) -->
         <KanbanView />
+      {:else if activeView === "matrice"}
+        <!-- #1/#1b — Matrice de suivi villes × KPI (palier-matrix/v1). Route
+             discrète #/matrice (hors nav principale strict-3). Scaffold :
+             placeholder « proxy immo geo-lot pending » jusqu'au hand geo. -->
+        <PalierMatrix />
       <!-- G3 — Vue Géo (zones + lots + opportunités) -->
       {:else if activeView === "geo"}
         <GeoView />
@@ -266,3 +334,19 @@
     <ChatWidgetHost />
   {/if}
 </ThemeProvider>
+
+<style>
+  /* §5 R5 mobile — hauteur du shell principal.
+     Cascade fallback : `100vh` d'abord (navigateurs sans unités viewport
+     dynamiques), puis `100svh` (small viewport height) qui l'emporte quand il
+     est supporté. `svh` = hauteur AVEC la barre d'URL mobile visible : c'est la
+     plus PETITE hauteur, donc la bande de contrôle bas reste toujours visible,
+     et surtout STABLE — `svh` ne se recalcule pas quand la barre se masque
+     (contrairement à `dvh`, qui ferait glisser la bande de 80 px pendant le
+     scroll). Sur DESKTOP il n'y a pas de barre d'URL rétractable → svh = vh =
+     lvh = plein écran, donc aucun changement desktop. */
+  .app-shell {
+    height: 100vh;
+    height: 100svh;
+  }
+</style>

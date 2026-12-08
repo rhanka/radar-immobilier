@@ -1,5 +1,16 @@
-import { render } from "@testing-library/svelte";
-import { describe, expect, it } from "vitest";
+import { render, waitFor } from "@testing-library/svelte";
+import { describe, expect, it, vi } from "vitest";
+
+// Lot file without notes: the collab layer was removed from the UI. Only the
+// prospect-marks client (pipeline/market, kept) is mocked.
+vi.mock("$lib/prospect/prospect-marks-client.js", () => ({
+  fetchProspectLotState: vi.fn(async () => ({ marks: [] })),
+  activePipelineMark: () => null,
+  activeMarketMark: () => null,
+  createProspectMark: vi.fn(async () => {}),
+  prospectStatusLabel: (s: string) => s,
+}));
+
 import LotFichePanel from "./LotFichePanel.svelte";
 import type { GeometryProvenanceStatus } from "$lib/maps/geo-provenance.js";
 import type { LotFeature } from "$lib/maps/lots-client.js";
@@ -75,5 +86,54 @@ describe("LotFichePanel — audit des sources", () => {
     expect(view.getByTestId("fiche-audit-empty")).toBeTruthy();
     expect(view.getByText("Non couvert")).not.toBeNull();
     expect(view.getByText("Informations de zonage non disponibles pour ce lot.")).not.toBeNull();
+  });
+});
+
+describe("LotFichePanel — aucun bloc notes, aucun badge de facette lot", () => {
+  const lotWithCity: LotFeature = {
+    type: "Feature",
+    geometry: null,
+    properties: { noLot: "1 234 567", citySlug: "delson", lotVersionId: "v1" },
+  };
+
+  it("ne rend aucun bloc notes (ni conteneur, ni saisie, ni badge)", async () => {
+    const view = render(LotFichePanel, { props: { lot: lotWithCity, allowMarquage: true } });
+    await waitFor(() => expect(view.getByTestId("fiche-prospect-edit")).toBeTruthy());
+    expect(view.queryByTestId("fiche-annotations")).toBeNull();
+    expect(view.queryByTestId("entity-annotations")).toBeNull();
+    expect(view.queryByTestId("annotation-add")).toBeNull();
+    expect(view.queryByTestId("annotation-new")).toBeNull();
+    expect(view.queryByTestId("annotation-badge")).toBeNull();
+    expect(view.queryByPlaceholderText("Ajouter une note…")).toBeNull();
+    expect(view.container.textContent).not.toContain("Notes d'équipe");
+    expect(view.container.textContent).not.toContain("Chargement des notes");
+    expect(view.container.textContent).not.toContain("Aucune note.");
+  });
+
+  it("ne rend aucun badge de facette lot (Sélection/Archive) et ignore les props retirées", async () => {
+    const legacyProps = {
+      lot: lotWithCity,
+      allowMarquage: true,
+      // Props supprimées : doivent rester ignorées sans casser le rendu.
+      lotFacetsActive: true,
+      facetState: { selectionActive: true, pipelineStatus: "sollicite", marketActive: true, archivedActive: true },
+    };
+    const view = render(LotFichePanel, {
+      props: legacyProps as unknown as { lot: LotFeature; allowMarquage: boolean },
+    });
+    await waitFor(() => expect(view.getByTestId("fiche-prospect-edit")).toBeTruthy());
+    expect(view.queryByTestId("fiche-facet-state")).toBeNull();
+    expect(view.container.textContent).not.toContain("Sélection :");
+    expect(view.container.textContent).not.toContain("Archive :");
+    expect(view.container.textContent).not.toContain("Facettes indisponibles.");
+  });
+
+  it("garde le marquage pipeline/marché prospect (conservé)", async () => {
+    const view = render(LotFichePanel, { props: { lot: lotWithCity, allowMarquage: true } });
+    // Les boutons de marquage restent présents (gate allowMarquage).
+    await waitFor(() => expect(view.getByTestId("fiche-prospect-edit")).toBeTruthy());
+    expect(view.getByText("Favori")).not.toBeNull();
+    expect(view.getByText("En vente")).not.toBeNull();
+    expect(view.getByText("Marquage équipe")).not.toBeNull();
   });
 });
