@@ -3,6 +3,7 @@ import type { RunPvRefreshOptions } from "./refresh-run.js";
 import { FakeGraphStore } from "./canonical-graph-store.fixture.js";
 import { refreshClassifyConfig } from "./refresh-classify-config.js";
 import { classifyPublishedRefresh, retryUnclassifiedRefreshSignals } from "./refresh-classify.js";
+import { createRefreshFallbackGate } from "./refresh-fallback-gate.js";
 import { createRefreshModelPolicy } from "./refresh-model-policy.js";
 import { openRefreshState } from "./refresh-state.js";
 import { canonicalHash } from "./replay/canonical-json.js";
@@ -111,5 +112,88 @@ describe("post-publication classification isolation", () => {
     expect(onNote).toHaveBeenCalledWith("classification-retry-completed", expect.objectContaining({
       candidates: 1, written: 1, failed: 0, retryLimit: 3, windowFrom: "2026-10-20",
     }));
+  });
+
+  it("should leave the acts of a document over the fallback cap unclassified, with no fallback call", async () => {
+    vi.clearAllMocks();
+    const onNote = vi.fn();
+    const usedModels: string[] = [];
+    const config = { ...refreshClassifyConfig({ REFRESH_CLASSIFY_RETRY_LIMIT: "5" }), concurrency: 1 };
+    const gate = createRefreshFallbackGate({ maxDocuments: 1 });
+    const models = createRefreshModelPolicy({ ...config, timeoutMs: 1000, primaryQualityAttempts: 1,
+      forceFallback: false, fallbackGate: gate,
+      createClient: (model) => ({ mode: "mesh", provider: model.provider, model: model.model,
+        async generateJson(request) {
+          usedModels.push(model.model);
+          if (model.provider === "openai") throw Object.assign(new Error("quota exceeded"), { status: 429 });
+          await request.validateResponse?.(JSON.stringify({ classe: "a_surveiller",
+            reason: "Residential rezoning mentioned", reasonCode: "S-PORTEE-FLOUE", ambiguous: false }));
+          return { status: "completed", mode: "mesh", provider: model.provider, model: model.model, audit: {} };
+        } }) });
+    retryRepository.list.mockResolvedValueOnce([
+      { citySlug: "city", id: "sig-1", type: "Signal", label: "Rezoning", props: { n: 1 }, sourceRef: "doc-x" },
+      { citySlug: "city", id: "sig-2", type: "Signal", label: "Rezoning", props: { n: 2 }, sourceRef: "doc-y" },
+      { citySlug: "city", id: "sig-3", type: "Signal", label: "Rezoning", props: { n: 3 }, sourceRef: "doc-x" },
+    ]);
+    retryRepository.annotation.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined);
+    retryRepository.write.mockResolvedValueOnce("written").mockResolvedValueOnce("written");
+    await retryUnclassifiedRefreshSignals({
+      classification: { ...config, models, prompt: { id: "v2", sha256: "a".repeat(64), text: "v2" } },
+      db: {} as RunPvRefreshOptions["db"], citySlug: "city", pipelineRunId: "run-cap",
+      now: new Date("2026-12-04T17:00:00Z"), onNote,
+    });
+    // doc-x holds the only slot: both of its acts are classified on the fallback.
+    expect(retryRepository.write.mock.calls.map(([write]) => (write as { nodeId: string }).nodeId))
+      .toEqual(["sig-1", "sig-3"]);
+    // doc-y is over the cap: its act stays unclassified and the next run retries it.
+    expect(usedModels.filter((model) => model === config.fallback.model)).toHaveLength(2);
+    expect(onNote).toHaveBeenCalledWith("classification-retry-completed", expect.objectContaining({
+      candidates: 3, written: 2, failed: 1,
+      failures: [{ citySlug: "city", nodeType: "Signal", nodeId: "sig-2", code: "REFRESH_FALLBACK_CAP" }],
+    }));
+    expect(gate.stats()).toMatchObject({ documents: 1, refused: 1 });
+  });
+
+  it("should share one fallback slot between resumed v2.3 acts of the same document", async () => {
+    vi.clearAllMocks();
+    const onNote = vi.fn();
+    const usedModels: string[] = [];
+    const config = { ...refreshClassifyConfig({ REFRESH_CLASSIFY_RETRY_LIMIT: "5" }), concurrency: 1 };
+    const gate = createRefreshFallbackGate({ maxDocuments: 1 });
+    const models = createRefreshModelPolicy({ ...config, timeoutMs: 1000, primaryQualityAttempts: 1,
+      forceFallback: false, fallbackGate: gate,
+      createClient: (model) => ({ mode: "mesh", provider: model.provider, model: model.model,
+        async generateJson(request) {
+          usedModels.push(model.model);
+          if (model.provider === "openai") throw Object.assign(new Error("quota exceeded"), { status: 429 });
+          await request.validateResponse?.(JSON.stringify({ classe: "a_surveiller",
+            reason: "Residential rezoning mentioned", reasonCode: "S-PORTEE-FLOUE", ambiguous: false }));
+          return { status: "completed", mode: "mesh", provider: model.provider, model: model.model, audit: {} };
+        } }) });
+    const sharedRefs = [{ docSha: "doc-v23", rawRef: "pv.pdf", page: 1, excerpt: "adopted" }];
+    retryRepository.list.mockResolvedValueOnce([
+      { citySlug: "city", id: "sig-1", type: "Signal", label: "Rezoning", props: { refs: sharedRefs }, sourceRef: null },
+      { citySlug: "city", id: "sig-2", type: "Signal", label: "Rezoning",
+        props: { refs: [{ docSha: "doc-other", rawRef: "other.pdf", page: 1, excerpt: "other" }] }, sourceRef: null },
+      { citySlug: "city", id: "sig-3", type: "Signal", label: "Rezoning", props: { refs: sharedRefs }, sourceRef: null },
+    ]);
+    retryRepository.annotation.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined);
+    retryRepository.write.mockResolvedValueOnce("written").mockResolvedValueOnce("written");
+    await retryUnclassifiedRefreshSignals({
+      classification: { ...config, models, prompt: { id: "v2", sha256: "a".repeat(64), text: "v2" } },
+      db: {} as RunPvRefreshOptions["db"], citySlug: "city", pipelineRunId: "run-cap-v23",
+      now: new Date("2026-12-04T17:00:00Z"), onNote,
+    });
+    // Both v2.3 acts read the shared props.refs[].docSha: one slot covers both.
+    expect(retryRepository.write.mock.calls.map(([write]) => (write as { nodeId: string }).nodeId))
+      .toEqual(["sig-1", "sig-3"]);
+    expect(usedModels.filter((model) => model === config.fallback.model)).toHaveLength(2);
+    expect(onNote).toHaveBeenCalledWith("classification-retry-completed", expect.objectContaining({
+      candidates: 3, written: 2, failed: 1,
+      failures: [{ citySlug: "city", nodeType: "Signal", nodeId: "sig-2", code: "REFRESH_FALLBACK_CAP" }],
+    }));
+    expect(gate.stats()).toMatchObject({ documents: 1, refused: 1 });
   });
 });

@@ -22,7 +22,21 @@ describe("recurrentConfigFromEnv", () => {
 });
 
 describe("recurrentRoutesFromEnv", () => {
-  it("accepts openai primary with muse fallback (prod CronJob cascade)", () => {
+  it("accepts openai primary with gemini-4-hydrogen fallback (prod CronJob cascade)", () => {
+    expect(recurrentRoutesFromEnv({
+      REFRESH_PROVIDER: "openai",
+      REFRESH_MODEL: "gpt-6.2-astra",
+      REFRESH_REASONING_EFFORT: "low",
+      REFRESH_FALLBACK_PROVIDER: "gemini",
+      REFRESH_FALLBACK_MODEL: "gemini-4-hydrogen",
+      REFRESH_FALLBACK_REASONING_EFFORT: "low",
+    })).toEqual([
+      { provider: "openai", model: "gpt-6.2-astra", effort: "low" },
+      { provider: "gemini", model: "gemini-4-hydrogen", effort: "low" },
+    ]);
+  });
+
+  it("accepts openai primary with muse fallback", () => {
     expect(recurrentRoutesFromEnv({
       REFRESH_PROVIDER: "openai",
       REFRESH_MODEL: "gpt-6.2-astra",
