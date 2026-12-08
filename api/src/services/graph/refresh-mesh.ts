@@ -1,18 +1,21 @@
 import type { TextJsonGenerationClient } from "@sentropic/engram";
 import {
-  createGraphifyMesh,
-  meshTextJsonClient,
-  type GraphifyMesh,
-} from "@sentropic/engram/llm-mesh";
+  createRefreshRoutedMesh,
+  refreshTextJsonClient,
+  type RefreshRoutedMesh,
+} from "./refresh-routed-mesh.js";
 import {
   CloudCodeRuntimeClient,
   CodexRuntimeClient,
   DEFAULT_ROUTE_POLICY,
   GeminiAdapter,
   InMemoryRoutePolicyProfiles,
+  MuseAdapter,
+  MuseRuntimeClient,
   OpenAIAdapter,
   type GenerateRequest,
   type GeminiAdapterClient,
+  type MuseAdapterClient,
   type OpenAIAdapterClient,
   type VerifiedRoutingSubject,
 } from "@sentropic/llm-mesh-refresh";
@@ -22,7 +25,11 @@ import {
   type KeyringAdapter,
 } from "@sentropic/llm-mesh-refresh/facade";
 
-export type RefreshProvider = "gemini" | "openai";
+export type RefreshProvider = "gemini" | "openai" | "muse";
+export const REFRESH_PROVIDERS: readonly RefreshProvider[] = ["openai", "gemini", "muse"];
+export function isRefreshProvider(value: string): value is RefreshProvider {
+  return (REFRESH_PROVIDERS as readonly string[]).includes(value);
+}
 
 export interface RefreshMeshOptions {
   readonly routingSubject: VerifiedRoutingSubject;
@@ -35,11 +42,12 @@ export interface RefreshMeshOptions {
   readonly signal: AbortSignal;
   readonly geminiClient?: GeminiAdapterClient;
   readonly openAiClient?: OpenAIAdapterClient;
+  readonly museClient?: MuseAdapterClient;
   readonly openAiFetch?: typeof fetch;
 }
 
 export interface RefreshMeshBundle {
-  readonly mesh: GraphifyMesh;
+  readonly mesh: RefreshRoutedMesh;
   readonly textClient: TextJsonGenerationClient;
 }
 
@@ -72,6 +80,15 @@ export function refreshErrorDiagnostic(error: unknown): Record<string, string | 
   const record = error && typeof error === "object" ? error as Record<string, unknown> : {};
   const cause = record["cause"] && typeof record["cause"] === "object"
     ? record["cause"] as Record<string, unknown> : {};
+  // A wrapper (Graphify34ApplyInterrupted) around a DrizzleQueryError keeps the
+  // database code two levels down: follow the chain to its last object. A cause
+  // already visited ends the walk, so a cyclic chain stops on its last new link.
+  let root = cause;
+  const visited = new Set<unknown>([record, cause]);
+  for (let next = root["cause"]; next && typeof next === "object" && !visited.has(next); next = root["cause"]) {
+    visited.add(next);
+    root = next as Record<string, unknown>;
+  }
   const token = (value: unknown) => typeof value === "string" && /^[A-Za-z0-9_.:-]{1,120}$/.test(value)
     ? value : undefined;
   const status = (value: unknown) => typeof value === "number" && Number.isInteger(value) ? value : undefined;
@@ -85,15 +102,27 @@ export function refreshErrorDiagnostic(error: unknown): Record<string, string | 
     statusCode: status(record["statusCode"] ?? record["status"]), requestId: token(record["requestId"]),
     causeName: token(cause["name"]), causeCode: token(cause["code"]),
     causeStatusCode: status(cause["statusCode"] ?? cause["status"]),
+    // Closed vocabulary only: the interrupted apply stage, never a message.
+    stage: token(record["stage"]),
+    rootCauseName: token(root["name"]), rootCauseCode: token(root["code"]),
     routeDiagnosticCode: token(route["code"]), routeTransportProviderId: token(route["transportProviderId"]),
     stackOrigin: internalFrame };
 }
 
+/** Muse Chat refuses reasoning controls (llm-mesh `unsupported_projection`):
+ *  the effort of a muse route is the provider default, never forwarded. */
+export function refreshRouteReasoning(
+  provider: RefreshProvider,
+  reasoning?: GenerateRequest["reasoning"],
+): GenerateRequest["reasoning"] {
+  return provider === "muse" ? undefined : reasoning;
+}
+
 export function bindRefreshAbortSignal(
-  mesh: GraphifyMesh,
+  mesh: RefreshRoutedMesh,
   signal: AbortSignal,
   reasoning?: GenerateRequest["reasoning"],
-): GraphifyMesh {
+): RefreshRoutedMesh {
   return {
     listProviders: mesh.listProviders,
     listModels: mesh.listModels,
@@ -115,11 +144,16 @@ export function createRefreshMesh(options: RefreshMeshOptions): RefreshMeshBundl
     configResolver: options.configResolver,
     ...(options.keyring ? { keyring: options.keyring } : {}),
   });
-  const mesh = createGraphifyMesh({
+  const mesh = createRefreshRoutedMesh({
     routingSubject: options.routingSubject,
     adapters: {
       gemini: new GeminiAdapter({
         client: options.geminiClient ?? new CloudCodeRuntimeClient(bindRefreshFetchSignal(fetch, options.signal)),
+      }),
+      muse: new MuseAdapter({
+        client: options.museClient ?? new MuseRuntimeClient({
+          fetch: bindRefreshFetchSignal(fetch, options.signal),
+        }),
       }),
       openai: new OpenAIAdapter({
         client: options.openAiClient ?? new CodexRuntimeClient({
@@ -131,10 +165,11 @@ export function createRefreshMesh(options: RefreshMeshOptions): RefreshMeshBundl
       profiles: createRefreshRoutePolicyProfiles(options.maximumAttempts),
     }),
   });
-  const abortable = bindRefreshAbortSignal(mesh, options.signal, options.reasoning);
+  const abortable = bindRefreshAbortSignal(mesh, options.signal,
+    refreshRouteReasoning(options.provider, options.reasoning));
   return {
     mesh: abortable,
-    textClient: meshTextJsonClient(abortable, {
+    textClient: refreshTextJsonClient(abortable, {
       provider: options.provider,
       model: options.model,
     }),

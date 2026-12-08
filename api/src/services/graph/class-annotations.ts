@@ -26,6 +26,8 @@ export interface ClassAnnotation {
   promptSha256: string | null;
   pipelineRunId: string | null;
   inputSha256: string | null;
+  createdAt?: string;
+  updatedAt?: string;
 }
 export type AiClassAnnotation = ClassAnnotation & {
   source: "ai"; model: string; effort: string; promptId: string;
@@ -33,8 +35,14 @@ export type AiClassAnnotation = ClassAnnotation & {
 };
 
 /** Human history, including deselections and restored archives, remains authoritative. */
-export async function writeClassAnnotation(db: Database, input: AiClassAnnotation): Promise<"written" | "manual" | "noop"> {
+export async function writeClassAnnotation(
+  db: Database,
+  input: AiClassAnnotation,
+  options: { preserveExistingAi?: boolean } = {},
+): Promise<"written" | "manual" | "noop"> {
   return db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL statement_timeout = '5s'`);
+    await tx.execute(sql`SET LOCAL lock_timeout = '1s'`);
     // Existing human writers acquire ROW EXCLUSIVE on insertion. SHARE prevents
     // a human insert between the history check and this AI commit.
     await tx.execute(sql`LOCK TABLE facet_events IN SHARE MODE`);
@@ -45,6 +53,12 @@ export async function writeClassAnnotation(db: Database, input: AiClassAnnotatio
       AND city_slug = ${input.citySlug} AND node_type = ${input.nodeType} AND node_id = ${input.nodeId}
       AND source = 'manual' LIMIT 1`);
     if (manual.rows.length) return "manual";
+    const updateGuard = options.preserveExistingAi
+      ? sql`signal_class_annotations.source = 'ai' AND signal_class_annotations.classe = 'non_classe'`
+      : sql`signal_class_annotations.source = 'ai' AND
+        (signal_class_annotations.prompt_sha256,signal_class_annotations.input_sha256,
+         signal_class_annotations.model,signal_class_annotations.effort) IS DISTINCT FROM
+        (EXCLUDED.prompt_sha256,EXCLUDED.input_sha256,EXCLUDED.model,EXCLUDED.effort)`;
     const result = await tx.execute(sql`INSERT INTO signal_class_annotations
       (city_slug,node_type,node_id,classe,reason,ambiguous,source,model,effort,prompt_id,prompt_sha256,pipeline_run_id,input_sha256)
       VALUES (${input.citySlug},${input.nodeType},${input.nodeId},${input.classe},${input.reason},${input.ambiguous ?? false},'ai',
@@ -53,10 +67,7 @@ export async function writeClassAnnotation(db: Database, input: AiClassAnnotatio
         reason = EXCLUDED.reason, ambiguous = EXCLUDED.ambiguous, model = EXCLUDED.model, effort = EXCLUDED.effort,
         prompt_id = EXCLUDED.prompt_id, prompt_sha256 = EXCLUDED.prompt_sha256,
         pipeline_run_id = EXCLUDED.pipeline_run_id, input_sha256 = EXCLUDED.input_sha256, updated_at = now()
-      WHERE signal_class_annotations.source = 'ai' AND
-        (signal_class_annotations.prompt_sha256,signal_class_annotations.input_sha256,
-         signal_class_annotations.model,signal_class_annotations.effort) IS DISTINCT FROM
-        (EXCLUDED.prompt_sha256,EXCLUDED.input_sha256,EXCLUDED.model,EXCLUDED.effort)
+      WHERE ${updateGuard}
       RETURNING node_id`);
     if (result.rows.length) {
       await bumpClassAnnotationRevision(tx, input.citySlug);
@@ -68,10 +79,14 @@ export async function writeClassAnnotation(db: Database, input: AiClassAnnotatio
   });
 }
 
-export async function readClassAnnotations(db: Database, citySlug: string): Promise<Map<string, ClassAnnotation>> {
+/** Dates are opt-in for scoped feedback; legacy public cards retain main's response shape. */
+export async function readClassAnnotations(db: Database, citySlug: string,
+  options: { includeDates?: boolean } = {}): Promise<Map<string, ClassAnnotation>> {
   const result = await db.execute(sql`SELECT city_slug AS "citySlug", node_type AS "nodeType", node_id AS "nodeId",
     classe, reason, ambiguous, source, model, effort, prompt_id AS "promptId", prompt_sha256 AS "promptSha256",
-    pipeline_run_id AS "pipelineRunId", input_sha256 AS "inputSha256" FROM signal_class_annotations
+    pipeline_run_id AS "pipelineRunId", input_sha256 AS "inputSha256"
+    ${options.includeDates ? sql`, created_at::text AS "createdAt", updated_at::text AS "updatedAt"` : sql``}
+    FROM signal_class_annotations
     WHERE city_slug = ${citySlug}`);
   const annotations = new Map(result.rows.map((row) => {
     const value = row as unknown as ClassAnnotation;

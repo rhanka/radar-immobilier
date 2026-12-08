@@ -514,6 +514,9 @@ export function extractSignalEvidence(node: GraphSignalNode): SignalEvidence {
 }
 
 export interface GraphSignalNode {
+  signalAnnotations?: import("./signal-mcp-client.js").SignalAnnotations;
+  annotationsWorkspaceId?: string;
+  classFeedback?: { verdict: "up" | "down"; createdAt: string; reason: string; eventId: string };
   classAnnotation?: {
     ambiguous?: boolean;
     source: "ai" | "manual";
@@ -524,6 +527,8 @@ export interface GraphSignalNode {
     promptId: string | null;
     promptSha256: string | null;
     pipelineRunId: string | null;
+    createdAt?: string;
+    updatedAt?: string;
   };
   id: string;
   type: "Signal" | "DesignationEvent" | string;

@@ -189,6 +189,7 @@
     filterNodesByClassement,
   } from "$lib/signals/signal-classement.js";
   import { applyClassement as applyClassementWrite, classementWriteErrorMessage, fetchReasonCodes } from "$lib/signals/signal-classement-client.js";
+  import { postClassFeedback, type FeedbackChoice } from "$lib/signals/class-feedback-client.js";
   import {
     buildSignauxLotLegend,
     lotLineColorExpression,
@@ -851,16 +852,13 @@
   $: allEntries = buildCityMapEntries(graphItems);
   $: citySignalCounts = new Map(allEntries.map((entry) => [entry.municipality.slug,
     displayedSignalCountForCity(entry, activeSubsetKey, classementFilter, vivierBExclusions)]));
-  $: visibleCitySlugs = allEntries
-    .filter((entry) => (citySignalCounts.get(entry.municipality.slug) ?? 0) > 0)
-    .map((entry) => entry.municipality.slug);
   $: geoEngineLayers = GEO3D_ENGINE_ENABLED ? ([
     {
       id: "radar-immo/signaux/municipalities",
       kind: "points",
       data: {
         type: "FeatureCollection",
-        features: allEntries.filter((entry) => visibleCitySlugs.includes(entry.municipality.slug)).map((entry) => ({
+        features: allEntries.map((entry) => ({
           type: "Feature",
           geometry: {
             type: "Point",
@@ -945,6 +943,30 @@
     syncFilterRoute();
     void load();
     if (visibilityChanged && selectedCity) void loadDetailForCity(selectedCity.municipality.slug);
+  }
+  async function handleClassFeedback(node: GraphSignalNode, choice: FeedbackChoice): Promise<boolean> {
+    const workspaceId = scopedWorkspaceId;
+    const citySlug = node.citySlug;
+    if (!workspaceId || !citySlug) return false;
+    const key = classementKey(node.type, node.id, citySlug);
+    if (classementInFlight.has(key)) return false;
+    const current = classementMap.get(key);
+    if (!current) return false;
+    classementInFlight = new Set([...classementInFlight, key]);
+    try {
+      await postClassFeedback({ workspaceId }, node, current, choice);
+      if (scopedWorkspaceId === workspaceId) {
+        const errors = new Map(classementErrors); errors.delete(key); classementErrors = errors;
+        if (selectedCity?.municipality.slug === citySlug) await loadDetailForCity(citySlug, { silent: true });
+        void load();
+      }
+      return true;
+    } catch (error) {
+      if (scopedWorkspaceId === workspaceId) classementErrors = new Map(classementErrors).set(key, classementWriteErrorMessage(error));
+      return false;
+    } finally {
+      const next = new Set(classementInFlight); next.delete(key); classementInFlight = next;
+    }
   }
   async function handleApplyClassement(
     node: GraphSignalNode,
@@ -2742,7 +2764,6 @@
     onBasemapModeChange={setBasemap}
     {fillColorExpression}
     {fillOpacityExpression}
-    {visibleCitySlugs}
     {showLotLabels}
     {showZoneLabels}
     activeCitySlug={selectedCity?.municipality.slug ?? null}
@@ -3023,6 +3044,7 @@
       {classementError}
       {classementErrors}
       onApplyClassement={(node, nextClass, reasonCode) => void handleApplyClassement(node, nextClass, reasonCode)}
+      onClassFeedback={handleClassFeedback}
     />
   </svelte:fragment>
 </ViewLayout>

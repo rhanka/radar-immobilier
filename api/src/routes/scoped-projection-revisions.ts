@@ -25,6 +25,7 @@ import { readScopedPersonalHeads } from "../services/facets/scoped-reader.js";
 import { readScopedByCity } from "../services/facets/scoped-by-city.js";
 import { signalMetadataFilterSchema } from "@radar/domain";
 import { readSignalMetadata } from "../services/facets/signal-metadata.js";
+import { readSignalMcpCity } from "../services/graph/signal-mcp.js";
 import { readWorkspaceArchiveCity } from "../services/facets/workspace-reader.js";
 
 const workspaceId = z.string().guid();
@@ -121,6 +122,8 @@ export function scopedProjectionRevisionsRoute(deps: ScopedProjectionRevisionsDe
           selection: await readScopedPersonalHeads(deps.db, session.sub,
             c.req.param("workspaceId"), params.data.citySlug),
           signals: await getSignalNodesForCity(deps.db, params.data.citySlug),
+          feedback: await readCurrentClassFeedback(deps.db, session.sub, c.req.param("workspaceId"), params.data.citySlug),
+          mcp: await readSignalMcpCity(deps.db, session.sub, c.req.param("workspaceId"), params.data.citySlug),
         }));
       const heads = coherent.payload.archive.map((row) => ({
         target: row.target,
@@ -132,6 +135,9 @@ export function scopedProjectionRevisionsRoute(deps: ScopedProjectionRevisionsDe
       const key = (row: { type: string; id: string }) => JSON.stringify([row.type, row.id]);
       const hiddenKeys = new Set(heads.filter((head) => head.effectiveDiscarded)
         .map((head) => key(head.target)));
+      for (const [targetKey, state] of coherent.payload.mcp) {
+        if (state.current?.classe === "ecarte" && (state.current.source === "mcp" || state.current.linked_event_id)) hiddenKeys.add(targetKey);
+      }
       // Each served node carries the displayed fingerprint computed exactly
       // like the 6B contract, so the snapshot supports a follow-up command,
       // plus the server card fields derived from that same stored node
@@ -147,6 +153,9 @@ export function scopedProjectionRevisionsRoute(deps: ScopedProjectionRevisionsDe
         id: node.id, type: node.type, citySlug: node.citySlug, label: node.label,
         props: cardView ? cards[index]!.props : node.props, sourceRef: node.sourceRef,
         facetFingerprint: targetFingerprint(node),
+        classFeedback: coherent.payload.feedback.find((row) => row.nodeType === node.type && row.nodeId === node.id),
+        signalAnnotations: coherent.payload.mcp.get(key(node)),
+        annotationsWorkspaceId: c.req.param("workspaceId"),
       }));
       const legacyProjection = scopedLegacyProjection(cards);
       const total = coherent.payload.signals.length;
@@ -216,3 +225,4 @@ export function scopedProjectionRevisionsRoute(deps: ScopedProjectionRevisionsDe
   });
   return app;
 }
+import { readCurrentClassFeedback } from "../services/graph/class-feedback-reader.js";

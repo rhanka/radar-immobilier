@@ -1,4 +1,5 @@
 import { assertScope, IMMO_SCOPES, redact } from "./auth-context.js";
+import { SIGNAL_TOOL_HANDLERS } from "./signal-tools.js";
 import { invalidateExchangedCallContext, resolveExchangedCallContext } from "./authorized-egress.js";
 import type { InvocationContext } from "./invocation-context.js";
 import { RadarSignalReadError } from "./signal-read-error.js";
@@ -141,8 +142,14 @@ async function searchSignalsHandler(
   // The request-bound exchange is the only protected HTTP credential.
   const callCtx = await resolveExchangedCallContext(ctx, "search_signals");
   try {
-    const signals = await ctx.data.searchSignals(args, callCtx);
-    return jsonResult({ source: domainSource(ctx), city: args.city, count: signals.length, signals });
+    const { signals, workspaceId } = await ctx.data.searchSignals(args, callCtx);
+    return jsonResult({
+      source: domainSource(ctx),
+      ...(workspaceId ? { workspaceId } : {}),
+      city: args.city,
+      count: signals.length,
+      signals,
+    });
   } catch (error) {
     if ((error instanceof RadarSignalReadError &&
       (error.upstreamStatus === 401 || error.upstreamStatus === 403)) ||
@@ -305,6 +312,7 @@ async function queryZoningEventsHandler(
  * dispatcher and no duplicated business logic.
  */
 export const TOOL_HANDLERS: Readonly<Record<string, ToolHandler>> = Object.freeze({
+  ...SIGNAL_TOOL_HANDLERS,
   search_lots: searchLotsHandler,
   get_lot_card: getLotCardHandler,
   search_signals: searchSignalsHandler,

@@ -42,6 +42,153 @@ DOG="deploy/k8s/34-refresh-pending-watchdog.yaml"
 
 fixture; run_ok "released overlays pass"
 
+# Explicit schedule + suspend contract: preprod radar-refresh-pv runs once a day
+# at 06:00 UTC (suspend: false, watchdog active); prod stays unchanged at 4 runs
+# per day (0 5,11,17,23 * * *, Etc/UTC, suspend: false).
+fixture
+PRE_RENDER="$CASE_ROOT/preprod-schedule.yaml"
+PROD_RENDER="$CASE_ROOT/prod-schedule.yaml"
+if make --no-print-directory -f "$CASE_ROOT/deploy/k8s/refresh-cronjobs/refresh-018.mk" render-preprod \
+    IMAGE_REF='ghcr.io/rhanka/radar-api@sha256:0000000000000000000000000000000000000000000000000000000000000000' \
+    RENDER_OUT="$PRE_RENDER" ENV=preprod >/dev/null 2>&1 \
+  && make --no-print-directory -f "$CASE_ROOT/deploy/k8s/refresh-cronjobs/refresh-018.mk" render-prod \
+    IMAGE_REF='ghcr.io/rhanka/radar-api@sha256:0000000000000000000000000000000000000000000000000000000000000000' \
+    RENDER_OUT="$PROD_RENDER" ENV=prod >/dev/null 2>&1 \
+  && awk 'BEGIN{RS="\n---\n"} /kind: CronJob/ && /\n  name: radar-refresh-pv\n/ { pv=1; if ($0 !~ /\n  suspend: false\n/ || $0 !~ /\n  schedule: "?0 6 \* \* \*"?\n/ || $0 !~ /\n  timeZone: "?Etc\/UTC"?\n/) exit 1 } /kind: CronJob/ && /\n  name: radar-refresh-pending-watchdog\n/ { wd=1; if ($0 !~ /\n  suspend: false\n/) exit 1 } END { if (!pv || !wd) exit 1 }' "$PRE_RENDER" \
+  && awk 'BEGIN{RS="\n---\n"} /kind: CronJob/ && /\n  name: radar-refresh-pv\n/ { pv=1; if ($0 !~ /\n  suspend: false\n/ || $0 !~ /\n  schedule: "?0 5,11,17,23 \* \* \*"?\n/ || $0 !~ /\n  timeZone: "?Etc\/UTC"?\n/) exit 1 } END { if (!pv) exit 1 }' "$PROD_RENDER"; then
+  ok "preprod renders 0 6 * * * UTC (suspend=false) and prod stays 0 5,11,17,23 * * * UTC (suspend=false)"
+else
+  bad "preprod renders 0 6 * * * UTC (suspend=false) and prod stays 0 5,11,17,23 * * * UTC (suspend=false)"
+fi
+
+fixture; sed -i '/name: radar-refresh-pv/,/value: false/s/value: false/value: true/' "$CASE_ROOT/$PRE"
+run_bad "preprod radar-refresh-pv suspended is refused" "refresh activation/model contract failed"
+
+fixture; sed -i '/name: radar-refresh-pv/,/value: false/s/value: false/value: true/' "$CASE_ROOT/$PROD"
+run_bad "prod radar-refresh-pv suspended is refused" "refresh activation/model contract failed"
+
+# Explicit render-prod and render-preprod check: both radar-refresh-pv renders
+# must activate two-step B+C classification (keeping REFRESH_SINGLE_PASS=0), pin
+# detection B, classification C and single-pass on gpt-6.2-astra low primary,
+# keep Flash low verification (CP+ route), pin Muse Wonder 1.0 low fallback for
+# both B and C, and mount the shared keyring mechanism identically.
+fixture
+PROD_RENDER="$CASE_ROOT/prod-rendered.yaml"
+PREPROD_RENDER="$CASE_ROOT/preprod-rendered.yaml"
+check_bc_render() {
+  local ns="$1" file="$2"
+  awk -v ns="$ns" 'BEGIN{RS="\n---\n"} /kind: CronJob/ && /\n  name: radar-refresh-pv\n/ {
+      pv=1
+      if ($0 !~ "namespace: " ns "\n") exit 1
+      if ($0 !~ /name: REFRESH_PROVIDER\n[ ]+value: openai\n/) exit 1
+      if ($0 !~ /name: REFRESH_MODEL\n[ ]+value: gpt-6\.2-astra\n/) exit 1
+      if ($0 !~ /name: REFRESH_REASONING_EFFORT\n[ ]+value: low\n/) exit 1
+      if ($0 !~ /name: REFRESH_VERIFY_ENABLED\n[ ]+value: "1"\n/) exit 1
+      if ($0 !~ /name: REFRESH_VERIFY_PROVIDER\n[ ]+value: gemini\n/) exit 1
+      if ($0 !~ /name: REFRESH_VERIFY_MODEL\n[ ]+value: gemini-3\.8-flash\n/) exit 1
+      if ($0 !~ /name: REFRESH_VERIFY_REASONING_EFFORT\n[ ]+value: low\n/) exit 1
+      if ($0 !~ /name: REFRESH_FALLBACK_PROVIDER\n[ ]+value: muse\n/) exit 1
+      if ($0 !~ /name: REFRESH_FALLBACK_MODEL\n[ ]+value: muse-wonder-1\.0\n/) exit 1
+      if ($0 !~ /name: REFRESH_FALLBACK_REASONING_EFFORT\n[ ]+value: low\n/) exit 1
+      if ($0 !~ /name: REFRESH_SINGLE_PASS\n[ ]+value: "0"\n/) exit 1
+      if ($0 !~ /name: REFRESH_SINGLE_PASS_MODEL\n[ ]+value: gpt-6\.2-astra\n/) exit 1
+      if ($0 !~ /name: REFRESH_CLASSIFY_MODE\n[ ]+value: two-step\n/) exit 1
+      if ($0 !~ /name: REFRESH_CLASSIFY_PROVIDER\n[ ]+value: openai\n/) exit 1
+      if ($0 !~ /name: REFRESH_CLASSIFY_MODEL\n[ ]+value: gpt-6\.2-astra\n/) exit 1
+      if ($0 !~ /name: REFRESH_CLASSIFY_REASONING_EFFORT\n[ ]+value: low\n/) exit 1
+      if ($0 !~ /name: REFRESH_CLASSIFY_CONCURRENCY\n[ ]+value: "2"\n/) exit 1
+      if ($0 !~ /name: REFRESH_RUN_MAX_TOKENS\n[ ]+value: "100000000"\n/) exit 1
+      if ($0 !~ /name: REFRESH_CLASSIFY_FALLBACK_PROVIDER\n[ ]+value: muse\n/) exit 1
+      if ($0 !~ /name: REFRESH_CLASSIFY_FALLBACK_MODEL\n[ ]+value: muse-wonder-1\.0\n/) exit 1
+      if ($0 !~ /name: REFRESH_CLASSIFY_FALLBACK_REASONING_EFFORT\n[ ]+value: low\n/) exit 1
+      if ($0 !~ /name: SENTROPIC_LLM_MESH_KEYRING_DIR\n[ ]+value: \/keyring\/runtime\n/) exit 1
+      if ($0 !~ /claimName: radar-refresh-keyring\n/) exit 1
+      if ($0 !~ /secretName: radar-refresh-keyring-bootstrap\n/) exit 1
+      if ($0 !~ /mountPath: \/keyring\n/) exit 1
+    } END { if (!pv) exit 1 }' "$file"
+}
+if make --no-print-directory -f "$CASE_ROOT/deploy/k8s/refresh-cronjobs/refresh-018.mk" render-prod \
+    IMAGE_REF='ghcr.io/rhanka/radar-api@sha256:0000000000000000000000000000000000000000000000000000000000000000' \
+    RENDER_OUT="$PROD_RENDER" ENV=prod >/dev/null 2>&1 \
+  && check_bc_render "radar-immobilier" "$PROD_RENDER"; then
+  ok "prod render pins gpt-6.2-astra low (B, C, single-pass), Flash verify, Muse Wonder fallback and keyring"
+else
+  bad "prod render pins gpt-6.2-astra low (B, C, single-pass), Flash verify, Muse Wonder fallback and keyring"
+fi
+if make --no-print-directory -f "$CASE_ROOT/deploy/k8s/refresh-cronjobs/refresh-018.mk" render-preprod \
+    IMAGE_REF='ghcr.io/rhanka/radar-api@sha256:0000000000000000000000000000000000000000000000000000000000000000' \
+    RENDER_OUT="$PREPROD_RENDER" ENV=preprod >/dev/null 2>&1 \
+  && check_bc_render "radar-immobilier-preprod" "$PREPROD_RENDER"; then
+  ok "preprod render pins gpt-6.2-astra low (B, C, single-pass), Flash verify, Muse Wonder fallback and keyring"
+else
+  bad "preprod render pins gpt-6.2-astra low (B, C, single-pass), Flash verify, Muse Wonder fallback and keyring"
+fi
+
+fixture; sed -i '/name: REFRESH_MODEL,/s/gpt-6\.2-astra/gpt-6-astra/' "$CASE_ROOT/$BASE"
+run_bad "detection B reverting from gpt-6.2-astra to gpt-6-astra is refused" "refresh activation/model contract failed"
+
+fixture; sed -i '/name: REFRESH_CLASSIFY_MODEL,/s/gpt-6\.2-astra/gpt-6-astra/' "$CASE_ROOT/$BASE"
+run_bad "classification C reverting from gpt-6.2-astra to gpt-6-astra is refused" "refresh activation/model contract failed"
+
+fixture; sed -i '/name: REFRESH_SINGLE_PASS_MODEL,/s/gpt-6\.2-astra/gpt-6-astra/' "$CASE_ROOT/$BASE"
+run_bad "single-pass model reverting from gpt-6.2-astra to gpt-6-astra is refused" "refresh activation/model contract failed"
+
+fixture; sed -i '/name: REFRESH_REASONING_EFFORT,/s/value: "low"/value: "medium"/' "$CASE_ROOT/$BASE"
+run_bad "detection B reasoning effort drifting from low to medium is refused" "refresh activation/model contract failed"
+
+fixture; sed -i '/name: REFRESH_VERIFY_ENABLED,/s/value: "1"/value: "0"/' "$CASE_ROOT/$BASE"
+run_bad "disabling Flash verification (CP+ route) is refused" "refresh activation/model contract failed"
+
+fixture; sed -i '/REFRESH_CLASSIFY_MODE/d' "$CASE_ROOT/$BASE"
+run_bad "classification mode missing" "refresh activation/model contract failed"
+
+for mode in off single-pass invalid; do
+  fixture; sed -i "/REFRESH_CLASSIFY_MODE/s/value: \"two-step\"/value: \"$mode\"/" "$CASE_ROOT/$BASE"
+  run_bad "classification mode $mode in base is refused" "refresh activation/model contract failed"
+done
+
+fixture; sed -i '/name: NODE_OPTIONS/a\                      - { name: REFRESH_CLASSIFY_MODE, value: "off" }' "$CASE_ROOT/$PROD"
+run_bad "prod overlay setting classification mode to off is refused" "refresh activation/model contract failed"
+
+fixture; printf '                      - { name: REFRESH_CLASSIFY_MODE, value: "off" }\n' >> "$CASE_ROOT/$PRE"
+run_bad "preprod overlay setting classification mode to off is refused" "refresh activation/model contract failed"
+
+fixture; sed -i '/REFRESH_RUN_MAX_TOKENS/d' "$CASE_ROOT/$BASE"
+run_bad "classification run token budget missing" "refresh activation/model contract failed"
+
+fixture; sed -i '/REFRESH_CLASSIFY_REASONING_EFFORT/s/value: "low"/value: "medium"/' "$CASE_ROOT/$BASE"
+run_bad "classification must default to Astra 6.2 low" "refresh activation/model contract failed"
+
+fixture; sed -i '/REFRESH_CLASSIFY_FALLBACK_MODEL/s/muse-wonder-1.0/other/' "$CASE_ROOT/$BASE"
+run_bad "classification fallback must stay Muse Wonder 1.0" "refresh activation/model contract failed"
+
+fixture; sed -i '/name: REFRESH_FALLBACK_PROVIDER/s/value: "muse"/value: "gemini"/; /name: REFRESH_FALLBACK_MODEL/s/muse-wonder-1.0/gemini-3.8-flash/' "$CASE_ROOT/$BASE"
+run_bad "detection B fallback reverting from muse to gemini is refused" "refresh activation/model contract failed"
+
+fixture; sed -i '/name: REFRESH_FALLBACK_MODEL/s/muse-wonder-1.0/other/' "$CASE_ROOT/$BASE"
+run_bad "detection B muse fallback without muse-wonder-1.0" "refresh activation/model contract failed"
+
+fixture; sed -i '/name: REFRESH_FALLBACK_PROVIDER/s/value: "muse"/value: "gemini"/' "$CASE_ROOT/$BASE"
+run_bad "detection B fallback provider drift" "refresh activation/model contract failed"
+
+fixture; sed -i '/name: REFRESH_CLASSIFY_FALLBACK_PROVIDER/s/value: "muse"/value: "gemini"/' "$CASE_ROOT/$BASE"
+run_bad "classify fallback provider without its muse model" "refresh activation/model contract failed"
+
+fixture; sed -i '/name: REFRESH_FALLBACK_REASONING_EFFORT/s/value: "low"/value: "medium"/' "$CASE_ROOT/$BASE"
+run_bad "detection B fallback reasoning effort must stay low" "refresh activation/model contract failed"
+
+fixture; sed -i '/name: REFRESH_CLASSIFY_FALLBACK_REASONING_EFFORT/s/value: "low"/value: "medium"/' "$CASE_ROOT/$BASE"
+run_bad "classify fallback reasoning effort must stay low" "refresh activation/model contract failed"
+
+fixture; sed -i '/name: NODE_OPTIONS/a\                      - { name: REFRESH_CLASSIFY_FALLBACK_PROVIDER, value: "gemini" }\n                      - { name: REFRESH_CLASSIFY_FALLBACK_MODEL, value: "gemini-3.8-flash" }' "$CASE_ROOT/$PROD"
+run_bad "prod overlay reverting classification C fallback to gemini is refused" "refresh activation/model contract failed"
+
+fixture; printf '                      - { name: REFRESH_FALLBACK_PROVIDER, value: "gemini" }\n                      - { name: REFRESH_FALLBACK_MODEL, value: "gemini-3.8-flash" }\n' >> "$CASE_ROOT/$PRE"
+run_bad "preprod overlay reverting detection B fallback to gemini is refused" "refresh activation/model contract failed"
+
+fixture; sed -i '/REFRESH_CLASSIFY_CONCURRENCY/s/value: "2"/value: "200"/' "$CASE_ROOT/$BASE"
+run_bad "classification concurrency must stay bounded" "refresh activation/model contract failed"
+
 fixture; sed -i '/REFRESH_SINGLE_PASS/d' "$CASE_ROOT/$BASE"
 run_bad "single-pass flag missing" "refresh activation/model contract failed"
 
@@ -51,17 +198,20 @@ run_bad "single-pass enabled by default" "refresh activation/model contract fail
 fixture; sed -i '/REFRESH_SINGLE_PASS_REASONING_EFFORT/s/value: "low"/value: "medium"/' "$CASE_ROOT/$BASE"
 run_bad "single-pass must default to Astra low" "refresh activation/model contract failed"
 
-P='s#value: "0 0,6,12,18 \* \* \*"#value: "%s"#'
+P='s#value: "0 6 \* \* \*"#value: "%s"#'
 pre_sched() { sed -i "$(printf "$P" "$1")" "$CASE_ROOT/$PRE"; }
 
 fixture; pre_sched "0 5,11,17,23 * * *"
 run_bad "preprod on the prod hours (same starts)" "refresh stagger failed"
 
-fixture; pre_sched "30 0,6,12,18 * * *"
+fixture; pre_sched "30 6 * * *"
 run_bad "preprod off the hour (minute differs from prod)" "refresh overlay parity failed"
 
-fixture; pre_sched "0 0,6,12 * * *"
-run_bad "preprod with fewer passes than prod" "refresh overlay parity failed"
+fixture; pre_sched "0 6 * * 1-5"
+run_bad "preprod non-daily day fields (differs from prod)" "refresh overlay parity failed"
+
+fixture; pre_sched "0 6,18 * * *"
+run_ok "preprod with another valid daily hour count (2 passes/day, 1h from prod) passes"
 
 fixture; pre_sched "0 1,7,13,19 * * *"
 run_ok "another hour list on the hour, two hours away, passes (relational, not pinned)"
@@ -136,6 +286,9 @@ WF=".github/workflows/bascule-preprod.yml"
 BK="deploy/ci/backup/cronjob-backup-daily.yaml"
 restore_cron() { sed -i "s|^    - cron: '0 4 \* \* \*'\$|    - cron: $1|" "$CASE_ROOT/$WF"; }
 W_FAIL="must stay after the daily backup and clear of every refresh start"
+
+fixture; pre_sched "0 4 * * *"
+run_bad "preprod single daily refresh starting with the restore (04:00)" "$W_FAIL"
 
 fixture; pre_sched "0 4,10,16,22 * * *"
 run_bad "preprod refresh starting with the restore (04:00)" "$W_FAIL"

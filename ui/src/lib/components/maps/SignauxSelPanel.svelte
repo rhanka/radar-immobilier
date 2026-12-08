@@ -95,7 +95,11 @@
     type ZoneMillesimeFilter,
   } from "$lib/maps/zone-millesime-filter.js";
   import SignalClassementMenu from "$lib/components/maps/SignalClassementMenu.svelte";
+  import SignalClassFeedback from "$lib/components/maps/SignalClassFeedback.svelte";
+  import type { FeedbackChoice } from "$lib/signals/class-feedback-client.js";
   import { classAnnotationLabel } from "$lib/signals/class-annotation-label.js";
+  import { mcpBadge } from "$lib/signals/signal-mcp-client.js";
+  import SignalMcpNotes from "./SignalMcpNotes.svelte";
   import {
     classementKey,
     EMPTY_CLASSEMENT_ENTRY,
@@ -135,6 +139,7 @@
    * masqués par la plage de dates / les filtres).
    */
   export let unfilteredSignalCount = 0;
+  export let onClassFeedback: (node: GraphSignalNode, choice: FeedbackChoice) => Promise<boolean> = async () => false;
   export let detailLoading = false;
   export let detailError: string | null = null;
   // Waiters PAR COUCHE : zones et lots ont chacun leur propre état
@@ -1203,6 +1208,7 @@
                 {@const cardClassementKey = classementKey(node.type, node.id, node.citySlug)}
                 {@const cardClassementError = classementErrors.get(cardClassementKey)}
                 {@const hasManualClass = classementEntry.annotationSource === "manual" || !!(classementEntry.pertinentExpectedHeadId || classementEntry.aSurveillerExpectedHeadId || classementEntry.archiveHeadId || classementEntry.archiveRestores.length)}
+                {@const annotationLabel = classAnnotationLabel(node, hasManualClass)}
                 <!-- #86 — fiche : ancre de scroll (data-signal-node) + état
                      cross-survolé quand le viewer survole ce signal. Survoler
                      la fiche notifie le parent (→ le surlignage PDF pulse). -->
@@ -1229,9 +1235,16 @@
                     on:click={() => toggleEntity(key)}
                   >
                     <span class="sel-entity-label">{node.label}</span>
-                    <span class="signal-stage-badge" title={node.classAnnotation?.source === "ai" && !hasManualClass ? node.classAnnotation.reason : undefined}>
-                      {classAnnotationLabel(node, hasManualClass)}
+                    {#if annotationLabel && (node.classAnnotation?.source === "ai" || node.signalAnnotations?.current?.source !== "mcp" || hasManualClass)}
+                    <span class="signal-stage-badge" data-testid="signal-annotation-badge" title={node.classAnnotation?.source === "ai" && !hasManualClass ? node.classAnnotation.reason : undefined}>
+                      {annotationLabel}
                     </span>
+                    {/if}
+                    {#if node.signalAnnotations?.current?.source === "mcp" && !hasManualClass}
+                      <span class="signal-stage-badge" title={node.signalAnnotations.current.reason}>
+                        {mcpBadge(node.signalAnnotations.current)}
+                      </span>
+                    {/if}
                     {#if isPiiaLie(node)}
                       <!-- PIIA porteur d'un projet résidentiel prouvé : gardé,
                            mais annoncé comme instrument indirect (confiance
@@ -1255,6 +1268,21 @@
                       </span>
                     {/if}
                   </button>
+                  {#if node.signalAnnotations?.current?.source === "mcp" && node.signalAnnotations.canConfirm && !hasManualClass}
+                    <button type="button" aria-label="Confirmer la classification MCP" disabled={classementInFlight.has(cardClassementKey) || !!classementEntry.restoreBlockedReason}
+                      on:click={() => onApplyClassement(node, classementEntry.classe, classementEntry.reasonCode)}>👍</button>
+                  {/if}
+                  {#if node.classAnnotation?.source === "ai" && !hasManualClass && !node.classFeedback && node.signalAnnotations?.current?.source !== "mcp"}
+                    <div class="signal-feedback-control">
+                      <SignalClassFeedback classe={node.classAnnotation.classe} reasonCodes={classementReasonCodes}
+                        disabled={classementInFlight.has(cardClassementKey)} restoreBlockedReason={classementEntry.restoreBlockedReason}
+                        onBeginCorrection={() => {
+                          const judgedNode = { ...node };
+                          return (choice) => onClassFeedback(judgedNode, choice);
+                        }}
+                        onSubmit={(choice) => onClassFeedback(node, choice)} />
+                    </div>
+                  {/if}
                   <span class="sel-entity-classement">
                     <SignalClassementMenu
                       classe={classementMap.get(classementKey(node.type, node.id, node.citySlug))?.classe ?? EMPTY_CLASSEMENT_ENTRY.classe}
@@ -1279,6 +1307,13 @@
                     </span>
                   {/if}
                   </div>
+                  {#if node.signalAnnotations && node.annotationsWorkspaceId && node.citySlug}
+                    <SignalMcpNotes annotations={node.signalAnnotations} workspaceId={node.annotationsWorkspaceId}
+                      target={{ citySlug: node.citySlug, type: node.type, id: node.id }} />
+                  {/if}
+                  {#if node.signalAnnotations?.current?.source === "mcp" && !hasManualClass}
+                    <p class="classement-error-detail">{node.signalAnnotations.current.reason}</p>
+                  {/if}
                   {#if node.classAnnotation?.source === "ai" && !hasManualClass && node.classAnnotation.reason}
                     <p class="classement-error-detail">{node.classAnnotation.reason}</p>
                   {/if}
