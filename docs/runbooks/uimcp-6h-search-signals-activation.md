@@ -68,7 +68,27 @@ restart the API (runbook "Closed recovery"). Never reopen a legacy route,
 never forward the human bearer, never disarm a matched strict receiver as
 recovery.
 
-## 4. Out of scope
+## 4. Production CD guards
+
+The receiver ConfigMap stays operator owned in production too: no CD step
+applies it and no CD step restarts the API to pick up a flag change.
+
+- Binding. The prod CD rolls images only. `deploy/ci/apply-prod-deployment-bindings.sh`
+  merges the `env`/`envFrom` entries declared in the prod manifests into the
+  live Deployments on every prod deploy. Binding
+  `MCP_SIGNAL_SEARCH_ENABLED` is not an activation: the value still comes
+  from the operator ConfigMap.
+- Live gate. `deploy/ci/check-prod-mcp-search-capability.sh` fails the prod
+  deploy when the served API (`/health` `capabilities.mcpSignalSearch`) does
+  not match the operator flag. Flag `0` with a closed capability passes with
+  a notice, so the closed recovery of section 3 stays deployable.
+- Drift. The daily `prod-drift-check` reports any declared binding missing
+  from a live Deployment (names and references only).
+
+The gate proves the capability state, not the token exchange: the probe of
+runbook step 8 remains the qualification of a real `search_signals` call.
+
+## 5. Out of scope
 
 No change to `PREPROD_CD_ENABLED` or `BASCULE_SCHEDULE_ENABLED`. No new MCP
 tool, no workspace selector on the tool schema (accounts with several
