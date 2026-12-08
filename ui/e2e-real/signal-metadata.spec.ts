@@ -24,7 +24,7 @@ test("metadata: period relevance filters exclusions and city keep exact counts a
   // assert its normalized text (toHaveText stitches the fragments).
   const totalAnchor = page.getByTestId("rail-global-count");
   // First paint waits for the rail data (loading state first); later steps keep the short timeout.
-  await expect(totalAnchor).toHaveText(/\d+ signaux? · \d+ ville/, { timeout: 15000 });
+  await expect(totalAnchor).toHaveText(/\d+\s+signaux?\s*·\s*\d+\s+villes?/, { timeout: 15000 });
   await expect(totalAnchor).toBeVisible();
   const baseline = parseTotal((await totalAnchor.textContent()) ?? "");
   // Guard: an empty or multi-city baseline would make the relative checks vacuous.
