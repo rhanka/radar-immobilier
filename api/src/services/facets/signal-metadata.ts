@@ -28,13 +28,27 @@ export function metadataCellsSql(accountId: string, workspaceId: string, filter:
     GROUP BY s.city_slug,s.node_type,s.node_id
   ), manual AS MATERIALIZED (
     SELECT DISTINCT city_slug,node_type,node_id FROM facet_events WHERE target_type='signal' AND source='manual'
+  ), mcp AS MATERIALIZED (
+    SELECT DISTINCT ON (e.city_slug, e.node_type, e.node_id)
+      e.city_slug, e.node_type, e.node_id, e.classe
+    FROM signal_mcp_events e
+    LEFT JOIN signal_class_annotations a ON a.source='ai' AND a.city_slug=e.city_slug
+      AND a.node_type=e.node_type AND a.node_id=e.node_id
+    WHERE e.workspace_id=${workspaceId} AND (e.scope='workspace' OR e.actor_id=${accountId})
+      AND e.kind IN ('class','feedback')
+      AND NOT (e.scope='workspace' AND e.source='mcp' AND NOT EXISTS (
+        SELECT 1 FROM signal_mcp_events c WHERE c.linked_event_id=e.id AND c.source='manual'))
+      AND NOT (e.validation='auto' AND a.updated_at IS NOT NULL AND a.updated_at > e.created_at)
+    ORDER BY e.city_slug, e.node_type, e.node_id,
+      (e.validation='human') DESC, e.created_at DESC, e.id DESC
   ), classified AS (
     SELECT m.city_slug,m.filter_bits,
       CASE WHEN h.archived THEN 'ecarte' WHEN h.pertinent THEN 'pertinent' WHEN h.surveiller THEN 'a_surveiller'
-        WHEN f.node_id IS NULL THEN coalesce(a.classe,'non_classe') ELSE 'non_classe' END AS classe
+        WHEN f.node_id IS NULL THEN coalesce(mcp.classe,a.classe,'non_classe') ELSE 'non_classe' END AS classe
     FROM signal_metadata m
     LEFT JOIN heads h USING(city_slug,node_type,node_id)
     LEFT JOIN manual f USING(city_slug,node_type,node_id)
+    LEFT JOIN mcp USING(city_slug,node_type,node_id)
     LEFT JOIN signal_class_annotations a ON a.city_slug=m.city_slug AND a.node_type=m.node_type
       AND a.node_id=m.node_id AND a.source='ai'
     WHERE m.version=${SIGNAL_METADATA_VERSION} AND m.filter_bits IS NOT NULL AND ${window}

@@ -139,6 +139,23 @@ describe("fine signal metadata on PostgreSQL", () => {
     expect((await read(f.contributor.sub, f.otherId)).classCounts.ecarte).toBe(0);
   });
 
+  it("should count a signal classified only by MCP in its MCP class", async () => {
+    const f = await workspaceFixture();
+    const [node] = await f.db.insert(graphNodes).values({ id: randomUUID(), citySlug: "metadata-mcp",
+      type: "Signal", label: "Projet de zonage résidentiel", props }).returning();
+    await f.db.transaction((tx) => bumpGraphSourceRevision(tx, node!.citySlug));
+    await f.db.execute(sql`INSERT INTO signal_mcp_events
+      (workspace_id, actor_id, scope, city_slug, node_type, node_id, kind, source,
+        model, client_id, oauth_sub, validation, classe, reason, previous_version)
+      VALUES (${f.workspaceId}, ${f.contributor.id}, 'personal', ${node!.citySlug}, 'Signal', ${node!.id},
+        'class', 'mcp', 'synthetic', 'synthetic-client', 'synthetic-oauth',
+        'auto', 'pertinent', 'Synthetic MCP class', 'v1')`);
+    expect((await readSignalMetadata(f.db, f.contributor.sub, f.workspaceId, filter)).classCounts)
+      .toMatchObject({ pertinent: 1, non_classe: 0 });
+    expect((await readSignalMetadata(f.db, f.moderator.sub, f.workspaceId, filter)).classCounts)
+      .toMatchObject({ pertinent: 0, non_classe: 1 });
+  });
+
   it("should version the HTTP contract explicitly and preserve the old reader", async () => {
     const f = await workspaceFixture();
     await f.db.insert(graphNodes).values({ id: "http", citySlug: "metadata-http", type: "Signal",

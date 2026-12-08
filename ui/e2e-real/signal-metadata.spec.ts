@@ -24,15 +24,15 @@ test("metadata: period relevance filters exclusions and city keep exact counts a
 
   await page.getByTestId("classement-filter-trigger").click();
   const relevance = page.getByTestId("classement-filter-panel");
-  const unclassified = relevance.getByRole("checkbox", { name: "Non classé", exact: true });
-  await unclassified.click();
+  const pertinentBox = relevance.getByRole("checkbox", { name: "Pertinent", exact: true });
+  await pertinentBox.click();
   await expect(page).toHaveURL(/filter.classement=/);
   // Relevance counters ignore the selected class set.
   await expect(relevance.locator(".classement-row").filter({
-    has: page.getByRole("checkbox", { name: "Non classé", exact: true }),
-  })).toHaveText(/Non classé\s*3/);
+    has: page.getByRole("checkbox", { name: "Pertinent", exact: true }),
+  })).toHaveText(/Pertinent\s*3/);
   await expect(page.getByText("0 signaux · 0 villes", { exact: true })).toBeVisible();
-  await unclassified.click();
+  await pertinentBox.click();
   await expect(total).toBeVisible();
   await page.getByTestId("classement-filter-trigger").click();
   await expect(relevance).not.toBeVisible();
