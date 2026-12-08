@@ -119,10 +119,15 @@ jobs:
       - name: Validate prod immo-mcp-config CD reconcile (hermetic, fake kubectl)
         run: bash deploy/ci/apply-prod-immo-mcp-config.test.sh
 
-      - name: Validate prod radar-api receiver bindings reconcile (hermetic, fake kubectl)
-        run: bash deploy/ci/apply-prod-api-receiver-bindings.test.sh
+      - name: Validate prod Deployment bindings reconcile (manifests as source, hermetic, fake kubectl)
+        run: |
+          node --test deploy/ci/prod-deployment-bindings.test.mjs
+          bash deploy/ci/apply-prod-deployment-bindings.test.sh
 
-      - name: Validate prod non-Deployment drift check (hermetic, fake kubectl)
+      - name: Validate prod MCP search capability live gate (hermetic, fake kubectl and curl)
+        run: bash deploy/ci/check-prod-mcp-search-capability.test.sh
+
+      - name: Validate prod drift check (objects and Deployment bindings, hermetic, fake kubectl)
         run: bash deploy/ci/check-prod-drift.test.sh
 
       - name: Validate nginx well-known OAuth 404 (hermetic, no network)
