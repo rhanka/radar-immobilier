@@ -19,6 +19,24 @@ describe("createDataSource", () => {
   });
 });
 
+describe("HttpDataSource.notWired (I1)", () => {
+  it("hides the internal base URL and points to the raw-data tools", async () => {
+    const http = new HttpDataSource({ baseUrl: BASE });
+    for (const call of [
+      () => http.listDocuments({ limit: 1 }),
+      () => http.searchLots({ city: "longueuil", limit: 1 }),
+      () => http.getLotCard({ city: "longueuil", no_lot: "6 359 591" }),
+    ]) {
+      const err = await call().catch((e: Error) => e);
+      expect(err.message).toMatch(/^not_wired:/);
+      expect(err.message).not.toContain("base=");
+      expect(err.message).not.toContain(BASE);
+      expect(err.message).toContain("get_pv_pdf");
+      expect(err.message).toContain("query_zoning_events");
+    }
+  });
+});
+
 describe("MockDataSource.searchSignals (documents the bug)", () => {
   it("returns ZERO signals for a real city absent from the fixtures", async () => {
     // This is exactly the prod symptom: the remote MCP was pinned to the mock
