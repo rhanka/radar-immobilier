@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { collectFromNode, collectFromGraph } from "./audit-proof-liveness.js";
+import { collectFromNode, collectFromGraph, DEFAULT_CONCURRENCY } from "./audit-proof-liveness.js";
 
 describe("collectFromNode", () => {
   it("extrait sourceUrl depuis refs et properties, avec docSha d'archive", () => {
@@ -72,5 +74,20 @@ describe("collectFromGraph", () => {
     collectFromGraph("vide", { nodes: [] }, map);
     collectFromGraph("vide2", {}, map);
     expect(map.size).toBe(0);
+  });
+});
+
+describe("concurrence par défaut", () => {
+  it("16 vols — alignée sur docs/reports/proof-liveness-audit-2026-08-02.md §2/§6", () => {
+    expect(DEFAULT_CONCURRENCY).toBe(16);
+  });
+});
+
+describe("lecture seule sur S3", () => {
+  it("n'utilise que ListObjectsV2/GetObject — aucun Put/Delete", () => {
+    const src = readFileSync(fileURLToPath(new URL("./audit-proof-liveness.ts", import.meta.url)), "utf8");
+    expect(src).toContain("ListObjectsV2Command");
+    expect(src).toContain("GetObjectCommand");
+    expect(src).not.toMatch(/PutObjectCommand|DeleteObject|DeleteObjects|PutBucket|CreateMultipartUpload|CompleteMultipartUpload|CopyObject/);
   });
 });
