@@ -1,106 +1,124 @@
-# Contrat d'attestation d'ABSENCE-SOURCE (geo ↔ immo) — enabler du N-A honnête
+# Source-absence attestation contract (geo ↔ immo) — terse enabler of attested N-A
 
-## §0 — Statut & portée
+## §0 — Status & scope
 
-**Statut : contrat PARTAGÉ figé.** Enabler GÉNÉRIQUE du 0-UNKNOWN honnête : il
-définit ce qui compte comme **preuve valide** qu'un datum est **légitimement
-absent de sa source autoritaire**. C'est la seule voie pour faire passer une
-cellule `(muni × KPI)` de **UNKNOWN** à **N-A PROUVÉ**.
+**Status: DRAFT shared contract — not frozen.** Generic enabler of attested
+0-UNKNOWN resolution: it defines what counts as a **valid proof** that a
+datum is **legitimately absent from its authoritative source**. It is the
+only way to move a `(muni × KPI)` cell from **UNKNOWN** to **PROVEN N-A**.
 
-Séparé de B′ / crosswalk / recall (ne les modifie pas). Consommé par
-`docs/spec/CRITERES_PREUVE_NA_KPI_IMMO.md` (SHA `3163877`, ferme son **OPEN #5**)
-et par le geo-side `SPEC_PALIER_RESOLUTION.md`. **Réutilisable pour TOUT KPI dont
-le N-A = absence-source** (pas seulement `noLot`).
+**Merge order (circular dependency resolved):** this file cites PR #460
+(`CRITERES_PREUVE_NA_KPI_IMMO.md`) and PR #460 cites this file. **Merge PR
+#460 first, then this file.** Citations to PR #460 are therefore marked
+UNVERIFIED until that merge lands. PR #460 §5 item 5 must not be read as
+"resolved" until this file is merged.
 
-**Répartition** : geo (lanes LOT / ZONES, data owners) **IMPLÉMENTE** la requête
-re-jouable ; l'architect immo **GRAVE la validité** (ce document) ; **geo-archi
-ratifie la FORME** (jamais le critère métier).
+Separate from B′ / crosswalk / recall (does not amend them). Consumed by
+PR #460 (`CRITERES_PREUVE_NA_KPI_IMMO.md`, PR #460 — OPEN #5 candidate) and
+by the geo-side `SPEC_PALIER_RESOLUTION.md` — **unverified**: that file is
+absent from `origin/main`. **Reusable for ANY KPI whose N-A =
+source-absence** (not only `noLot`).
 
-## §1 — Définition
+**Division of labor**: geo (LOT / ZONES lanes, data owners)
+**IMPLEMENTs** the replayable query; the immo architect **RECORDs validity**
+(this document); **geo-archi ratifies the FORM** (never the business
+criterion).
 
-Une **attestation d'absence-source** est la preuve qu'un datum **n'existe pas**
-légitimement dans sa **source autoritaire**, produite par une **requête
-RE-JOUABLE** et enregistrée comme le triplet **{ source, date, résultat }**.
-Elle n'est jamais produite par défaut, en masse, ni sur un simple « pas trouvé ».
+## §1 — Definition
 
-## §2 — Critères de validité (ce qui compte comme preuve)
+A **source-absence attestation** is proof that a datum **legitimately does
+not exist** in its **authoritative source**, produced by a **REPLAYABLE
+query** and recorded as the triple **{ source, date, result }**. It is never
+produced by default, in bulk, or on a bare "not found".
 
-Une attestation est **VALIDE ssi les QUATRE tiennent** :
+## §2 — Validity criteria (what counts as proof)
 
-1. **SOURCE AUTORITAIRE** — la source qui fait autorité pour le datum, citée avec
-   son **identité + version/millésime**. Pour les attributs de lot (`noLot`,
-   surface, code postal, adresse) = le **rôle d'évaluation foncière / cadastre du
-   Québec** (Données Québec). **JAMAIS** le pipeline/graphe immo ni « nos données ».
-2. **REQUÊTE RE-JOUABLE** — déterministe et citable : quiconque la re-joue à
-   l'identique contre la source obtient le même résultat. Le **texte/paramètres**
-   de la requête sont enregistrés.
-3. **RÉSULTAT D'ABSENCE** — le résultat de la requête qui **démontre** l'absence
-   (ex. 0 ligne ; la municipalité/parcelle n'a aucun `NO_LOT` ; le rôle ne porte
-   pas l'attribut pour ce lot). Le **résultat exact** est enregistré.
-4. **DATE** — la date de la requête ; l'absence est attestée **as-of** cette
-   version/millésime de la source.
+An attestation is **VALID iff the FOUR hold**:
 
-**Une attestation à qui manque UN de { source, requête, résultat, date } est
-INVALIDE → la cellule reste UNKNOWN.**
+1. **AUTHORITATIVE SOURCE** — the source that is authoritative for the
+   datum, cited with its **identity + version/vintage**. For lot attributes
+   (`noLot`, surface, postal code, address) = the **Québec land-assessment
+   role / cadastre** (Données Québec). **NEVER** the immo
+   pipeline/graph nor "our data".
+2. **REPLAYABLE QUERY** — deterministic and citable: anyone replaying it
+   identically against the source gets the same result. The **query
+   text/parameters** are recorded.
+3. **ABSENCE RESULT** — the query result that **demonstrates** the absence
+   (e.g. 0 row; the municipality/parcel has no `NO_LOT`; the role does not
+   carry the attribute for this lot). The **exact result** is recorded.
+4. **DATE** — the query date; the absence is attested **as-of** that
+   source version/vintage.
 
-## §3 — Garde-fous anti-gaming (règle d'or)
+**An attestation missing ONE of { source, query, result, date } is
+INVALID → the cell stays UNKNOWN.**
 
-- **« Pas trouvé dans notre pipeline / graphe / extraction » ≠ absence-source.**
-  L'absence-SOURCE se prouve **contre la source autoritaire**, jamais contre notre
-  couverture.
-- Absence-dans-notre-extraction = **UNKNOWN** (ou trou de détection), **PAS N-A**.
-- Fabriqué / non re-jouable / source non autoritaire = **INVALIDE → UNKNOWN**.
-- Une attestation ne peut **JAMAIS** être générée par défaut ou en masse sans
-  re-jouabilité **individuelle** par cellule.
+## §3 — Anti-gaming guardrails (golden rule)
 
-## §4 — Application (générique + exemple `noLot`)
+- **"Not found in our pipeline / graph / extraction" ≠ source-absence.** The
+  absence-SOURCE is proven **against the authoritative source**, never
+  against our coverage.
+- Absence-in-our-extraction = **UNKNOWN** (or detection hole), **NOT N-A**.
+- Fabricated / non-replayable / non-authoritative source = **INVALID →
+  UNKNOWN**.
+- An attestation may **NEVER** be generated by default or in bulk without
+  **individual** replayability per cell.
 
-Gabarit par cellule : `{ kpi, muni, source:{ dataset, version }, query, result, date }`.
+## §4 — Application (generic + `noLot` example)
 
-- **14 `noLot`** (immo produit l'entité `OntoLot` ; la source reste le cadastre) :
-  **Population canonique = (B) `OntoLot.noLot` SERVI** (couverture `qc-lots`),
-  tranché conducteur + geo-archi ; **mesurée via le dump entités Lot / `qc-lots`,
-  PAS le dump `DesignationEvent`.** SOURCE = **cadastre du Québec** (Données
-  Québec, millésime *X*) ; REQUÊTE = lookup des lots cadastraux de la
-  municipalité / de la parcelle → 0 lot / aucun `NO_LOT` ; RÉSULTAT =
-  l'ensemble vide/absent ; DATE = date de requête. **COMPLET** = un
-  `OntoLot.noLot` cadastre existe et est **servi**. **N-A** = absence-source
-  cadastre attestée via ce contrat. **(A) `no_lot@DesignationEvent`** (axe
-  événement → assignation) relève de **KPI 12**, **JAMAIS un proxy de 14**.
-  **INVARIANT** : COMPLET, N-A et attestation portent sur la **même
-  population (B)**, jamais de proxy. **HONNÊTETÉ** : `OntoLot`/`qc-lots` non
-  peuplé → **UNKNOWN**, jamais substitué par (A). (geo/LOT implémente.)
-- **15 surface / 16 code-postal / 17 adresse** (props geo-servies) : même gabarit
-  contre le rôle/cadastre (« le rôle ne porte pas surface/CP/adresse pour ce
-  lot »). geo **atteste** l'absence-source ; immo grave le **N-A SERVI** en
-  **citant cette attestation** (frontière anti-double-comptage, cf. `3163877` §4).
-- **Générique** : tout KPI dont le N-A = absence légitime dans une source
-  autoritaire consomme ce contrat.
+Template per cell: `{ kpi, muni, source:{ dataset, version }, query,
+result, date }`.
 
-**TBD (append sans changer la validité)** : geo (LOT/ZONES) fournit la **requête
-concrète exacte** + l'**identité/version** du dataset cadastre/rôle par KPI ; je
-les append ici, la forme de validité §2 ne change pas.
+- **14 `noLot`** (immo produces the `OntoLot` entity; the source stays the
+  cadastre): **canonical population = (B) SERVED `OntoLot.noLot`**
+  (`qc-lots` coverage), conductor + geo-archi decision; **measured via the
+  Lot entity dump / `qc-lots`, NOT the `DesignationEvent` dump.** SOURCE =
+  **Québec cadastre** (Données Québec, vintage *X*); QUERY = lookup of the
+  municipality's / parcel's cadastral lots → 0 lot / no `NO_LOT`; RESULT =
+  the empty/absent set; DATE = query date. **COMPLETE** = a cadastral
+  `OntoLot.noLot` exists and is **served**. **N-A** = cadastre
+  source-absence attested via this contract.
+  **INVARIANT**: COMPLETE, N-A and attestation cover the **same population
+  (B)**, never a proxy. **CAVEAT**: `OntoLot`/`qc-lots` unpopulated →
+  **UNKNOWN**, never substituted by another axis. (geo/LOT implements.)
+  **Formerly cited axis (A) `no_lot@DesignationEvent` — REMOVED,
+  `not covered`:** `OntoDesignationEvent`
+  (`packages/radar-domain/src/schemas/ontology/entities.ts:120-133`)
+  carries **no `no_lot` field**. On main, `no_lot` appears only on Lot nodes
+  and in graph-store tests. The (A) axis **does not exist**; it is removed
+  rather than specified. Any future event→lot assignment falls under KPI 12,
+  never a proxy for 14.
+- **15 surface / 16 postal code / 17 address** (served geo props): same
+  template against the role/cadastre ("the role does not carry
+  surface/CP/address for this lot"). Geo **attests** the
+  source-absence; immo records the **SERVED N-A** **citing this attestation**
+  (anti-double-counting boundary, cf. PR #460 §4, merge order §0).
+- **Generic**: any KPI whose N-A = legitimate absence in an authoritative
+  source consumes this contract.
 
-## §5 — Ownership & flux
+**TBD (append without changing validity)**: geo (LOT/ZONES) supplies the
+**exact concrete query** + the **identity/version** of the cadastre/role
+dataset per KPI; appended here, §2 validity form unchanged.
 
-- **geo (LOT / ZONES, data owners)** : implémente + exécute la requête re-jouable,
-  produit le triplet `{ source, date, résultat }` par cellule.
-- **architect immo** : grave la validité (ce contrat) et la consomme dans les
-  critères N-A (`3163877`).
-- **geo-archi** : ratifie la FORME (pas le critère métier).
-- **recette** : n'accepte une cellule **N-A** que si l'attestation est **VALIDE**
-  (les 4 critères §2 tiennent) ; sinon la cellule reste **UNKNOWN**.
+## §5 — Ownership & flow
 
-## §6 — Traçabilité + OPEN
+- **geo (LOT / ZONES, data owners)**: implements + runs the replayable query,
+  produces the `{ source, date, result }` triple per cell.
+- **immo architect**: records validity (this contract) and consumes it in the
+  N-A criteria (PR #460 — **unverified until merge, merge order §0**).
+- **geo-archi**: ratifies the FORM (not the business criterion).
+- **acceptance**: accepts an **N-A** cell only if the attestation is **VALID**
+  (the 4 criteria in §2 hold); otherwise the cell stays **UNKNOWN**.
 
-| Élément | Autorité |
+## §6 — Traceability + OPEN
+
+| Item | Authority |
 |---|---|
-| `noLot` = clé cadastre autoritaire ; sources `role-evaluation`/`cadastre` | `packages/radar-domain/src/schemas/ontology/entities.ts:148,153,219-220` |
-| Grille + ownership (immo produit 14 + `OntoAdresse` 17 ; 12,13,15,16,17,18,19 geo-servis) | `SPEC_PALIER_OWNERSHIP.md` §2/§3 (staged handoff) |
-| Critères N-A immo (OPEN #5 résolu par ce contrat) | `docs/spec/CRITERES_PREUVE_NA_KPI_IMMO.md` (`3163877`) §5 |
-| Frontière servi/absence-source ; geo-side | `SPEC_PALIER_RESOLUTION.md` §4 |
-| Recall (KPI 20) | `docs/spec/CONTRAT_MESURE_RECALL_SET.md` (`2335a7d`) |
+| `noLot` = authoritative cadastre key (`OntoLot`, `entities.ts:176`); sources `role-evaluation`/`cadastre` (`entities.ts:241-242`) | `packages/radar-domain/src/schemas/ontology/entities.ts:176,241-242` |
+| Grid + ownership (immo produces 14 + `OntoAdresse` 17; 12,13,15,16,17,18,19 geo-served) | `SPEC_PALIER_OWNERSHIP.md` §2/§3 — **unverified, absent from `origin/main`** |
+| Immo N-A criteria (OPEN #5 candidate) | `docs/spec/CRITERES_PREUVE_NA_KPI_IMMO.md` (PR #460 — **unverified until merge, merge order §0**) §5 |
+| Served/source-absence boundary; geo-side | `SPEC_PALIER_RESOLUTION.md` §4 — **unverified, absent from `origin/main`** |
+| Recall (KPI 20) | `docs/spec/CONTRAT_MESURE_RECALL_SET.md` (`2335a7d`) — **unverified, absent from `origin/main`** |
 
-**OPEN** : la requête concrète re-jouable + la version de dataset par KPI sont
-fournies par geo (LOT/ZONES) et appendées en §4 ; elles ne modifient pas la forme
-de validité gravée ici.
+**OPEN**: the concrete replayable query + the dataset version per KPI are
+supplied by geo (LOT/ZONES) and appended in §4; they do not modify the
+validity form recorded here.
