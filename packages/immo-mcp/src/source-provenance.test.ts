@@ -199,7 +199,7 @@ describe("source provenance contract (#1063)", () => {
       baseUrl: "https://api.test.local",
       fetchImpl: liveFetch as typeof fetch,
     });
-    const err = await data.listDocuments({ limit: 1 }).catch((e: Error) => e);
+    const err = await data.readDocumentBody("doc-1").catch((e: Error) => e);
     expect(err.message).toMatch(/^not_wired:/);
     expect(err.message).not.toContain("base=");
     expect(err.message).not.toContain("https://api.test.local");

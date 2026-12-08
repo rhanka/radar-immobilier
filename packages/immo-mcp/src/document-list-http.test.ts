@@ -35,7 +35,7 @@ describe("scoped document HTTP adapter", () => {
       city: "mont-tremblant", limit: "1", cursor: "opaque", workspaceId: WORKSPACE,
     });
     expect(init).toMatchObject({ method: "GET", redirect: "error",
-      headers: { authorization: "Bearer [REDACTED]" } });
+      headers: { authorization: "Bearer exchanged" } });
   });
 
   it("omits city when unfiltered and validates the empty collection", async () => {
