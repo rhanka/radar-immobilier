@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_SESSION_IDLE_TIMEOUT_MS,
   DEFAULT_SESSION_MAX_LIFETIME_MS,
@@ -75,6 +75,35 @@ describe("401 golden on 0.1.0", () => {
       });
     },
   );
+
+  it("logs status + WWW-Authenticate error on 401 without any bearer material", async () => {
+    const sentinel = "sentinel-bearer-8f3a2c";
+    const writes: string[] = [];
+    const spy = vi.spyOn(process.stderr, "write").mockImplementation(((chunk: unknown) => {
+      writes.push(String(chunk));
+      return true;
+    }) as typeof process.stderr.write);
+    try {
+      const res = await createApp().request("/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization: `Bearer ${sentinel}`,
+        },
+        body: INIT_BODY,
+      });
+      expect(res.status).toBe(401);
+      expect(res.headers.get("www-authenticate") ?? "").toContain('error="invalid_token"');
+      const lines = writes.filter((w) => w.includes('"kind":"immo-mcp.rs-guard"'));
+      expect(lines).toHaveLength(1);
+      expect(JSON.parse(lines[0]!)).toMatchObject({ status: 401, error: "invalid_token" });
+      expect(writes.join("")).not.toContain(sentinel);
+      expect(writes.join("")).not.toContain("Bearer");
+    } finally {
+      spy.mockRestore();
+    }
+  });
 
   it("keeps the POST, GET and DELETE 401 responses identical", async () => {
     const [post, get, del] = await Promise.all([
