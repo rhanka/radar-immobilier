@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { activePageState, navigateToPageState } from "$lib/router/router.js";
   /**
    * SourceConsole — onglet « Console » de la vue Source, RECONSTRUIT sur le VRAI
    * endpoint /api/source/coverage (l'ancienne Console est supprimée).
@@ -14,6 +15,11 @@
   import { Terminal, RefreshCw, Search } from "@lucide/svelte";
   import ViewLayout from "$lib/components/ViewLayout.svelte";
   import SourceScorecard from "./SourceScorecard.svelte";
+  import PalierMatrix from "$lib/palier/PalierMatrix.svelte";
+  import {
+    buildPalierMatrixLive,
+    type PalierMatrix as PalierMatrixData,
+  } from "$lib/palier/palier-matrix-client.js";
   import {
     sortCitiesForConsole,
     formatProvinceHeadline,
@@ -36,8 +42,13 @@
   export let loading = false;
   export let error: string | null = null;
   export let onReload: () => void = () => {};
+  export let initialView: "palier" | "legacy" = "palier";
+  export let matrixLoader: () => Promise<PalierMatrixData> = () =>
+    buildPalierMatrixLive();
 
   type Filter = "actives" | "all" | CoverageState;
+  type ConsoleView = "palier" | "legacy";
+  let consoleView: ConsoleView = initialView;
   let filter: Filter = "actives";
   let query = "";
   let selectedCity: CityCoverage | null = null;
@@ -70,6 +81,24 @@
   const SEG_FOCUS = "Villes à signaux précoces";
   const SEGMENTS = [SEG_PROVINCE, SEG_FOCUS] as const;
   let focusOnly = false;
+  let restoredPageState: unknown = null;
+  $: if ($activePageState !== restoredPageState) {
+    restoredPageState = $activePageState;
+    const filters = $activePageState.filters;
+    filter = FILTERS.find(({ value }) => value === filters.sourceStatus?.[0])?.value ?? "all";
+    focusOnly = filters.sourceFocus?.[0] === "1";
+    query = filters.sourceSearch?.[0] ?? "";
+    consoleView = filters.consoleView?.[0] === "legacy" ? "legacy" : initialView;
+  }
+
+  function syncConsoleUrl(): void {
+    const filters: Record<string, string[]> = { ...$activePageState.filters, sourceTab: ["console"], sourceStatus: [filter], consoleView: [consoleView] };
+    delete filters.sourceFocus;
+    delete filters.sourceSearch;
+    if (focusOnly) filters.sourceFocus = ["1"];
+    if (query) filters.sourceSearch = [query];
+    navigateToPageState("sources", { ...$activePageState, mode: "data", filters });
+  }
   $: activeSegment = focusOnly ? SEG_FOCUS : SEG_PROVINCE;
   $: displayCities = cities.map((city) => {
     const normes = normesOverlay[city.citySlug];
@@ -231,6 +260,12 @@
     selectedCity = null;
   }
 
+  function selectConsoleView(view: ConsoleView): void {
+    consoleView = view;
+    syncConsoleUrl();
+    if (view === "palier") closeSelectedCity();
+  }
+
   function handleCityKeydown(event: KeyboardEvent, city: CityCoverage): void {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
@@ -267,7 +302,7 @@
       <button
         type="button"
         aria-label="Actualiser"
-        class="rounded p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+        class="rounded-sm p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
         on:click={onReload}
         disabled={loading}
       >
@@ -275,7 +310,34 @@
       </button>
     </div>
 
-    {#if headline}
+    <div class="border-b border-slate-100 px-4 py-3">
+      <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Affichage</p>
+      <div
+        class="inline-flex overflow-hidden rounded-sm border border-slate-200 bg-white text-xs shadow-xs"
+        role="group"
+        aria-label="Matrice affichée"
+        data-testid="console-view-toggle"
+      >
+        <button
+          type="button"
+          class={`px-2.5 py-1 font-semibold transition-colors ${consoleView === "palier" ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+          aria-pressed={consoleView === "palier"}
+          on:click={() => selectConsoleView("palier")}
+        >
+          Nouvelle matrice
+        </button>
+        <button
+          type="button"
+          class={`px-2.5 py-1 font-semibold transition-colors ${consoleView === "legacy" ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+          aria-pressed={consoleView === "legacy"}
+          on:click={() => selectConsoleView("legacy")}
+        >
+          Ancienne couverture
+        </button>
+      </div>
+    </div>
+
+    {#if consoleView === "legacy" && headline}
       <div class="border-b border-slate-100 px-4 py-3" data-testid="console-totals">
         <p class="text-xs font-semibold uppercase tracking-wide text-slate-400">
           Province ({headline.cities})
@@ -290,10 +352,11 @@
 
     <!-- Périmètre Province / Villes à signaux précoces — même control segmenté
          que la carte Couverture (intitulés identiques), mais en FILTRE de lignes. -->
+    {#if consoleView === "legacy"}
     <div class="border-b border-slate-100 px-4 py-3">
       <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Périmètre</p>
       <div
-        class="inline-flex w-fit overflow-hidden rounded border border-slate-200 bg-white text-xs shadow-sm"
+        class="inline-flex w-fit overflow-hidden rounded-sm border border-slate-200 bg-white text-xs shadow-xs"
         role="group"
         aria-label="Périmètre des villes listées"
         data-testid="console-scope"
@@ -307,7 +370,7 @@
                 : "cursor-pointer text-slate-600 hover:bg-slate-100"
             }`}
             aria-pressed={activeSegment === seg}
-            on:click={() => { focusOnly = seg === SEG_FOCUS; }}
+            on:click={() => { focusOnly = seg === SEG_FOCUS; syncConsoleUrl(); }}
           >
             {seg}
           </button>
@@ -326,7 +389,7 @@
                 ? "border-teal-300 bg-teal-50 font-semibold text-teal-800"
                 : "border-slate-200 bg-white text-slate-500 hover:border-slate-300"
             }`}
-            on:click={() => { filter = f.value; }}
+            on:click={() => { filter = f.value; syncConsoleUrl(); }}
             aria-pressed={filter === f.value}
           >
             {f.label}
@@ -334,11 +397,16 @@
         {/each}
       </div>
     </div>
+    {/if}
   </svelte:fragment>
 
-  <!-- ── Main : table tri-état par ville ──────────────────────────────────── -->
+  <!-- ── Main : une seule des deux matrices à la fois ─────────────────────── -->
   <div class="flex h-full flex-col bg-slate-50">
-    {#if error}
+    {#if consoleView === "palier"}
+      <div class="min-h-0 flex-1 overflow-auto" data-testid="console-palier-matrix">
+        <PalierMatrix {matrixLoader} />
+      </div>
+    {:else if error}
       <div class="p-4">
         <Alert tone="error" title="Console indisponible" message={error} />
       </div>
@@ -351,14 +419,15 @@
           type="search"
           placeholder="Rechercher une ville / MRC…"
           bind:value={query}
-          class="w-full bg-transparent text-sm text-slate-700 outline-none placeholder:text-slate-300"
+          on:input={syncConsoleUrl}
+          class="w-full bg-transparent text-sm text-slate-700 outline-hidden placeholder:text-slate-300"
         />
         <span class="shrink-0 text-xs text-slate-400" data-testid="console-count">
           {filtered.length} ville{filtered.length !== 1 ? "s" : ""}
         </span>
       </div>
 
-      <div class="min-h-0 flex-1 overflow-auto">
+      <div class="min-h-0 flex-1 overflow-auto" data-testid="console-legacy-matrix">
         <table class="w-full text-xs">
           <thead class="sticky top-0 z-10 bg-slate-100 text-slate-500">
             <tr>
@@ -383,7 +452,7 @@
                   <div class="flex items-center gap-2">
                     <button
                       type="button"
-                      class="font-medium text-slate-800 underline-offset-2 hover:underline focus:outline-none focus:ring-2 focus:ring-teal-500"
+                      class="font-medium text-slate-800 underline-offset-2 hover:underline focus:outline-hidden focus:ring-2 focus:ring-teal-500"
                       aria-expanded={isSelected}
                       aria-label={`Ouvrir la couverture de ${city.cityName}`}
                       on:click={() => toggleSelectedCity(city)}
@@ -407,7 +476,7 @@
                       {@const tooltipId = `normes-detail-${city.citySlug}`}
                       <button
                         type="button"
-                        class="inline-flex h-6 w-6 items-center justify-center border-0 bg-transparent p-0 align-middle focus:outline-none focus:ring-2 focus:ring-teal-500"
+                        class="inline-flex h-6 w-6 items-center justify-center border-0 bg-transparent p-0 align-middle focus:outline-hidden focus:ring-2 focus:ring-teal-500"
                         aria-label={`${layer.label} : ${layer.status}`}
                         aria-expanded={expandedNormesSlug === city.citySlug}
                         aria-controls={tooltipId}
@@ -418,7 +487,7 @@
                       >
                         <span
                           aria-hidden="true"
-                          class="inline-block h-3 w-3 rounded-sm border border-slate-300"
+                          class="inline-block h-3 w-3 rounded-xs border border-slate-300"
                           style="background-color: {layer.color};"
                         ></span>
                       </button>
@@ -426,14 +495,14 @@
                         <span
                           id={tooltipId}
                           role="tooltip"
-                          class="absolute left-1/2 top-full z-20 w-72 -translate-x-1/2 rounded bg-slate-900 p-2 text-left text-xs normal-case text-white shadow-lg"
+                          class="absolute left-1/2 top-full z-20 w-72 -translate-x-1/2 rounded-sm bg-slate-900 p-2 text-left text-xs normal-case text-white shadow-lg"
                         >
                           {layer.description}
                         </span>
                       {/if}
                     {:else}
                       <span
-                        class="inline-block h-3 w-3 rounded-sm border border-slate-300 align-middle"
+                        class="inline-block h-3 w-3 rounded-xs border border-slate-300 align-middle"
                         style="background-color: {layer.color};"
                         title={`${layer.label} : ${layer.status}`}
                         aria-label={`${layer.label} : ${layer.status}`}
@@ -463,7 +532,7 @@
 
   <!-- ── Panneau droit : scorecard détaillée ──────────────────────────────── -->
   <svelte:fragment slot="sel">
-    {#if selectedCity}
+    {#if consoleView === "legacy" && selectedCity}
       <SourceScorecard
         city={selectedCity}
         {focusScope}
@@ -473,7 +542,9 @@
     {:else}
       <div class="flex flex-1 items-center justify-center p-6 text-center">
         <p class="text-sm text-slate-400">
-          {headlineText || "Sélectionnez une ville pour le détail de sa couverture."}
+          {consoleView === "palier"
+            ? "La nouvelle matrice est affichée seule."
+            : headlineText || "Sélectionnez une ville pour le détail de sa couverture."}
         </p>
       </div>
     {/if}

@@ -5,7 +5,7 @@
    * Layout ws-shell (graphify) :
    *   RAIL (menu gauche w-80) | CANVAS (carte MapLibre) | SEL (panneau droit w-80)
    *
-   * - Rail gauche : SignauxRail (recherche + facets signaux + liste plate de
+   * - Rail gauche : SignauxRail (recherche + filtres signaux + liste plate de
    *   villes) ; les signaux de la ville active vivent à DROITE (bucket
    *   « Signaux »)
    * - Canvas : MapLibre GL aplats choroplèthe + flyTo au clic ville
@@ -21,7 +21,17 @@
    *  - NE déclenche PAS l'activation zonage-au-zoom (Phase 2)
    */
   import { onMount } from "svelte";
-  import { Checkbox } from "@sentropic/design-system-svelte";
+  import { Checkbox, IconButton } from "@sentropic/design-system-svelte";
+  // §5 R2 point 2 — déclencheur chat = bulle DANS un carré (glyph lucide
+  // `MessageSquare`, PAS `MessageCircle`). Le bouton vit dans la rangée de
+  // contrôles carte (slot terminal `controls-bottom-right-end` du socle) et
+  // pilote l'unique chat via le store #564 (`requestChatToggle`) ; l'état ouvert
+  // est lu depuis le layout publié par le dock (`chatWidgetLayout.isOpen`).
+  import { MessageSquare } from "@lucide/svelte";
+  import { requestChatToggle } from "$lib/chat/chat-trigger";
+  import { isChatEnabled } from "$lib/chat/chat-feature";
+  import { chatWidgetLayout } from "$lib/chat/chat-widget-layout";
+  import { isSatelliteBasemapEnabled } from "$lib/maps/geo-sat-basemap.js";
   import ViewLayout from "$lib/components/ViewLayout.svelte";
   import SignauxRail from "$lib/components/maps/SignauxRail.svelte";
   import SignauxSelPanel from "$lib/components/maps/SignauxSelPanel.svelte";
@@ -31,6 +41,8 @@
     type GeoCityMapApi,
     type GeoSegment,
   } from "$lib/components/maps/GeoCityMapBase.svelte";
+  import SignauxGeoEngineCanvas from "$lib/components/maps/SignauxGeoEngineCanvas.svelte";
+  import { GEO3D_ENGINE_ENABLED } from "$lib/maps/geo-engine-flag.js";
   import {
     buildCityMapEntries,
     type CityMapEntry,
@@ -40,15 +52,25 @@
   } from "$lib/signals/graph-signals-by-city-client.js";
   import {
     fetchGraphSignalDetail,
+    scopedReadErrorMessage,
     type GraphSignalNode,
     type LegacyZmpProjection,
     type SignalDocRef,
     type SignalEvidence,
   } from "$lib/signals/graph-signal-detail-client.js";
+
+  /**
+   * Outcome of one scoped read. `stale` (superseded lease: the viewer or
+   * the city moved on) is not a failure — only `error` raises the banner.
+   */
+  type ScopedReadOutcome = "ok" | "stale" | "error";
+  import { authStore } from "$lib/auth/auth-store.js";
+  import { workspaceContext, workspaceUnavailableMessage } from "$lib/signals/workspace-client.js";
   import {
     buildOverlaySignals,
     buildNavSignals,
     buildHoverCard,
+    rebuildSignalEvidence,
     type OverlaySignal,
     type OverlayNavSignal,
     type HoverCardData,
@@ -66,21 +88,30 @@
   } from "$lib/maps/signaux-zones-loader.js";
   import {
     fetchAllLots,
+    lotsCollectionId,
     type LotFeatureCollection,
     type LotsResponse,
   } from "$lib/maps/lots-client.js";
+  import { lotsEnabledFromSearch } from "$lib/maps/lots-url-toggle.js";
+  import {
+    fetchCptaqConstraints,
+    type CptaqFeatureCollection,
+  } from "$lib/maps/cptaq-client.js";
   import { RequestGuard } from "$lib/net/request-guard.js";
   import {
     isAbortError,
     DEFAULT_REQUEST_TIMEOUT_MS,
   } from "$lib/net/fetch-with-timeout.js";
   import {
+    clearSelectionGroup,
     createSelectionBucketState,
+    hasZoneSelection,
     makeKey,
     parseKey,
     setFocus,
     toggleExclusiveSelection,
     toggleSelection,
+    type BucketKind,
     type SelectionBucketState,
     type SelectionKey,
   } from "$lib/maps/selection-bucket.js";
@@ -91,6 +122,8 @@
   import { zoneCodeAtPoint } from "$lib/maps/zone-membership.js";
   import {
     buildGeoLevelNavigation,
+    resolveGeoLotClick,
+    resolveLotListClickR1,
     type GeoLevel,
   } from "$lib/maps/geo-level-navigation.js";
   import {
@@ -116,52 +149,57 @@
     CITY_FALLBACK_ZONE_PREFIX,
     FILTER_DIMMED_OPACITY,
   } from "$lib/maps/signaux-map-geo.js";
+  import { enrichGeoZonesWithSignalReglements } from "$lib/maps/signaux-reglements.js";
   import {
     withHoverNeutralTint,
     withHoverOpacityBoost,
   } from "$lib/maps/hover-paint.js";
   import {
-    A_SUBSET_KEY,
+    B_SUBSET_KEY,
     clearVivierCityTransientState,
-    countForVivierCity,
-    initialVivierSubsetKey,
+    bAxesFromVivierKey,
     modeFromSubsetKey,
     projectNodesForVivierKey,
-    reconcileVivierRouteSubset,
     reconcileVivierSelection,
     retainProjectedSignalId,
-    subsetKeyForMode,
-    vivierRouteKey,
   } from "$lib/signals/vivier-view-mode.js";
+  import { readGeoFilters, writeGeoFilters, subsetFromGeoFilters, sameTimeRange } from "$lib/router/geo-filter-state.js";
+  import { buildGeoRoute } from "$lib/router/geo-route.js";
   import {
     applyVivierBExclusions,
     DEFAULT_VIVIER_B_EXCLUSIONS,
     type VivierBExclusions,
-  } from "$lib/signals/vivier-b-display-filter.js";
+    type DocumentDateBasis,
+  } from "@radar/domain";
   import {
+    dateBasisForTimeRange,
     dateRangeFromSignalTimeRange,
     defaultSignalTimeRange,
-    filterNodesByEtapeDate,
+    filterNodesByDocumentDate,
+    signalDocumentDateWindow,
     normalizeSignalTimeRange,
     type SignalDateRange,
     type SignalTimeRange,
   } from "$lib/signals/signal-date-filter.js";
   import { rankVivierBNodes } from "$lib/signals/vivier-b-ranking.js";
+  import { classementCountsForPerimeter, displayedSignalCountForCity, filtreCountsForPerimeter } from "$lib/signals/signal-filter-counts.js";
   import {
+    buildClassementMap,
+    withAiClassement,
+    DEFAULT_CLASSEMENT_FILTER,
+    classementKey,
+    filterNodesByClassement,
+  } from "$lib/signals/signal-classement.js";
+  import { applyClassement as applyClassementWrite, classementWriteErrorMessage, fetchReasonCodes } from "$lib/signals/signal-classement-client.js";
+  import { postClassFeedback, type FeedbackChoice } from "$lib/signals/class-feedback-client.js";
+  import {
+    buildSignauxLotLegend,
     lotLineColorExpression,
     signauxLotFillColorExpression,
     resolveToken,
     resolveMapColor,
     LOT_NEUTRAL_TOKEN,
     LOT_NEUTRAL_FALLBACK,
-    LOT_TOD_TOKEN,
-    LOT_TOD_FALLBACK,
-    LOT_4PLUS_TOD_TOKEN,
-    LOT_4PLUS_TOD_FALLBACK,
-    PRIORITY_LINE_TOKEN,
-    PRIORITY_LINE_FALLBACK,
-    SIGNAL_DIRECT_TOKEN,
-    SIGNAL_DIRECT_FALLBACK,
   } from "$lib/maps/score-color-scale.js";
   import {
     isDefaultEvalFilter,
@@ -175,6 +213,7 @@
     decorateZonesWithKindColor,
     zoneKindLegend,
     ZONE_KIND_NEUTRAL,
+    ZONE_KIND_STYLES,
   } from "$lib/maps/zone-kind-style.js";
   import {
     zoneKindFilterOpacity,
@@ -191,11 +230,18 @@
   } from "$lib/maps/zone-millesime-filter.js";
   import ZoneMillesimeSelect from "$lib/components/maps/ZoneMillesimeSelect.svelte";
   import { lotZoneCode } from "$lib/components/maps/lot-fiche-utils.js";
+  import { basemapTileTemplate } from "$lib/maps/basemap-tiles.js";
   import {
     geometryBounds,
     boundsCenter,
     QUEBEC_PROVINCE_BOUNDS,
   } from "$lib/maps/geometry-bounds.js";
+  import type {
+    BasemapSpec,
+    GeoLayerSpec,
+    GeoViewport,
+    MountGeoMap,
+  } from "@sentropic/geo-map-engine";
   import type { ExpressionSpecification } from "@maplibre/maplibre-gl-style-spec";
 
   const EMPTY_ZONES: GeoZoneFeatureCollection = {
@@ -206,8 +252,28 @@
     type: "FeatureCollection",
     features: [],
   };
+  const GEO_ENGINE_BASEMAP: BasemapSpec = {
+    kind: "raster",
+    // Artifact builds override this at build time with VITE_BASEMAP_TILE_URL
+    // (same-origin tile relay); the app build keeps the OSM template.
+    tiles: [basemapTileTemplate({ VITE_BASEMAP_TILE_URL: import.meta.env.VITE_BASEMAP_TILE_URL })],
+    attribution: "© OpenStreetMap contributors",
+    saturation: -1,
+  };
+  const GEO_ENGINE_VIEWPORT: GeoViewport = {
+    center: [-73.5, 45.7],
+    zoom: 7,
+    bearing: 0,
+    pitch: 0,
+  };
+  const GEO_ENGINE_TOKEN_ROLES = ["semantic-data-category1"] as const;
+
+  const pendingGeoEngineMount: MountGeoMap<HTMLElement> = () => {
+    throw new Error("Le mount geo-engine attend le go de la Porte 2.");
+  };
 
   export let geoRoute: GeoRoute | null = null;
+  export let geoEngineMount: MountGeoMap<HTMLElement> = pendingGeoEngineMount;
 
   // ── State ──────────────────────────────────────────────────────────────────
   let selectedCity: CityMapEntry | null = null;
@@ -221,6 +287,19 @@
   let detailError: string | null = null;
   let detailNodes: GraphSignalNode[] = [];
   let detailLegacyProjection: LegacyZmpProjection | null = null;
+  // Classement (spec 2026-11-08): heads of the coherent read + Steve codes.
+  let detailSelectionHeads: import("$lib/signals/graph-signal-detail-client.js").CoherentSelectionHead[] = [];
+  let detailArchiveHeads: import("$lib/signals/graph-signal-detail-client.js").CoherentArchiveHead[] = [];
+  let classementFilter = geoRoute
+    ? readGeoFilters(geoRoute.state.filters).classement ?? { ...DEFAULT_CLASSEMENT_FILTER }
+    : { ...DEFAULT_CLASSEMENT_FILTER };
+  let classementReasonCodes: import("$lib/signals/signal-classement.js").ReasonCodeEntry[] = [];
+  let classementReasonWorkspace: string | null = null;
+  let classementOverrides = new Map<string, import("$lib/signals/signal-classement.js").ClassementEntry>();
+  let classementInFlight = new Set<string>();
+  let classementError: string | null = null;
+  /** Per-card classement write failures (classementKey -> message). */
+  let classementErrors = new Map<string, string>();
   // ── Waiters PAR COUCHE (zones / lots indépendants) ────────────────────────
   // Chaque couche porte SON propre état chargement + erreur : l'échec ou la
   // lenteur de l'une n'affecte JAMAIS l'affichage de l'autre.
@@ -231,6 +310,86 @@
   let geoNotices: string[] = [];
   let zonesResponse: GeoZonesResponse | null = null;
   let lotsResponse: LotsResponse | null = null;
+  // Deep-link ZONES-ONLY : quand `false`, `loadGeoForCity` NE full-fetch PAS les
+  // lots (skip complet du réseau). Lu UNE fois depuis l'URL à l'INIT du composant
+  // (`?lots=0|off|false|no` ou `?layers=zones`) — PAS dans onMount : le réactif
+  // `applyGeoRoute` (deep-link ville) déclenche `loadGeoForCity` AVANT onMount,
+  // donc la valeur doit être prête dès l'init. Même garde SSR (`typeof window`)
+  // que le pattern des préférences. Absent / autre valeur → lots activés (défaut
+  // inchangé). La couche ZONES reste chargée dans tous les cas.
+  let lotsEnabled =
+    typeof window === "undefined"
+      ? true
+      : lotsEnabledFromSearch(window.location.search);
+  // CPTAQ protected-agriculture overlay. An unavailable collection leaves the
+  // ordinary agricultural family in the legend; actionable errors stay visible.
+  const EMPTY_CPTAQ: CptaqFeatureCollection = { type: "FeatureCollection", features: [] };
+  const CPTAQ_LS_KEY = "signaux-cptaq-enabled";
+  const CPTAQ_LIMIT = 2000;
+  let cptaqEnabled = false;
+  let cptaqLoading = false;
+  let cptaqError: string | null = null;
+  let cptaqAvailable = false;
+
+  // ── §5 R2 point 2 — état ouvert du chat (déclencheur carré de la rangée) ─────
+  // Reflète l'`isOpen` publié par le dock (chatWidgetLayout) → alimente
+  // `aria-expanded` du bouton chat. Lecture seule : l'ouverture/fermeture reste
+  // pilotée par le store #564 (`requestChatToggle`), jamais dupliquée ici.
+  $: chatOpen = $chatWidgetLayout.isOpen;
+  // Feature-flag chat (décision owner 2026-09-07) : DÉFAUT OFF, gate le déclencheur.
+  // Constante build-time (VITE_CHAT_ENABLED) : OFF ⇒ le bouton n'est pas rendu ; le
+  // reste du câblage Lot 2 (store #564, ARIA, layout) est GARDÉ intact → réversible.
+  const chatEnabled = isChatEnabled();
+
+  // ── §5 2-modes — FOND de carte (PLAN par défaut / SATELLITE switchable) ──────
+  // ADR-0033 — structure 2-modes. Défaut PLAN (aplats REMPLIS sur OSM/neutral,
+  // comportement d'avant §5). Persisté en localStorage (garde SSR, même pattern
+  // que CPTAQ_LS_KEY). §2 point 2 : le groupe Plan/Satellite vit désormais dans
+  // les contrôles bas-droit du SOCLE (GeoCityMapBase), rendu SSI le satellite est
+  // PERMIS sur ce host (`showBasemapControl={satelliteHostAllowed}`) ; en prod →
+  // satellite OFF par construction → aucun groupe (plan-only). Le socle rend aussi
+  // la notice de repli OSM (§5.3). Un changement de mode RÉ-INITIALISE la carte
+  // côté socle (contrainte `transformRequest` non-runtime), viewport préservé.
+  const BASEMAP_LS_KEY = "signaux-basemap-mode";
+  // Satellite permis sur ce host ? (runtime, même seam que buildSatelliteBasemap :
+  // window.location.hostname + kill-switch build). Garde SSR → OFF hors navigateur.
+  const satelliteHostAllowed =
+    typeof window === "undefined"
+      ? false
+      : isSatelliteBasemapEnabled(
+          window.location.hostname,
+          import.meta.env.VITE_GEO_SAT_BASEMAP === "false",
+        );
+  /**
+   * Résolution du mode initial : **TOUJOURS 'plan' au chargement** (exigence
+   * owner — le défaut doit être Plan, jamais Satellite, quel que soit le host).
+   * Le satellite reste un choix PONCTUEL par session (bascule via le switcher) ;
+   * il n'est PLUS restauré comme défaut au (re)chargement, même s'il a été choisi
+   * précédemment. Un host non-permis (kill-switch) n'a de toute façon aucun
+   * switcher → 'plan' obligatoire (évite un « satellite dangling »).
+   */
+  function readInitialBasemapMode(): "plan" | "satellite" {
+    return "plan";
+  }
+  let basemapMode: "plan" | "satellite" = readInitialBasemapMode();
+
+  /**
+   * §5.2 — writer UNIQUE de bascule du fond, branché sur `onBasemapModeChange` du
+   * socle : met le mode + persiste → la prop `basemapMode` change → le socle
+   * RÉ-INITIALISE la carte (viewport préservé). La notice de repli OSM (cas (c) :
+   * satellite demandé, mint/attribution/tuile indisponible) est rendue par le
+   * SOCLE (§5.3) ; cette vue ne porte plus d'état de repli.
+   */
+  function setBasemap(next: "plan" | "satellite"): void {
+    basemapMode = next;
+    if (typeof localStorage !== "undefined") {
+      try {
+        localStorage.setItem(BASEMAP_LS_KEY, next);
+      } catch {
+        /* quota / mode privé — la préférence n'est simplement pas persistée */
+      }
+    }
+  }
 
   // ── Gardes anti-course (dernière requête gagne) ───────────────────────────
   // Deux ressources distinctes, superséd­ées ATOMIQUEMENT au changement de
@@ -239,6 +398,10 @@
   // (AbortController) — elle ne peint jamais la mauvaise ville.
   const detailGuard = new RequestGuard();
   const geoGuard = new RequestGuard();
+  // Gardes dédiées CPTAQ : la sonde de disponibilité reste indépendante du
+  // chargement complet piloté par le toggle.
+  const cptaqAvailabilityGuard = new RequestGuard();
+  const cptaqGuard = new RequestGuard();
   let activeDocument: SignalDocRef | null = null;
   // m7 / m8 — source documentaire générique ouverte dans le viewer partagé
   // (règlement PDF, grille de zonage, source de zone). Distincte de
@@ -276,6 +439,13 @@
   // Réinitialisé au changement de ville et au retour Province.
   let cameraLot: PreviousCameraLot | null = null;
 
+  // C1 — état du toggle ZOOM/UNZOOM du segment « Ville ». `true` = caméra
+  // cadrée sur la ville (état après un flyToCity) ; un clic « Ville » au niveau
+  // Ville bascule vers l'étendue province (`false`) et inversement, SANS
+  // désélectionner la ville. Remis à `true` à chaque flyToCity (sélection ville,
+  // redescente depuis zone/lot), à `false` au retour Province / désélection.
+  let villeZoomed = false;
+
   // ── m5 / UAT — Libellés sur la carte (n° de zone / n° de lot) ─────────────
   // DEUX cases INDÉPENDANTES : n° de zone et n° de lot s'affichent/masquent
   // séparément → on peut avoir zone SEUL, lot SEUL, les DEUX, ou AUCUN.
@@ -305,23 +475,173 @@
     persistLabelPref(ZONE_LABELS_LS_KEY, value);
   }
 
+  // ── CPTAQ toggle and loading ────────────────────────────────────────────────
+  function setCptaqEnabled(value: boolean): void {
+    cptaqEnabled = value;
+    persistLabelPref(CPTAQ_LS_KEY, value);
+    syncFilterRoute();
+    if (value) {
+      if (selectedCity && cptaqAvailable) void loadCptaq(selectedCity.municipality.slug);
+    } else {
+      clearCptaq();
+    }
+  }
+
+  /** Probe collection availability without enabling or loading the overlay. */
+  async function probeCptaqAvailability(citySlug: string): Promise<void> {
+    const lease = cptaqAvailabilityGuard.lease();
+    cptaqAvailable = false;
+    try {
+      const res = await fetchCptaqConstraints(citySlug, {
+        limit: 1,
+        signal: lease.signal,
+      });
+      if (!lease.isCurrent()) return;
+      cptaqAvailable = !res.absent;
+      if (cptaqAvailable && cptaqEnabled) void loadCptaq(citySlug);
+    } catch (err) {
+      if (!lease.isCurrent() || isAbortError(err)) return;
+      console.warn("CPTAQ availability probe failed:", err);
+      cptaqAvailable = false;
+    }
+  }
+
+  /**
+   * Load a city's CPTAQ overlay (the collection is already city-scoped).
+   * A dedicated lease prevents stale responses. A missing collection is
+   * represented by the legend label; an operational error remains visible.
+   */
+  async function loadCptaq(citySlug: string): Promise<void> {
+    const lease = cptaqGuard.lease();
+    cptaqLoading = true;
+    cptaqError = null;
+    let fc: CptaqFeatureCollection = EMPTY_CPTAQ;
+    try {
+      const res = await fetchCptaqConstraints(citySlug, {
+        limit: CPTAQ_LIMIT,
+        signal: lease.signal,
+      });
+      if (!lease.isCurrent()) return;
+      if (res.absent) {
+        cptaqAvailable = false;
+      } else {
+        cptaqAvailable = true;
+        fc = res.featureCollection;
+      }
+    } catch (err) {
+      if (!lease.isCurrent() || isAbortError(err)) return;
+      console.warn("CPTAQ load failed:", err);
+      cptaqError = "Zone agricole protégée indisponible.";
+    } finally {
+      if (lease.isCurrent()) {
+        cptaqLoading = false;
+        mapApi?.setCptaqData(fc);
+      }
+    }
+  }
+
+  function clearCptaq(): void {
+    cptaqGuard.cancel();
+    cptaqLoading = false;
+    cptaqError = null;
+    mapApi?.setCptaqData(EMPTY_CPTAQ);
+    // §7 R2 — disable : retire l'emphase hover/focus (aucune requête au hover d'une
+    // entrée rayée ; l'aplat CPTAQ revient au repos, isolé à `cptaq-fill`).
+    mapApi?.setCptaqLegendEmphasis(false);
+  }
+
+  /** Reset all city-scoped CPTAQ state while preserving the user preference. */
+  function resetCptaq(): void {
+    cptaqAvailabilityGuard.cancel();
+    clearCptaq();
+    cptaqAvailable = false;
+  }
+
+  /** « Réessayer » de l'overlay CPTAQ (recharge la seule couche agricole). */
+  function retryCptaq(): void {
+    if (cptaqEnabled && cptaqAvailable && selectedCity) {
+      void loadCptaq(selectedCity.municipality.slug);
+    }
+  }
+
   // ── Cache multi-villes : nœuds par ville ──────────────────────────────────
   /** Cache des nœuds détail par ville slug (pour recoloration aplats filtrée). */
   const detailCache = new Map<string, GraphSignalNode[]>();
+
+  // ── Scoped signal reads ───────────────────────────────────────────────────
+  // Every signal read is scoped to the explicit workspace owned by App;
+  // without one no scoped request is issued. Switching account or workspace
+  // clears the detail cache and reloads under the new request guards.
+  const bulkGuard = new RequestGuard();
+  let appliedViewerContext: string | null = null;
+  let selPanel: {
+    focusSignalCard(id: string): void;
+    focusSignalsBucket(): void;
+  } | null = null;
+
+  $: authState = $authStore;
+  $: currentUserSub = authState.user?.sub ?? null;
+  // 6H: every signal read is scoped to the explicit workspace owned by App;
+  // without one no scoped request is issued.
+  $: workspaceState = $workspaceContext;
+  $: scopedWorkspaceId = workspaceState.context.workspaceId;
+  $: if (scopedWorkspaceId !== null && classementReasonWorkspace !== scopedWorkspaceId) {
+    classementReasonWorkspace = scopedWorkspaceId;
+    const ws = scopedWorkspaceId;
+    void fetchReasonCodes({ workspaceId: ws })
+      .then((codes) => { if (classementReasonWorkspace === ws) classementReasonCodes = codes; })
+      .catch(() => {
+        if (classementReasonWorkspace === ws) {
+          classementReasonCodes = [];
+          classementError = "Motifs de classement indisponibles — Écarté est impossible sans motif.";
+        }
+      });
+  }
+  $: workspaceNote = scopedWorkspaceId === null ? workspaceUnavailableMessage(workspaceState) : null;
+
+  // Keep viewers isolated: clear details on sub/workspace changes, then
+  // reload under the new viewer's request guards.
+  $: {
+    const sub = currentUserSub;
+    const context = `${sub ?? ""}/${scopedWorkspaceId ?? ""}`;
+    if (appliedViewerContext !== context) {
+      const initial = appliedViewerContext === null;
+      appliedViewerContext = context;
+      detailGuard.cancel();
+      bulkGuard.cancel();
+      bulkLoadVersion += 1;
+      detailCache.clear();
+      detailNodes = [];
+      detailLegacyProjection = null;
+      activeEvidence = null;
+      activeDocument = null;
+      activeSource = null;
+      hoveredEvidenceSignalId = null;
+      if (!initial) {
+        void load();
+        if (selectedCity) void loadDetailForCity(selectedCity.municipality.slug);
+      }
+    }
+  }
+
   let appliedGeoRouteKey: string | null = null;
   let pendingRouteZoneKey: string | null = null;
+  let pendingRouteLotId: string | null = null;
 
-  // ── Projection globale A / B ─────────────────────────────────────────────
-  const FILTER_DEFAULT: string = A_SUBSET_KEY;
-  const FILTER_LS_KEY = "signaux-filter-subset";
-  let activeSubsetKey: string = FILTER_DEFAULT;
+  const FILTER_DEFAULT: string = B_SUBSET_KEY;
+  const initialFilters = geoRoute ? readGeoFilters(geoRoute.state.filters) : null;
+  let citySearch = initialFilters?.citySearch ?? "";
+  let zoneSearch = initialFilters?.zoneSearch ?? "";
+  let lotSearch = initialFilters?.lotSearch ?? "";
+  let activeSubsetKey: string = geoRoute ? subsetFromGeoFilters(geoRoute.state.filters) : FILTER_DEFAULT;
 
   /**
-   * Exclusions d'AFFICHAGE de la vue B. Elles ne touchent ni la classification
-   * serveur ni les compteurs : elles ne font que masquer.
+   * Display exclusions use the same predicates for detail and city cubes.
+   * They never change the server classification.
    */
-  let vivierBExclusions: VivierBExclusions = { ...DEFAULT_VIVIER_B_EXCLUSIONS };
-  let timeRange: SignalTimeRange = defaultSignalTimeRange();
+  let vivierBExclusions: VivierBExclusions = initialFilters?.exclusions ?? { ...DEFAULT_VIVIER_B_EXCLUSIONS };
+  let timeRange: SignalTimeRange = initialFilters?.timeRange ?? defaultSignalTimeRange();
+  let dateBasis: DocumentDateBasis = dateBasisForTimeRange(timeRange, initialFilters?.dateBasis ?? "document");
   let dateRange: SignalDateRange = dateRangeFromSignalTimeRange(timeRange);
 
   /**
@@ -338,10 +658,11 @@
     subsetKey: string,
     exclusions: VivierBExclusions,
     range: SignalDateRange,
+    basis: DocumentDateBasis,
   ): GraphSignalNode[] {
     const mode = modeFromSubsetKey(subsetKey);
     const projected = projectNodesForVivierKey(nodes, authority, subsetKey).nodes;
-    const dated = filterNodesByEtapeDate(projected, range);
+    const dated = filterNodesByDocumentDate(projected, range, basis);
     return mode === "b" ? applyVivierBExclusions(dated, exclusions) : dated;
   }
 
@@ -362,74 +683,66 @@
         activeSubsetKey,
         vivierBExclusions,
         dateRange,
+        dateBasis,
       ).map((node) => node.id),
     );
     selectionState = reconcileVivierSelection(selectionState, allowedIds);
-    const evidenceId = retainProjectedSignalId(activeEvidence?.nodeId ?? null, allowedIds);
-    if (activeEvidence && evidenceId === null) activeEvidence = null;
+    // 6D — an open signal-bound evidence view follows the refreshed
+    // nodes: a removed target closes the view, a removed co-signal drops out
+    // of the rebuilt highlights, and a changed citation/page/rawRef replaces
+    // the old evidence. Independent browsing (activeSource/activeDocument)
+    // and geographic grids are preserved.
+    if (activeEvidence) {
+      activeEvidence = rebuildSignalEvidence(
+        activeEvidence,
+        detailNodes,
+        (node) => allowedIds.has(node.id),
+        allowedIds,
+      );
+    }
     hoveredEvidenceSignalId = retainProjectedSignalId(hoveredEvidenceSignalId, allowedIds);
   }
 
   function handleExclusionsChange(next: VivierBExclusions): void {
     vivierBExclusions = next;
-    reconcileToVisibleNodes();
-  }
-
-  function handleTimeRangeChange(next: SignalTimeRange): void {
-    timeRange = normalizeSignalTimeRange(next);
-    dateRange = dateRangeFromSignalTimeRange(timeRange);
+    syncFilterRoute();
     reconcileToVisibleNodes();
     updateGeoLayers();
   }
 
-  /**
-   * Restaure la clé filtre depuis l'URL au chargement.
-   * Priorité : URL > localStorage > A. Seule la clé B explicite sélectionne B.
-   * Le filtre est stocké dans geoRoute.state.filters["subset"] en tant que tableau de valeurs.
-   * Tout état vide, ancien ou hybride (dont l'ancien `z|p`) revient à A.
-   */
-  function subsetKeyFromRoute(route: GeoRoute | null): string {
-    const stored = typeof localStorage === "undefined"
-      ? null
-      : localStorage.getItem(FILTER_LS_KEY);
-    return initialVivierSubsetKey(route, stored);
+  function handleTimeRangeChange(next: SignalTimeRange, basis: DocumentDateBasis = dateBasis): void {
+    timeRange = normalizeSignalTimeRange(next);
+    dateRange = dateRangeFromSignalTimeRange(timeRange);
+    // The rail commits the range and its « Base de date » together (picker
+    // « Appliquer »); a relative preset always falls back to document dates.
+    dateBasis = dateBasisForTimeRange(timeRange, basis);
+    syncFilterRoute();
+    // #4 — re-charge les comptes BULK date-cohérents pour la nouvelle fenêtre
+    // (rail + badges de toutes les villes), pas seulement la lentille locale.
+    void load();
+    reconcileToVisibleNodes();
+    updateGeoLayers();
+  }
+
+  function currentGeoFilters(): Record<string, string[]> {
+    return writeGeoFilters({
+      axes: bAxesFromVivierKey(activeSubsetKey), exclusions: vivierBExclusions,
+      classement: classementFilter,
+      timeRange, dateBasis, lots: lotDataFilter, zoneKinds: zoneKindFilter, zoneMillesime: zoneMillesimeFilter, lotsEnabled,
+      cptaqEnabled, citySearch, zoneSearch, lotSearch,
+    });
+  }
+
+  function syncFilterRoute(): void {
+    const route = geoRoute ?? { level: "region" as const, region: "quebec" as const, state: { mode: "signal" as const } };
+    navigateToGeoRoute({ ...route, state: { ...route.state, filters: currentGeoFilters() } });
   }
 
   function handleFilterChange(
     subsetKey: string,
   ): void {
-    // La clé LIVE (composée) pilote carte + détail…
     applyActiveSubsetKey(subsetKey);
-    // …mais SEULE la clé de MODE est persistée (défaut du tab). La sous-sélection
-    // vive (axes A décochés, précoce B) reste une lentille de session : au reload
-    // le tab repart de son défaut (défaut A = z|m|p ; `z|p` jamais collant).
-    const persistKey = subsetKeyForMode(modeFromSubsetKey(subsetKey));
-    if (typeof localStorage !== "undefined") {
-      localStorage.setItem(FILTER_LS_KEY, persistKey);
-    }
-    // Persiste le filtre dans l'URL (remplace sans ajouter à l'historique)
-    const currentRoute = geoRoute;
-    if (currentRoute) {
-      const subsetValues = persistKey.split("|");
-      const newFilters: Record<string, string[]> = { subset: subsetValues };
-      const newState = { ...currentRoute.state, filters: newFilters };
-      if (currentRoute.level === "zone") {
-        navigateToGeoRoute(
-          { level: "zone", citySlug: currentRoute.citySlug, zoneKey: currentRoute.zoneKey, state: newState },
-          { replace: true },
-        );
-      } else if (currentRoute.level === "city") {
-        navigateToGeoRoute(
-          { level: "city", citySlug: currentRoute.citySlug, state: newState },
-          { replace: true },
-        );
-      } else {
-        navigateToGeoRoute(
-          { level: "region", state: newState },
-          { replace: true },
-        );
-      }
-    }
+    syncFilterRoute();
     updateGeoLayers();
   }
 
@@ -441,7 +754,7 @@
   // ne fait que recalculer les expressions de peinture. Fermer un accordéon ne
   // réinitialise PAS son filtre (le compteur N/M du bandeau reste visible).
   /** Filtre LOTS (catégorie exclusive × usages additifs × superficie min). */
-  let lotDataFilter: EvalLotFilter = {
+  let lotDataFilter: EvalLotFilter = initialFilters?.lots ?? {
     category: "all",
     usages: new Set(),
     superficieMin: 0,
@@ -449,13 +762,15 @@
 
   function handleLotDataFilterChange(next: EvalLotFilter): void {
     lotDataFilter = next;
+    syncFilterRoute();
   }
 
   /** Filtre par TYPE de zone (chips additives — catégories de la légende). */
-  let zoneKindFilter: ZoneKindFilter = DEFAULT_ZONE_KIND_FILTER;
+  let zoneKindFilter: ZoneKindFilter = initialFilters?.zoneKinds ?? DEFAULT_ZONE_KIND_FILTER;
 
   function handleZoneKindFilterChange(next: ZoneKindFilter): void {
     zoneKindFilter = next;
+    syncFilterRoute();
   }
 
   /**
@@ -463,10 +778,11 @@
    * Défaut « tous » (`null`). Réinitialisé au changement de ville (selectCity)
    * pour ne jamais estomper une nouvelle ville avec un millésime périmé.
    */
-  let zoneMillesimeFilter: ZoneMillesimeFilter = DEFAULT_ZONE_MILLESIME_FILTER;
+  let zoneMillesimeFilter: ZoneMillesimeFilter = initialFilters?.zoneMillesime ?? DEFAULT_ZONE_MILLESIME_FILTER;
 
   function handleZoneMillesimeFilterChange(next: ZoneMillesimeFilter): void {
     zoneMillesimeFilter = next;
+    syncFilterRoute();
   }
 
   // Recalque la peinture quand un filtre données change (assignations ci-dessus).
@@ -534,13 +850,32 @@
 
   // ── Données réactives ──────────────────────────────────────────────────────
   $: allEntries = buildCityMapEntries(graphItems);
+  $: citySignalCounts = new Map(allEntries.map((entry) => [entry.municipality.slug,
+    displayedSignalCountForCity(entry, activeSubsetKey, classementFilter, vivierBExclusions)]));
+  $: geoEngineLayers = GEO3D_ENGINE_ENABLED ? ([
+    {
+      id: "radar-immo/signaux/municipalities",
+      kind: "points",
+      data: {
+        type: "FeatureCollection",
+        features: allEntries.map((entry) => ({
+          type: "Feature",
+          geometry: {
+            type: "Point",
+            coordinates: [entry.municipality.lon, entry.municipality.lat],
+          },
+          properties: {
+            citySlug: entry.municipality.slug,
+            signalCount: citySignalCounts.get(entry.municipality.slug),
+          },
+        })),
+      },
+      color: { by: "constant", token: "semantic-data-category1" },
+      radius: { by: "constant", value: 6 },
+      interactivity: { idField: "citySlug", hover: true, select: true },
+    },
+  ] satisfies readonly GeoLayerSpec[]) : [];
   $: activeViewMode = modeFromSubsetKey(activeSubsetKey);
-  /**
-   * Clé de MODE dérivée (z|m|p / vivier-v2) : c'est ELLE qu'on persiste et qu'on
-   * renvoie au rail, jamais la clé LIVE composée — sinon `z|p` redeviendrait
-   * collant. Le rail en re-dérive ses axes (idempotent).
-   */
-  $: persistedSubsetKey = subsetKeyForMode(activeViewMode);
   /**
    * Détail projeté selon la clé LIVE composée : A applique les axes cochés,
    * B restreint aux précoces si l'axe est coché. `z|m|p` reste la projection
@@ -563,12 +898,154 @@
    * densifiant → précocité d'étape → instrument → preuve → fraîcheur → id). En A,
    * l'ordre reste EXACTEMENT celui de la projection serveur (aucun changement).
    */
-  $: dateScopedProjectionNodes = filterNodesByEtapeDate(detailProjection.nodes, dateRange);
-  $: filteredDetailNodes = activeViewMode === "b"
+  $: dateScopedProjectionNodes = filterNodesByDocumentDate(detailProjection.nodes, dateRange, dateBasis);
+  // Set vivier « précoce » trié (INCHANGÉ : classification + axes + exclusions B).
+  $: gatedDetailNodes = activeViewMode === "b"
     ? rankVivierBNodes(
         applyVivierBExclusions(dateScopedProjectionNodes, vivierBExclusions),
       )
     : dateScopedProjectionNodes;
+  // §7.6 — revert du « laissez-passer citation » (#599/#601) : merger les
+  // porteurs de citation APRÈS les gates vivier-v2 contournait les exclusions
+  // d'affichage (« Exclure PIIA sans projet résidentiel », « Exclure dérogations
+  // mineures ») → cases cochées, l'owner voyait 33 signaux au lieu du set filtré.
+  // Les citations ne doivent JAMAIS contourner les filtres : la liste affichée
+  // reste STRICTEMENT le set vivier trié + filtré. La cause réelle du manque de
+  // citations = perte de la ref signal→PV source (régression données, root-cause
+  // extraction) ; elle se corrige côté données, pas en surfaçant par-dessus les
+  // filtres vivier-v2.
+  $: filteredDetailNodes = gatedDetailNodes;
+  // Classement: class map from coherent heads (+ optimistic overrides), then
+  // the Classement filter lens on the displayed list.
+  $: classementBaseMap = withAiClassement(buildClassementMap(detailSelectionHeads, detailArchiveHeads), detailProjection.nodes);
+  $: classementMap = new Map([...classementBaseMap, ...classementOverrides]);
+  $: classementFilteredNodes = filterNodesByClassement(filteredDetailNodes, classementMap, classementFilter);
+  // Full class cubes retain archives regardless of the visibility checkbox.
+  $: classementCountsValue = loadError !== null ? null : classementCountsForPerimeter({
+    entries: allEntries,
+    axes: bAxesFromVivierKey(activeSubsetKey),
+    exclusions: vivierBExclusions,
+  });
+  // Filtre counts (owner 2026-11-13): over the WHOLE displayed perimeter,
+  // with or without a selection — every city's cubes scoped by Pertinence, the
+  // selected city's cube being rebuilt from its loaded detail (period +
+  // Pertinence lens on the raw detail, before any Filtre criterion) under the
+  // same condition as its live header count. Faceted: each criterion follows
+  // the other active criteria (see signal-filter-counts.ts).
+  $: filtreScopedNodes = filterNodesByClassement(
+    filterNodesByDocumentDate(detailNodes, dateRange, dateBasis),
+    classementMap,
+    classementFilter,
+  );
+  $: filtreCountsValue = loadError !== null
+    ? null
+    : filtreCountsForPerimeter({
+      entries: allEntries,
+      classement: classementFilter,
+      axes: bAxesFromVivierKey(activeSubsetKey),
+      exclusions: vivierBExclusions,
+      live: selectedCity && !detailLoading && detailProjection.available
+        ? { slug: selectedCity.municipality.slug, nodes: filtreScopedNodes }
+        : null,
+    });
+  function handleClassementFilterChange(
+    next: import("$lib/signals/signal-classement.js").ClassementFilter,
+  ): void {
+    const visibilityChanged = next.ecarte !== classementFilter.ecarte;
+    classementFilter = next;
+    syncFilterRoute();
+    if (visibilityChanged && selectedCity) void loadDetailForCity(selectedCity.municipality.slug);
+  }
+  async function handleClassFeedback(node: GraphSignalNode, choice: FeedbackChoice): Promise<boolean> {
+    const workspaceId = scopedWorkspaceId;
+    const citySlug = node.citySlug;
+    if (!workspaceId || !citySlug) return false;
+    const key = classementKey(node.type, node.id, citySlug);
+    if (classementInFlight.has(key)) return false;
+    const current = classementMap.get(key);
+    if (!current) return false;
+    classementInFlight = new Set([...classementInFlight, key]);
+    try {
+      await postClassFeedback({ workspaceId }, node, current, choice);
+      if (scopedWorkspaceId === workspaceId) {
+        const errors = new Map(classementErrors); errors.delete(key); classementErrors = errors;
+        if (selectedCity?.municipality.slug === citySlug) await loadDetailForCity(citySlug, { silent: true });
+        void load();
+      }
+      return true;
+    } catch (error) {
+      if (scopedWorkspaceId === workspaceId) classementErrors = new Map(classementErrors).set(key, classementWriteErrorMessage(error));
+      return false;
+    } finally {
+      const next = new Set(classementInFlight); next.delete(key); classementInFlight = next;
+    }
+  }
+  async function handleApplyClassement(
+    node: GraphSignalNode,
+    nextClass: import("$lib/signals/signal-classement.js").SignalClass,
+    reasonCode: string | null,
+  ): Promise<void> {
+    const workspaceId = scopedWorkspaceId;
+    const citySlug = selectedCity?.municipality.slug ?? node.citySlug;
+    const key = classementKey(node.type, node.id, citySlug);
+    // F5: per-node in-flight guard — a second apply on the same node is ignored.
+    if (classementInFlight.has(key)) return;
+    if (workspaceId === null || !citySlug || !node.facetFingerprint) {
+      // F7: never fail silently — flag the concerned card.
+      classementErrors = new Map(classementErrors).set(
+        key, "Classement indisponible pour ce signal (empreinte ou contexte manquant).");
+      return;
+    }
+    const current = classementMap.get(key) ?? {
+      classe: "non_classe" as const, reasonCode: null,
+      pertinentHeadId: null, aSurveillerHeadId: null,
+      pertinentExpectedHeadId: null, aSurveillerExpectedHeadId: null,
+      archiveHeadId: null, discarded: false,
+      archiveRestores: [], restoreBlockedReason: null,
+    };
+    classementInFlight = new Set([...classementInFlight, key]);
+    const overrides = new Map(classementOverrides);
+    overrides.set(key, { ...current, annotationSource: "manual", classe: nextClass, reasonCode, discarded: nextClass === "ecarte" });
+    classementOverrides = overrides;
+    const clearOverride = () => {
+      const next = new Map(classementOverrides);
+      next.delete(key);
+      classementOverrides = next;
+    };
+    try {
+      await applyClassementWrite(
+        { workspaceId },
+        {
+          target: { citySlug, type: node.type as "Signal" | "DesignationEvent", id: node.id },
+          displayedFingerprint: node.facetFingerprint,
+          current,
+          nextClass,
+          reasonCode,
+          catalog: classementReasonCodes,
+        },
+      );
+      // A successful write clears this card's error flag.
+      if (classementErrors.has(key)) {
+        const nextErrors = new Map(classementErrors);
+        nextErrors.delete(key);
+        classementErrors = nextErrors;
+      }
+      // Keep this node's override until the reload lands (no flicker);
+      // other nodes' overrides are preserved.
+      await loadDetailForCity(citySlug, { silent: true });
+      clearOverride();
+      void load();
+    } catch (error) {
+      clearOverride();
+      classementErrors = new Map(classementErrors).set(key, classementWriteErrorMessage(error));
+      console.warn("Classement write failed:", error);
+      if (selectedCity) void loadDetailForCity(selectedCity.municipality.slug, { silent: true });
+    } finally {
+      const next = new Set(classementInFlight);
+      next.delete(key);
+      classementInFlight = next;
+    }
+  }
   $: effectiveDetailError = detailError ?? (
     !detailLoading && detailNodes.length > 0 && !detailProjection.available
       ? "Projection du vivier indisponible (contrat serveur incompatible)."
@@ -590,9 +1067,22 @@
    */
   $: selectedCityLiveCount =
     selectedCity && !detailLoading && detailProjection.available
-      ? filteredDetailNodes.length
+      ? classementFilteredNodes.length
       : null;
-  $: displayedLots = buildDisplayedLots(lotsResponse, zonesResponse, filteredDetailNodes);
+  $: displayedLots = buildDisplayedLots(lotsResponse, zonesResponse, classementFilteredNodes);
+
+  /**
+   * #3 — Règlement PAR ZONE dans la fiche : on injecte dans l'objet zone le
+   * règlement SOURCÉ DU GRAPHE-SIGNAL (numéro + URL publique du PV), keyé par
+   * `zoneRefComparableKey`, quand geo ne sert pas déjà de numéro (le geo GAGNE).
+   * On repart des nœuds NON filtrés (`detailNodes`) : le règlement porteur d'une
+   * zone ne dépend pas du filtre de signaux actif. Passe-plat sans copie quand
+   * rien ne change (fonction non destructive).
+   */
+  $: enrichedZonesResponse = enrichGeoZonesWithSignalReglements(
+    zonesResponse,
+    detailNodes,
+  );
 
   /**
    * Les deux vues (A comme B) restreignent le jeu brut de signaux.
@@ -608,7 +1098,7 @@
   // Source de vérité de la nav : la liste FILTRÉE (ordre du pane droit). Le
   // viewer la reçoit + l'index courant et NE refiltre pas. navSignals est
   // multi-doc ; le viewer affiche PDF i/N quand ≥ 2 docs distincts.
-  $: navSignals = buildNavSignals(filteredDetailNodes);
+  $: navSignals = buildNavSignals(classementFilteredNodes);
   /** Rang du signal ouvert dans navSignals (-1 si overlay fermé / hors-liste). */
   $: navIndex = activeEvidence
     ? navSignals.findIndex((n) => n.id === activeEvidence!.nodeId)
@@ -627,13 +1117,18 @@
     city: CityMapEntry | null,
   ): string {
     // Projection de l'état bucket vers la logique de drill PARTAGÉE (geo-drill,
-    // mutualisée avec la vue Sources/Couverture).
+    // mutualisée avec la vue Sources/Couverture). La vue Signaux ajoute le
+    // niveau LOT (drill Ville → Zone → Lot) : un lot focusé/sélectionné prime.
     const zoneSelected =
       state.focusedKey?.startsWith("zone:") ||
       [...state.selectedKeys].some((key) => key.startsWith("zone:"));
+    const lotSelected =
+      state.focusedKey?.startsWith("lot:") ||
+      [...state.selectedKeys].some((key) => key.startsWith("lot:"));
     return computeDrillLevel({
       hasSelectedCity: city !== null,
       hasZoneSelection: !!zoneSelected,
+      hasLotSelection: !!lotSelected,
     });
   }
 
@@ -682,6 +1177,11 @@
   /** API impérative du socle, captée une fois la carte prête (onReady). */
   let mapApi: GeoCityMapApi | null = null;
   let mapReady = false;
+  // §5 2-modes — `true` dès le 1er onReady. Distingue le primo-chargement (où le
+  // deep-link ville doit cadrer via flyTo) d'une RÉ-INIT (switch de fond) où le
+  // viewport est déjà préservé par le socle → on NE recadre PAS, on re-pose juste
+  // les couches zones/lots sur la carte neuve (mapReady ne rebascule pas côté vue).
+  let mapEverReady = false;
 
   /**
    * Couleur hex pour le rendu MapLibre selon le nb de signaux.
@@ -696,7 +1196,7 @@
 
   /**
    * Expression MapLibre "match" pour colorier les polygones par citySlug
-   * selon le compte actif exact (subsetCounts[subsetKey]). Les dépendances
+   * from the exact city cube count after every active signal filter. Dependencies
    * sont passées en PARAMÈTRES (pas lues en variable libre) pour que Svelte
    * suive correctement le recalcul réactif de la prop choroplèthe.
    *
@@ -705,11 +1205,11 @@
    */
   function buildFillColorExpression(
     entries: CityMapEntry[],
-    subsetKey: string,
+    counts: ReadonlyMap<string, number | null>,
   ): ExpressionSpecification {
     const expr: unknown[] = ["match", ["get", "citySlug"]];
     for (const e of entries) {
-      const count = countForVivierCity(e, subsetKey);
+      const count = counts.get(e.municipality.slug) ?? 0;
       expr.push(e.municipality.slug, signalCountColor(count));
     }
     expr.push("#e2e8f0"); // fallback pour villes sans data
@@ -742,10 +1242,10 @@
    * Expressions choroplèthe passées EN PROPS au socle. Les dépendances sont
    * référencées ici afin que Svelte recalcule la peinture exactement quand
    * l'ancien `updateFillColors()` impératif était déclenché : la COULEUR ne
-   * dépend que de (allEntries, activeSubsetKey), l'OPACITÉ porte seule la
+   * depends on the city cubes and signal filters; opacity alone carries
    * sélection (selectedCity, selectionState).
    */
-  $: fillColorExpression = buildFillColorExpression(allEntries, activeSubsetKey);
+  $: fillColorExpression = buildFillColorExpression(allEntries, citySignalCounts);
   $: fillOpacityExpression = buildFillOpacityExpression(
     allEntries,
     selectedCity?.municipality.slug ?? null,
@@ -768,19 +1268,86 @@
   }
 
   /**
-   * Segments du drill Province / Ville / Zone (Zone grisée si non configurée).
-   * Fonction PURE évaluée dans le template (mêmes raisons que computeGeoLevel :
-   * un `$:` déclaré avant applyGeoRoute resterait périmé après un deep-link).
+   * Segments du drill Province / Ville / Zone / Lot. Fonction PURE évaluée dans
+   * le template (mêmes raisons que computeGeoLevel : un `$:` déclaré avant
+   * applyGeoRoute resterait périmé après un deep-link).
+   *
+   * On FOURNIT `hasZoneSelection` : cela active la politique STRICTE (C1
+   * « Ville » grisé sans ville, C2 « Zone » grisé tant qu'aucune zone n'est
+   * active) — divergente du contrat historique de la vue Sources, qui l'omet.
+   * « Zone » reste actif au niveau Lot (la zone reste sélectionnée), permettant
+   * le retour Lot → Zone.
    */
   function buildGeoSegments(
     city: CityMapEntry | null,
     zonesRes: GeoZonesResponse | null,
+    state: SelectionBucketState,
   ): GeoSegment[] {
     // Segments du drill PARTAGÉS (geo-drill, mutualisés avec Sources/Couverture).
-    return buildDrillSegments({
+    // La vue Signaux étend le fil avec le niveau LOT (drill jusqu'au lot).
+    const level = computeGeoLevel(state, city);
+    const segments = buildDrillSegments({
       hasSelectedCity: city !== null,
       zonesConfigured: zonesConfigured(zonesRes),
+      includeLotLevel: true,
+      hasLotSelection: level === "Lot",
+      hasZoneSelection: hasZoneSelection(state),
     });
+    // R3 — CHEMIN ACTIF surligné : le niveau courant ET la ZONE quand un LOT est
+    // sélectionné (un lot est toujours DANS une zone active) → on voit les DEUX,
+    // « Zone » reste ON avec « Lot ». Les autres niveaux gardent le highlight
+    // simple (niveau courant seul).
+    return segments.map((s) => ({
+      ...s,
+      active: s.label === level || (s.label === "Zone" && level === "Lot"),
+    }));
+  }
+
+  /**
+   * C3 — prédicat « lots interactifs » servi au socle : les lots ne sont
+   * cliquables/survolables QUE lorsqu'une zone est en scène, càd aux niveaux
+   * Zone (zone active) OU Lot (un lot est sélectionné, la zone reste active).
+   * Aux niveaux Province/Ville les lots restent VISIBLES mais PASSIFS — la
+   * cible de hit/survol est alors le polygone de ZONE. Évalué dans le template
+   * (comme computeGeoLevel : un `$:` déclaré avant applyGeoRoute serait périmé).
+   */
+  function lotsAreSelectable(
+    state: SelectionBucketState,
+    city: CityMapEntry | null,
+  ): boolean {
+    const level = computeGeoLevel(state, city);
+    return level === "Zone" || level === "Lot";
+  }
+
+  /**
+   * R1 (01KZKFBC5BR2NB15BEEJ0AWQNG) — code de la ZONE ACTIVE servi au socle pour
+   * BORNER l'interactivité des lots : seuls les lots dont `zoneCode` vaut ce code
+   * sont sélectionnables/survolables ; un clic sur un lot hors de cette zone
+   * bascule vers SA zone (switch). `null` s'il n'y a pas de zone active (la
+   * couche lot est alors passive via `lotsAreSelectable`). Évalué dans le template
+   * (comme computeGeoLevel : un `$:` avant applyGeoRoute resterait périmé).
+   */
+  function activeZoneCodeFor(state: SelectionBucketState): string | null {
+    for (const key of state.selectedKeys) {
+      const parsed = parseKey(key);
+      if (parsed?.kind === "zone") {
+        const separatorIndex = parsed.id.indexOf("/");
+        return separatorIndex > 0 ? parsed.id.slice(separatorIndex + 1) : null;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * R1 — code de zone d'un lot AFFICHÉ (mêmes features que la carte : `zoneCode`
+   * cadastral joint par geo). Sert au guard liste (parité avec le clic carte, qui
+   * lit `props.zoneCode`). `null` si le lot n'est pas trouvé / sans zone.
+   */
+  function zoneCodeForDisplayedLot(noLot: string): string | null {
+    for (const lot of displayedLots.features) {
+      if (lot.properties?.noLot === noLot) return lotZoneCode(lot.properties);
+    }
+    return null;
   }
 
   // Met à jour les couches geo quand la carte ou les nœuds filtrés changent.
@@ -789,13 +1356,15 @@
   }
 
   // ── Légende (couleurs résolues des tokens DS ; fallbacks sent-tech hors DOM) ─
-  const lotLegendEntries = [
-    { color: resolveToken(SIGNAL_DIRECT_TOKEN, SIGNAL_DIRECT_FALLBACK, null), label: "Cité par un signal" },
-    { color: resolveToken(PRIORITY_LINE_TOKEN, PRIORITY_LINE_FALLBACK, null), label: "Priorité (4+ ∧ TOD)" },
-    { color: resolveToken(LOT_4PLUS_TOD_TOKEN, LOT_4PLUS_TOD_FALLBACK, null), label: "Multifamilial 4+" },
-    { color: resolveToken(LOT_TOD_TOKEN, LOT_TOD_FALLBACK, null), label: "Périmètre TOD" },
-    { color: resolveToken(LOT_NEUTRAL_TOKEN, LOT_NEUTRAL_FALLBACK, null), label: "Sans indicateur" },
-  ];
+  $: lotLegendEntries = buildSignauxLotLegend(
+    displayedLots.features.map((lot) => lot.properties),
+    null,
+  );
+  $: visibleLotLegendEntries = lotLegendEntries.some(
+    (entry) => entry.category !== "neutral",
+  )
+    ? lotLegendEntries
+    : lotLegendEntries.filter((entry) => entry.category !== "neutral");
   /** Kinds réellement présents dans les zones de la ville active (hors fallback contour). */
   $: zoneLegendEntries = selectedCity
     ? zoneKindLegend(
@@ -810,10 +1379,46 @@
       )
     : [];
 
+  // §7 R2 — CPTAQ fusionné dans AFFECTATION (doublon owner de la famille
+  // « Agricole »). Libellé de référence + couleur = kind « A » de zone-kind-style
+  // (token DS `--st-semantic-data-category5`, repli `#59A14F`) : SEULE source de
+  // couleur CPTAQ (swatch), alignée sur le socle (fill/contour).
+  const AGRICOLE_FAMILY_LABEL = ZONE_KIND_STYLES.A.label;
+  const CPTAQ_LEGEND_LABEL = `${AGRICOLE_FAMILY_LABEL} (CPTAQ)`;
+  const cptaqLegendColor = resolveToken(
+    ZONE_KIND_STYLES.A.token,
+    ZONE_KIND_STYLES.A.fallback,
+    null,
+  );
+
+  /** Agriculture becomes a toggle only after CPTAQ availability is confirmed. */
+  function buildAffectationLegend(
+    entries: { color: string; label: string }[],
+    hasCptaq: boolean,
+  ): { color: string; label: string; isCptaq: boolean }[] {
+    const mapped = entries.map((entry) =>
+      entry.label === AGRICOLE_FAMILY_LABEL
+        ? {
+            color: cptaqLegendColor,
+            label: hasCptaq ? CPTAQ_LEGEND_LABEL : AGRICOLE_FAMILY_LABEL,
+            isCptaq: hasCptaq,
+          }
+        : { color: entry.color, label: entry.label, isCptaq: false },
+    );
+    if (hasCptaq && !mapped.some((entry) => entry.isCptaq)) {
+      mapped.push({ color: cptaqLegendColor, label: CPTAQ_LEGEND_LABEL, isCptaq: true });
+    }
+    return mapped;
+  }
+  $: affectationLegendEntries = buildAffectationLegend(
+    zoneLegendEntries,
+    cptaqAvailable,
+  );
+
   /**
    * Base du sélecteur de millésime de la légende = TOUTES les zones servies
    * (jamais filtrées) : le sélecteur se masque lui-même tant qu'il n'y a pas
-   * ≥ 2 millésimes (dégradé honnête, jamais mono-option).
+   * ≥ 2 millésimes (jamais mono-option).
    */
   $: zoneMillesimeLegendInput = (
     zonesResponse?.featureCollection.features ?? []
@@ -925,14 +1530,45 @@
 
   /** Clic aplat zone → bascule la sélection de zone. */
   function handleZoneClick(zone: { citySlug: string; code: string }): void {
-    toggleMapSelection(makeKey("zone", `${zone.citySlug}/${zone.code}`));
+    const zoneKey = makeKey("zone", `${zone.citySlug}/${zone.code}`);
+    // Nav-drill (01KZGM07) : un clic sur la zone DÉJÀ active ne la désélectionne
+    // PAS. En vue zone, MapLibre dispatche le clic à la couche zone ET à la
+    // couche lot ; sans cette garde, cliquer un lot À L'INTÉRIEUR de la zone
+    // active re-cliquait la zone → la désélectionnait. On sort d'une zone via le
+    // fil d'Ariane (Ville), pas par re-clic. Cliquer une AUTRE zone bascule.
+    if (selectionState.selectedKeys.has(zoneKey)) return;
+    toggleMapSelection(zoneKey);
   }
 
-  /** Clic aplat lot → bascule la sélection de lot (repli ville sélectionnée). */
-  function handleLotClick(lot: { noLot: string; citySlug: string | null }): void {
+  /**
+   * Clic GÉOGRAPHIQUE aplat lot → règle 1 owner (nav-drill 01KZEG78) appliquée
+   * au CLIC CARTE (pas seulement à la liste/bucket) : en vue ZONE le lot se
+   * sélectionne ; en vue VILLE le clic RÉSOUT vers la ZONE contenante du lot
+   * (entrée en vue zone) au lieu de sauter au lot. `zoneCode` est servie par geo
+   * sur le lot (payload du socle).
+   */
+  function handleLotClick(lot: {
+    noLot: string;
+    citySlug: string | null;
+    zoneCode?: string | null;
+  }): void {
     const citySlug = lot.citySlug ?? selectedCity?.municipality.slug;
     if (!citySlug) return;
-    toggleMapSelection(makeKey("lot", `${citySlug}/${lot.noLot}`));
+    const res = resolveGeoLotClick({
+      hasZoneSelection: hasZoneSelection(selectionState),
+      zoneCode: lot.zoneCode ?? null,
+    });
+    if (res.kind === "enter-zone") {
+      // Vue ville : 1er clic du drill géographique → entre dans la zone du lot.
+      handleZoneClick({ citySlug, code: res.code });
+      return;
+    }
+    if (res.kind === "ignore") return; // vue ville sans zone dérivable → neutre
+    // Vue zone : le lot s'ouvre (drawer) et la ZONE RESTE ACTIVE — exclusif
+    // ENTRE LOTS seulement (règle 3 owner : lot-à-lot libre dans la zone).
+    toggleMapSelection(makeKey("lot", `${citySlug}/${lot.noLot}`), {
+      exclusiveKinds: ["lot"],
+    });
   }
 
   /**
@@ -942,11 +1578,29 @@
    */
   function handleMapReady(api: GeoCityMapApi): void {
     mapApi = api;
+    const firstReady = !mapEverReady;
+    mapEverReady = true;
     mapReady = true;
-    // Restauration d'URL (deep-link /geo/city/…) : si une ville est déjà
-    // sélectionnée quand la carte devient prête, le flyTo de selectCity est
-    // parti dans le vide (mapApi encore null) — on cadre la ville maintenant.
-    if (selectedCity) flyToCity(selectedCity);
+    if (firstReady) {
+      // Restauration d'URL (deep-link /geo/city/…) : si une ville est déjà
+      // sélectionnée quand la carte devient prête, le flyTo de selectCity est
+      // parti dans le vide (mapApi encore null) — on cadre la ville maintenant.
+      if (selectedCity) {
+        flyToCity(selectedCity);
+        villeZoomed = true; // C1 — deep-link ville : caméra en état zoomé
+      }
+    } else {
+      // §5 2-modes — RÉ-INIT (switch de fond) : la carte neuve a été recréée sur
+      // le viewport COURANT (préservé par le socle) → NE PAS recadrer. `mapReady`
+      // ne rebascule pas de la vue, donc la sync réactive des zones/lots ne se
+      // redéclenche pas : on la re-pose explicitement sur la carte neuve.
+      updateGeoLayers();
+    }
+    // Deep-link / ré-init : la carte devient prête APRÈS selectCity → (re)charge
+    // CPTAQ si activé (re-pose la couche agricole sur la carte neuve).
+    if (cptaqEnabled && cptaqAvailable && selectedCity) {
+      void loadCptaq(selectedCity.municipality.slug);
+    }
   }
 
   // ── Ville sélectionnée ─────────────────────────────────────────────────────
@@ -975,10 +1629,11 @@
         citySlug: entry.municipality.slug,
         state: {
           mode: geoRoute?.state.mode ?? "signal",
-          filters: { subset: persistedSubsetKey.split("|") },
+          filters: currentGeoFilters(),
         },
       });
     }
+    resetCptaq();
     selectedCity = entry;
     detailNodes = [];
     detailLegacyProjection = null;
@@ -986,9 +1641,6 @@
     // Contrat « lot suivant » : changement de ville → plus de lot caméra de
     // référence (le prochain lot cliqué est un PREMIER lot, cadrage existant).
     cameraLot = null;
-    // Millésime exclusif : un choix d'une ville précédente n'a aucun sens sur la
-    // nouvelle couche → retour à « tous » (dégradé honnête, jamais tout estompé).
-    zoneMillesimeFilter = DEFAULT_ZONE_MILLESIME_FILTER;
     const cityKey = makeKey("municipality", entry.municipality.slug);
     selectionState = createSelectionBucketState({
       selectedKeys: [cityKey],
@@ -996,50 +1648,78 @@
       expandedKeys: [cityKey],
     });
 
+    // §7 R2 — changement de ville : retire une emphase CPTAQ éventuellement restée
+    // active (isolé à `cptaq-fill`, aucune autre surface touchée).
+    mapApi?.setCptaqLegendEmphasis(false);
+
     // flyTo sur la carte (centroïde de la ville)
     flyToCity(entry);
+    villeZoomed = true; // C1 — caméra cadrée sur la ville (état zoomé)
 
-    // Les 3 couches partent EN PARALLÈLE, chacune avec son propre waiter et sa
-    // propre garde anti-course : détail (panneau droit) + zones + lots.
+    // Les ressources partent EN PARALLÈLE avec leurs gardes anti-course :
+    // Detail, zones/lots et disponibilité CPTAQ.
     void loadDetailForCity(entry.municipality.slug);
     void loadGeoForCity(entry.municipality.slug);
+    void probeCptaqAvailability(entry.municipality.slug);
   }
 
   /**
    * Charge le détail signaux (panneau droit) d'une ville avec garde anti-course
    * et timeout. Une réponse en retard/annulée (changement de ville) est ignorée ;
    * un échec bascule la couche en état d'erreur SANS toucher aux zones/lots.
+   * Returns `stale` when superseded — never an error banner for that.
    */
-  async function loadDetailForCity(citySlug: string): Promise<void> {
+  async function loadDetailForCity(
+    citySlug: string,
+    opts: { silent?: boolean } = {},
+  ): Promise<ScopedReadOutcome> {
     const lease = detailGuard.lease();
-    detailLoading = true;
+    const silent = opts.silent === true;
+    const workspaceId = scopedWorkspaceId;
+    if (workspaceId === null) {
+      // No explicit workspace: no scoped request, an explicit unavailable
+      // state (never an empty list).
+      detailGuard.cancel();
+      detailNodes = [];
+      detailLegacyProjection = null;
+      detailLoading = false;
+      detailError = workspaceNote ?? "Signaux indisponibles.";
+      return "error";
+    }
+    if (!silent) detailLoading = true;
     detailError = null;
     detailLegacyProjection = null;
     try {
-      const res = await fetchGraphSignalDetail(citySlug, "", DEFAULT_REQUEST_TIMEOUT_MS, {
+      const scope = { workspaceId };
+      const res = await fetchGraphSignalDetail(scope, citySlug, {
+        view: "card",
+        showDiscarded: classementFilter.ecarte,
         signal: lease.signal,
+        timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
       });
-      if (!lease.isCurrent()) return; // réponse périmée → on ignore
-      if (!res.ok && res.nodes.length === 0) {
-        // 404 — ville sans signaux graphify (état vide honnête, pas une erreur)
-        detailNodes = [];
-        detailLegacyProjection = null;
-        detailError = null;
-        return;
-      }
+      if (!lease.isCurrent()) return "stale"; // réponse périmée → on ignore
+      // 200 with no node: city without graphify signals (explicit empty
+      // state, not an error).
       detailNodes = res.nodes;
+      detailSelectionHeads = res.selection ?? [];
+      detailArchiveHeads = res.heads ?? [];
       detailLegacyProjection = res.legacyProjection;
       // Alimenter le cache multi-villes (recoloration aplats filtrée)
       detailCache.set(citySlug, res.nodes);
+      // The served population can change between reads: reconcile selection,
+      // hover and evidence against the visible nodes.
+      reconcileToVisibleNodes();
       // Ne pas auto-focaliser le 1er signal : l'utilisateur choisit lui-même
       // quel signal ouvrir (clic dans le panneau droit).
       updateGeoLayers();
+      return "ok";
     } catch (e) {
       // Abort (changement de ville) → réponse périmée à ignorer, pas une erreur.
-      if (!lease.isCurrent() || isAbortError(e)) return;
+      if (!lease.isCurrent() || isAbortError(e)) return "stale";
       console.warn("Signal detail load failed:", e);
-      detailError = "Signaux indisponibles.";
+      detailError = scopedReadErrorMessage(e);
       detailLegacyProjection = null;
+      return "error";
     } finally {
       if (lease.isCurrent()) detailLoading = false;
     }
@@ -1060,6 +1740,7 @@
     // en retard ne repeindra la carte après « Fermer ».
     detailGuard.cancel();
     geoGuard.cancel();
+    resetCptaq();
     selectedCity = null;
     pendingRouteZoneKey = null;
     detailNodes = [];
@@ -1077,10 +1758,13 @@
     activeEvidence = null;
     activeSource = null;
     hoveredEvidenceSignalId = null;
+    // cptaqEnabled reste préservé ; la prochaine ville sera sondée puis chargée
+    // automatiquement si la préférence est active et la collection disponible.
     selectionState = createSelectionBucketState();
     // Contrat « lot suivant » : retour Province → plus de lot caméra de
     // référence (le prochain lot cliqué est un PREMIER lot, cadrage existant).
     cameraLot = null;
+    villeZoomed = false; // C1 — retour Province : caméra en état dézoomé
     updateGeoLayers();
     // #13 — dézoom caméra vers l'échelle province. Optionnel : `applyGeoRoute`
     // au montage initial appelle clearSelection sans vouloir animer la carte
@@ -1089,14 +1773,28 @@
   }
 
   /**
-   * Clic sur le segmented-control Province / Ville / Zone.
-   * Province → clearSelection (retour vue globale)
-   * Ville → désélectionner les zones/lots mais conserver la ville sélectionnée
-   * Zone → sélectionner la première zone disponible (si zones configurées)
+   * Clic sur le segmented-control Province / Ville / Zone / Lot.
+   * Province → clearSelection (retour vue globale, dézoom)
+   * Ville → C1 : toggle ZOOM/UNZOOM caméra au niveau Ville, ou redescente
+   *        depuis Zone/Lot ; grisé sans ville (cf. handleVilleSegmentClick).
+   * Zone → revenir à la zone active (déselection du lot) si on vient du niveau
+   *        Lot ; sinon sélectionner la première zone disponible. C2 : grisé
+   *        tant qu'aucune zone n'est active (on entre par clic de polygone).
+   * Lot → aucune action directe : on n'y entre qu'en cliquant un lot (le
+   *        segment est actif quand un lot est focusé, no-op via la garde
+   *        `level === activeGeoLevel`).
    */
   function handleGeoLevelClick(level: string): void {
     // Niveau actif recalculé AU CLIC (jamais périmé — cf. computeGeoLevel).
     const activeGeoLevel = computeGeoLevel(selectionState, selectedCity);
+    // C1 — « Ville » n'est pas un simple indicateur : au niveau Ville il
+    // bascule le CADRAGE caméra (ville ↔ province) et depuis une zone/lot il
+    // redescend au niveau Ville. On le traite AVANT le garde « déjà au niveau
+    // actif », qui neutraliserait le toggle.
+    if (level === "Ville") {
+      handleVilleSegmentClick(activeGeoLevel);
+      return;
+    }
     if (level === activeGeoLevel) return;
     if (level === "Province") {
       // Dézoom → vue province (bug #4). On REMET L'URL au niveau `region` (en
@@ -1112,19 +1810,29 @@
         current: activeGeoLevel as GeoLevel,
         hasSelectedCity: !!selectedCity,
         mode: geoRoute?.state.mode,
-        subsetKey: persistedSubsetKey,
+        filters: currentGeoFilters(),
       });
       if (nav) navigateToGeoRoute(nav);
       // Filet local immédiat (au cas où la route n'aurait pas changé d'identité,
       // ex. déjà en region) : on garantit un état de base propre tout de suite.
       clearSelection();
-    } else if (level === "Ville") {
-      if (!selectedCity) return;
-      // Effacer toutes les sélections zone/lot, conserver la ville
-      selectionState = createSelectionBucketState();
-      updateGeoLayers();
     } else if (level === "Zone") {
       if (!selectedCity) return;
+      // Retour depuis « Lot » : une zone est déjà active (drill Ville → Zone →
+      // Lot, la zone reste dans selectedKeys) → on Y REVIENT en effaçant la
+      // sélection lot et en refocalisant la zone, au lieu de sauter à la
+      // première zone. Cohérence stricte de la nav (déselection lot, zone active).
+      const activeZoneKey =
+        [...selectionState.selectedKeys].find((k) => k.startsWith("zone:")) ??
+        null;
+      if (activeZoneKey) {
+        selectionState = clearSelectionGroup(selectionState, "lot");
+        selectionState = setFocus(selectionState, activeZoneKey);
+        updateGeoLayers();
+        zoomToSelectionKey(activeZoneKey);
+        syncRouteForSelectionKey(activeZoneKey);
+        return;
+      }
       const zones = zonesResponse?.featureCollection.features ?? [];
       if (zones.length === 0) return; // zones non configurées — rien à faire
       const firstZone = zones[0];
@@ -1134,7 +1842,64 @@
     }
   }
 
+  /**
+   * C1 — Clic sur le segment « Ville » (grisé sans ville sélectionnée). Depuis
+   * une ZONE ou un LOT : redescend au niveau Ville (désélection zone/lot) et
+   * recadre la caméra sur la ville. Déjà au niveau Ville : bascule ZOOM/UNZOOM
+   * (cadrage ville ↔ étendue province) — la ville RESTE sélectionnée (le fil
+   * d'Ariane reste sur « Ville »).
+   */
+  function handleVilleSegmentClick(activeGeoLevel: string): void {
+    if (!selectedCity) return; // grisé (C1) — filet défensif
+    if (activeGeoLevel !== "Ville") {
+      // Redescente Zone/Lot → Ville : on efface la sélection zone/lot et on
+      // recadre sur la ville entière (état zoomé).
+      selectionState = createSelectionBucketState();
+      navigateToGeoRoute({ level: "city", citySlug: selectedCity.municipality.slug,
+        state: { mode: geoRoute?.state.mode ?? "signal", filters: currentGeoFilters() } });
+      updateGeoLayers();
+      flyToCity(selectedCity);
+      villeZoomed = true;
+      return;
+    }
+    // Déjà au niveau Ville : toggle du cadrage caméra.
+    if (villeZoomed) {
+      flyToProvince();
+      villeZoomed = false;
+    } else {
+      flyToCity(selectedCity);
+      villeZoomed = true;
+    }
+  }
+
   function toggleBucketKey(key: SelectionKey): void {
+    // R1 (RÈGLE UNIQUE, parité carte/liste) — un lot n'est sélectionnable QUE si
+    // une zone est active ET le lot appartient à cette zone. La DÉCISION est
+    // déléguée à `resolveLotListClickR1` (pure, testée) ; on n'exécute ici que
+    // l'effet. On lit la zone du lot dans `displayedLots` (mêmes features que la
+    // carte : `zoneCode` cadastral).
+    const parsedClick = parseKey(key);
+    if (parsedClick?.kind === "lot") {
+      const separator = parsedClick.id.indexOf("/");
+      const noLot = separator > 0 ? parsedClick.id.slice(separator + 1) : "";
+      const action = resolveLotListClickR1({
+        activeZoneCode: activeZoneCodeFor(selectionState),
+        lotZoneCode: zoneCodeForDisplayedLot(noLot),
+      });
+      if (action.kind === "switch-zone") {
+        // hors zone active OU niveau ville : basculer vers la ZONE du lot (switch),
+        // jamais le lot.
+        const citySlug = selectedCity?.municipality.slug ?? null;
+        if (citySlug) toggleBucketKey(makeKey("zone", `${citySlug}/${action.code}`));
+        return;
+      }
+      if (action.kind === "ignore") {
+        // niveau ville sans zone résoluble pour ce lot → ignorer (jamais de lot
+        // sélectionné hors d'une zone active).
+        return;
+      }
+      // action.kind === "select-lot" → sélection normale du lot ci-dessous.
+    }
     // #9 fix — l'accordéon pilote le FOCUS (ouvre/ferme le détail), pas la
     // sélection multi. On bascule le focus : si l'item est déjà focusé on le
     // referme (null), sinon on le focalise (key). La sélection est assurée
@@ -1145,10 +1910,16 @@
       selectionState = setFocus(selectionState, null);
     } else {
       // Clic sur un autre item → l'ajouter aux sélectionnés si absent, puis
-      // focaliser. C3 : zone/lot passent par la sélection EXCLUSIVE (une seule
-      // sélection géo à la fois) ; signaux/ville gardent la sélection multi.
+      // focaliser. Nav-drill (01KZGM07) : un LOT sélectionné depuis la LISTE
+      // garde la ZONE active (exclusif ENTRE LOTS seulement), parité avec le
+      // clic carte (handleLotClick) ; les autres kinds gardent l'exclusif géo
+      // par défaut (zone+lot).
       if (!selectionState.selectedKeys.has(key)) {
-        selectionState = toggleExclusiveSelection(selectionState, key);
+        const clickedKind = parseKey(key)?.kind;
+        // Une seule carte de signal sélectionnée à la fois (exclusif ENTRE signaux).
+        const exclusiveKinds: readonly BucketKind[] | undefined =
+          clickedKind === "lot" ? ["lot"] : clickedKind === "signal" ? ["signal"] : undefined;
+        selectionState = toggleExclusiveSelection(selectionState, key, exclusiveKinds);
       }
       selectionState = setFocus(selectionState, key);
       // m4 — un LOT sélectionné depuis le pane droit commande la caméra
@@ -1305,11 +2076,16 @@
     return makeKey("lot", `${citySlug}/${noLot}`);
   }
 
-  function toggleMapSelection(key: SelectionKey): void {
+  function toggleMapSelection(
+    key: SelectionKey,
+    opts: { exclusiveKinds?: readonly BucketKind[] } = {},
+  ): void {
     const wasSelected = selectionState.selectedKeys.has(key);
-    // C3 — sélection EXCLUSIVE : une seule zone OU un seul lot à la fois
-    // (sélectionner un lot désélectionne la zone et réciproquement).
-    selectionState = toggleExclusiveSelection(selectionState, key);
+    // C3 — sélection EXCLUSIVE (défaut zone+lot : une zone OU un lot). Le drill
+    // owner (nav 01KZEG78) passe `exclusiveKinds:["lot"]` pour un clic LOT en
+    // vue zone : le lot devient exclusif ENTRE LOTS mais la ZONE reste active
+    // (drawer + zone active, lot-à-lot libre).
+    selectionState = toggleExclusiveSelection(selectionState, key, opts.exclusiveKinds);
     selectionState = setFocus(selectionState, wasSelected ? null : key);
     if (!wasSelected) {
       syncRouteForSelectionKey(key);
@@ -1356,10 +2132,43 @@
   }
 
   async function applyGeoRoute(route: GeoRoute): Promise<void> {
-    const key = vivierRouteKey(route);
+    const key = buildGeoRoute(route);
     if (appliedGeoRouteKey === key) return;
     appliedGeoRouteKey = key;
-    applyActiveSubsetKey(reconcileVivierRouteSubset(route, activeSubsetKey));
+    const filters = readGeoFilters(route.state.filters);
+    const layersChanged = lotsEnabled !== filters.lotsEnabled;
+    lotsEnabled = filters.lotsEnabled ?? true;
+    // A relative period is resolved when read: only a different period reloads.
+    const periodChanged = !sameTimeRange(timeRange, filters.timeRange);
+    if (periodChanged) {
+      timeRange = filters.timeRange;
+      dateRange = dateRangeFromSignalTimeRange(timeRange);
+    }
+    // Exclusions are evaluated locally from the already loaded city cubes.
+    const dateChanged = periodChanged || dateBasis !== filters.dateBasis;
+    const nextClassement = filters.classement ?? { ...DEFAULT_CLASSEMENT_FILTER };
+    const archiveVisibilityChanged = classementFilter.ecarte !== nextClassement.ecarte;
+    classementFilter = nextClassement;
+    if (archiveVisibilityChanged && selectedCity) void loadDetailForCity(selectedCity.municipality.slug);
+    dateBasis = filters.dateBasis;
+    vivierBExclusions = filters.exclusions;
+    lotDataFilter = filters.lots;
+    zoneKindFilter = filters.zoneKinds;
+    zoneMillesimeFilter = filters.zoneMillesime;
+    citySearch = filters.citySearch ?? "";
+    zoneSearch = filters.zoneSearch ?? "";
+    lotSearch = filters.lotSearch ?? "";
+    const cptaqChanged = cptaqEnabled !== filters.cptaqEnabled;
+    cptaqEnabled = filters.cptaqEnabled ?? false;
+    if (cptaqChanged) {
+      if (!cptaqEnabled) clearCptaq();
+      else if (selectedCity && cptaqAvailable) void loadCptaq(selectedCity.municipality.slug);
+    }
+    applyActiveSubsetKey(subsetFromGeoFilters(route.state.filters));
+    if (dateChanged) {
+      void load();
+    }
+    updateGeoLayers();
 
     if (route.level === "region") {
       // Au montage / restauration d'URL, la carte démarre déjà au niveau
@@ -1375,12 +2184,17 @@
     if (!entry) return;
 
     await selectCity(entry, { syncUrl: false });
+    if (layersChanged) void loadGeoForCity(entry.municipality.slug);
 
     if (route.level === "zone") {
       pendingRouteZoneKey = route.zoneKey;
+      pendingRouteLotId = route.state.focused?.kind === "lot" ? route.state.focused.id : null;
       applyPendingRouteZone();
     } else {
       pendingRouteZoneKey = null;
+      pendingRouteLotId = null;
+      selectionState = clearSelectionGroup(clearSelectionGroup(selectionState, "lot"), "zone");
+      selectionState = setFocus(selectionState, makeKey("municipality", entry.municipality.slug));
     }
   }
 
@@ -1406,22 +2220,36 @@
     );
     if (!zone) return;
     selectBucketKey(makeKey("zone", `${citySlug}/${zone.properties.code}`));
+    if (pendingRouteLotId?.startsWith(`${citySlug}/`)) {
+      const lotKey = makeKey("lot", pendingRouteLotId);
+      if (!selectionState.selectedKeys.has(lotKey)) {
+        selectionState = toggleExclusiveSelection(selectionState, lotKey, ["lot"]);
+      }
+      selectionState = setFocus(selectionState, lotKey);
+      updateGeoLayers();
+    }
+    pendingRouteLotId = null;
     pendingRouteZoneKey = null;
   }
 
   function syncRouteForSelectionKey(key: SelectionKey): void {
     const parsed = parseKey(key);
     if (!parsed) return;
-    // C3 — sélectionner un LOT désélectionne la zone : si l'URL est au niveau
-    // zone, on la ramène au niveau ville (cohérence URL ↔ sélection exclusive).
+    // Keep the active zone and lot focus in the existing selection grammar.
     if (parsed.kind === "lot") {
       if (geoRoute?.level === "zone") {
         navigateToGeoRoute({
-          level: "city",
+          level: "zone",
           citySlug: geoRoute.citySlug,
+          zoneKey: geoRoute.zoneKey,
           state: {
             mode: geoRoute.state.mode ?? "signal",
-            filters: { subset: persistedSubsetKey.split("|") },
+            filters: currentGeoFilters(),
+            selected: [...selectionState.selectedKeys].flatMap((selected) => {
+              const ref = parseKey(selected);
+              return ref && (ref.kind === "zone" || ref.kind === "lot") ? [ref] : [];
+            }),
+            focused: selectionState.focusedKey === key ? { kind: "lot", id: parsed.id } : null,
           },
         });
       }
@@ -1438,7 +2266,7 @@
       zoneKey,
       state: {
         mode: geoRoute?.state.mode ?? "signal",
-        filters: { subset: persistedSubsetKey.split("|") },
+        filters: currentGeoFilters(),
       },
     });
   }
@@ -1681,6 +2509,25 @@
   }
 
   /**
+   * État lots « désactivé » (deep-link zones-only) : réponse valide et VIDE, pas
+   * une erreur. `ok:true` + `source:"none"` → le panneau n'affiche pas « Lots non
+   * configurés » (réservé à `ok:false`) et `displayedLots` reste vide (aucun lot
+   * peint). lots-client n'expose pas de constructeur d'état vide dédié ; on le
+   * construit ici, calqué sur la forme `LotsResponse`.
+   */
+  function disabledLotsResponse(citySlug: string): LotsResponse {
+    return {
+      ok: true,
+      citySlug,
+      source: "none",
+      collectionId: lotsCollectionId(citySlug),
+      numberMatched: 0,
+      numberReturned: 0,
+      featureCollection: EMPTY_LOTS,
+    };
+  }
+
+  /**
    * Charge les couches géo (zones + lots) d'une ville.
    *
    * Chaque couche est une TÂCHE INDÉPENDANTE : son waiter (`zonesLoading` /
@@ -1700,7 +2547,7 @@
     zonesResponse = null;
     lotsResponse = null;
     updateGeoLayers();
-    // Notices accumulées par couche (affichage honnête « fallback / vide »).
+    // Notices accumulées par couche (affichage explicite « fallback / vide »).
     const notices: string[] = [];
     const publishNotices = () => {
       if (lease.isCurrent()) geoNotices = [...notices];
@@ -1725,7 +2572,7 @@
             notices.push("Zones dérivées des lots : géométrie officielle non configurée.");
           }
         } else if (!loaded.response) {
-          // Endpoint ET collection non configurés → état vide honnête.
+          // Endpoint ET collection non configurés → état vide explicite.
           zonesResponse = emptyUnconfiguredZones(citySlug);
         } else {
           const entry = allEntries.find((item) => item.municipality.slug === citySlug);
@@ -1762,6 +2609,18 @@
     // multi-pages fusionnée (fetchAllLots), peinte PROGRESSIVEMENT à chaque
     // page reçue. Garde anti-course inchangée (lease + AbortSignal).
     const lotsTask = (async () => {
+      // Deep-link ZONES-ONLY (`?lots=0`) : on N'appelle PAS fetchAllLots (skip
+      // complet du réseau, aucun fan-out). État lots vide propre + notice
+      // explicite ; les couches lots ne sont jamais peintes.
+      if (!lotsEnabled) {
+        if (!lease.isCurrent()) return;
+        lotsResponse = disabledLotsResponse(citySlug);
+        lotsLoading = false;
+        notices.push("Lots désactivés (zones-only via URL).");
+        publishNotices();
+        updateGeoLayers();
+        return;
+      }
       try {
         const value = await fetchAllLots(citySlug, {
           signal: lease.signal,
@@ -1820,37 +2679,60 @@
   }
 
   // ── Chargement API ─────────────────────────────────────────────────────────
-  async function load() {
+  let bulkLoadVersion = 0;
+  async function load(): Promise<ScopedReadOutcome> {
+    const version = ++bulkLoadVersion;
+    const lease = bulkGuard.lease();
+    const workspaceId = scopedWorkspaceId;
+    if (workspaceId === null) {
+      // No explicit workspace: counters stay unavailable, no scoped request.
+      bulkGuard.cancel();
+      graphItems = [];
+      loading = false;
+      loadError = workspaceNote ?? "Données des signaux indisponibles.";
+      return "error";
+    }
     loading = true;
     loadError = null;
     try {
-      const res = await fetchGraphSignalsByCity();
+      // #4 — les comptes BULK (rail + badges de TOUTES les villes) deviennent
+      // date-cohérents avec le filtre date actif → fin du 0/50 (parité globale,
+      // pas seulement la ville sélectionnée). Sans borne = all-time (Illimité).
+      // 6H : agrégat scopé dans l'espace de travail explicite.
+      const res = await fetchGraphSignalsByCity({ workspaceId }, {
+        ...signalDocumentDateWindow(dateRange, dateBasis),
+        excludePiia: vivierBExclusions.piiaSansProjetResidentiel,
+        excludeDerogations: vivierBExclusions.derogationsMineures,
+        signal: lease.signal,
+      });
+      if (version !== bulkLoadVersion || !lease.isCurrent()) return "stale";
       graphItems = res.cities;
+      return "ok";
     } catch (e) {
+      if (version !== bulkLoadVersion || !lease.isCurrent() || isAbortError(e)) return "stale";
       console.warn("Signals by city load failed:", e);
-      loadError = "Données des signaux indisponibles.";
+      loadError = `Données des signaux indisponibles — ${scopedReadErrorMessage(e)}`;
+      return "error";
     } finally {
-      loading = false;
+      if (version === bulkLoadVersion && lease.isCurrent()) loading = false;
     }
   }
 
   onMount(() => {
+    if (!geoRoute) syncFilterRoute();
     // Restaurer le filtre depuis l'URL au premier chargement
-    const initialSubsetKey = subsetKeyFromRoute(geoRoute);
-    if (initialSubsetKey !== activeSubsetKey) {
-      applyActiveSubsetKey(initialSubsetKey);
-    }
     // m5 — restaurer les préférences d'affichage des libellés (persistance
     // session). Défaut si rien de persisté : n° de zone AFFICHÉ, n° de lot masqué.
     showLotLabels = readLabelPref(LOT_LABELS_LS_KEY, false);
     showZoneLabels = readLabelPref(ZONE_LABELS_LS_KEY, true);
+    // Overlay activation is authoritative in the shared URL.
     void load();
     // L'init MapLibre est portée par le socle GeoCityMapBase (cf. template).
   });
 </script>
 
 <ViewLayout controlsWidth="w-80" selWidth="w-80">
-  <!-- ── RAIL gauche : recherche + facets + accordéon villes ─────────────── -->
+  <!-- ── RAIL gauche : recherche + filtres + accordéon villes ─────────────── -->
   <svelte:fragment slot="controls">
     {#if loadError}
       <div class="px-4 py-2 text-xs text-red-600 border-b border-red-100 bg-red-50">
@@ -1868,12 +2750,19 @@
       initialSubsetKey={activeSubsetKey}
       exclusions={vivierBExclusions}
       {timeRange}
+      {dateBasis}
       {selectedCityLiveCount}
+      {citySearch}
+      onCitySearchChange={(query) => { citySearch = query; syncFilterRoute(); }}
       onSelectCity={selectCity}
       onRefresh={load}
       onFilterChange={handleFilterChange}
       onExclusionsChange={handleExclusionsChange}
       onTimeRangeChange={handleTimeRangeChange}
+      {classementFilter}
+      classementCounts={classementCountsValue}
+      filtreCounts={filtreCountsValue}
+      onClassementFilterChange={handleClassementFilterChange}
     />
   </svelte:fragment>
 
@@ -1883,27 +2772,72 @@
     l'init MapLibre, le drill segmenté, la caméra et l'échafaudage zone/lot ;
     cette vue ne pilote que les données + expressions métier. Iso-comportement.
   -->
+  {#if GEO3D_ENGINE_ENABLED}
+  <SignauxGeoEngineCanvas
+    mount={geoEngineMount}
+    basemap={GEO_ENGINE_BASEMAP}
+    layers={geoEngineLayers}
+    viewport={GEO_ENGINE_VIEWPORT}
+    tokenRoles={GEO_ENGINE_TOKEN_ROLES}
+  />
+  {:else}
   <GeoCityMapBase
     basemap="neutral-gray"
+    {basemapMode}
+    showBasemapControl={satelliteHostAllowed}
+    onBasemapModeChange={setBasemap}
     {fillColorExpression}
     {fillOpacityExpression}
     {showLotLabels}
     {showZoneLabels}
     activeCitySlug={selectedCity?.municipality.slug ?? null}
-    segments={buildGeoSegments(selectedCity, zonesResponse)}
+    segments={buildGeoSegments(selectedCity, zonesResponse, selectionState)}
     activeSegment={computeGeoLevel(selectionState, selectedCity)}
+    lotsSelectable={lotsAreSelectable(selectionState, selectedCity)}
+    activeZoneCode={activeZoneCodeFor(selectionState)}
+    zoneHighlightColor={computeGeoLevel(selectionState, selectedCity) === "Lot"
+      ? "#9a3412"
+      : "#ff6d00"}
     onSegmentClick={handleGeoLevelClick}
     onCityClick={handleCityClick}
     onZoneClick={handleZoneClick}
     onLotClick={handleLotClick}
     onReady={handleMapReady}
   >
+    <!-- §5 R2 point 2 — DÉCLENCHEUR CHAT : dernier enfant de la rangée de
+         contrôles carte (slot terminal `controls-bottom-right-end` du socle) →
+         garanti « tout à droite ». IconButton DS carré (`size="sm"`,
+         `variant="secondary"`) + glyph lucide `MessageSquare` (bulle DANS un
+         carré). Clic → `requestChatToggle()` (store #564) pilote l'UNIQUE chat.
+         `aria-expanded` reflète l'état ouvert ; `aria-controls` cible le dialog
+         existant du dock (`chat-dock-dialog`). La bulle ronde locale est masquée
+         sur cette vue (suppression #564 posée par App.svelte). -->
+    <svelte:fragment slot="controls-bottom-right-end">
+      <!-- GATE (décision owner 2026-09-07) : le bouton n'est rendu que si le flag
+           chat est ON (`chatEnabled`) ; OFF (défaut) ⇒ ABSENT. Le fragment reste
+           présent (rien à afficher) et TOUT le câblage Lot 2 est GARDÉ → réversible. -->
+      {#if chatEnabled}
+        <IconButton
+          size="sm"
+          variant="secondary"
+          aria-haspopup="dialog"
+          aria-controls="chat-dock-dialog"
+          aria-expanded={chatOpen}
+          aria-label={chatOpen ? "Fermer la conversation" : "Ouvrir la conversation"}
+          data-testid="chat-toggle"
+          onclick={() => requestChatToggle()}
+        >
+          <MessageSquare size={18} aria-hidden="true" />
+        </IconButton>
+      {/if}
+    </svelte:fragment>
+
     <!-- C1 — LÉGENDES SUR LA CARTE (comme la vue Sources), plus dans le rail.
          Ville active : bloc « Zonage » AU-DESSUS du bloc « Lots ». -->
     <svelte:fragment slot="overlay-bottom-left">
       {#if !selectedCity}
         <div
-          class="rounded border border-slate-200 bg-white/95 px-3 py-2 shadow-sm"
+          class="rounded-sm border border-slate-200 bg-white/95 px-3 py-2 shadow-xs"
           data-testid="map-legend-signaux"
         >
           <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Légende — signaux / ville</p>
@@ -1915,101 +2849,141 @@
               { color: "#e2e8f0", label: "Aucun signal (0)" },
             ] as item (item.label)}
               <li class="flex items-center gap-2 text-xs text-slate-600">
-                <span class="h-3 w-3 shrink-0 rounded-sm border border-slate-300" style="background-color: {item.color};"></span>
+                <span class="h-3 w-3 shrink-0 rounded-xs border border-slate-300" style="background-color: {item.color};"></span>
                 {item.label}
               </li>
             {/each}
           </ul>
         </div>
       {:else}
-        {#if zoneLegendEntries.length > 0}
+        {#if affectationLegendEntries.length > 0}
           <div
-            class="rounded border border-slate-200 bg-white/95 px-3 py-2 shadow-sm"
+            class="rounded-sm border border-slate-200 bg-white/95 px-3 py-2 shadow-xs"
             data-testid="map-legend-zonage"
           >
             <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Zonage</p>
-            <!-- m6 — sélecteur de millésime (exclusif), masqué tant qu'un seul
-                 millésime est servi pour la ville (dégradé honnête). -->
-            <div class="mb-2">
-              <ZoneMillesimeSelect
-                zones={zoneMillesimeLegendInput}
-                filter={zoneMillesimeFilter}
-                onChange={handleZoneMillesimeFilterChange}
-              />
-            </div>
+            {#if zoneLegendEntries.length > 0}
+              <!-- m6 — sélecteur de millésime (exclusif), masqué tant qu'un seul
+                   millésime est servi pour la ville. -->
+              <div class="mb-2">
+                <ZoneMillesimeSelect
+                  zones={zoneMillesimeLegendInput}
+                  filter={zoneMillesimeFilter}
+                  onChange={handleZoneMillesimeFilterChange}
+                />
+              </div>
+            {/if}
+            <!-- Agriculture is interactive only when the CPTAQ probe succeeds. -->
             <ul class="grid grid-cols-2 gap-x-3 gap-y-1">
-              {#each zoneLegendEntries as item (item.label)}
+              {#each affectationLegendEntries as item (item.label)}
+                {#if item.isCptaq}
+                  <!-- The button inherits the family row style. Only the text
+                       decoration changes when the layer is disabled. -->
+                  <li class="flex text-xs text-slate-600">
+                    <button
+                      type="button"
+                      class="flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left text-inherit"
+                      aria-pressed={cptaqEnabled}
+                      aria-label={cptaqEnabled
+                        ? `Masquer la couche environnementale ${item.label}`
+                        : `Afficher la couche environnementale ${item.label}`}
+                      data-testid="legend-cptaq-toggle"
+                      on:click={() => setCptaqEnabled(!cptaqEnabled)}
+                      on:pointerenter={() => mapApi?.setCptaqLegendEmphasis(true)}
+                      on:pointerleave={() => mapApi?.setCptaqLegendEmphasis(false)}
+                      on:focus={() => mapApi?.setCptaqLegendEmphasis(true)}
+                      on:blur={() => mapApi?.setCptaqLegendEmphasis(false)}
+                    >
+                      <span class="h-3 w-3 shrink-0 rounded-xs border border-slate-300" style="background-color: {item.color};"></span>
+                      <span class:line-through={!cptaqEnabled}>{item.label}</span>
+                    </button>
+                  </li>
+                {:else}
+                  <li class="flex items-center gap-2 text-xs text-slate-600">
+                    <span class="h-3 w-3 shrink-0 rounded-xs border border-slate-300" style="background-color: {item.color};"></span>
+                    {item.label}
+                  </li>
+                {/if}
+              {/each}
+            </ul>
+            {#if zoneLegendEntries.length > 0}
+              <!-- The DS visible label span consumes these inherited choiceLabel
+                   variables; no descendant-selector specificity is involved. -->
+              <div
+                class="legend-number-toggle mt-2 border-t border-slate-100 pt-2"
+                style="--st-component-selection-choiceLabelColor: rgb(71 85 105); --st-component-selection-choiceLabelFontSize: 0.75rem;"
+                data-testid="legend-zone-labels-toggle"
+              >
+                <Checkbox
+                  label="N° de zone"
+                  checked={showZoneLabels}
+                  onchange={(event) => setShowZoneLabels(event.currentTarget.checked)}
+                />
+              </div>
+            {/if}
+          </div>
+        {/if}
+        {#if displayedLots.features.length > 0}
+          <div
+            class="rounded-sm border border-slate-200 bg-white/95 px-3 py-2 shadow-xs"
+            data-testid="map-legend-lots"
+          >
+            <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Lots</p>
+            <ul class="space-y-1">
+              {#each visibleLotLegendEntries as item (item.category)}
                 <li class="flex items-center gap-2 text-xs text-slate-600">
-                  <span class="h-3 w-3 shrink-0 rounded-sm border border-slate-300" style="background-color: {item.color};"></span>
+                  <span class="h-3 w-3 shrink-0 rounded-xs border border-slate-300" style="background-color: {item.color};"></span>
                   {item.label}
                 </li>
               {/each}
             </ul>
-            <!-- Case DS indépendante : affiche/masque le n° de zone sur les aplats. -->
-            <div class="mt-2 border-t border-slate-100 pt-2" data-testid="legend-zone-labels-toggle">
+            <!-- Case DS indépendante : affiche/masque le n° de lot sur les aplats. -->
+            <div
+              class="legend-number-toggle mt-2 border-t border-slate-100 pt-2"
+              style="--st-component-selection-choiceLabelColor: rgb(71 85 105); --st-component-selection-choiceLabelFontSize: 0.75rem;"
+              data-testid="legend-lot-labels-toggle"
+            >
               <Checkbox
-                label="N° de zone"
-                checked={showZoneLabels}
-                onchange={(event) => setShowZoneLabels(event.currentTarget.checked)}
+                label="N° de lot"
+                checked={showLotLabels}
+                onchange={(event) => setShowLotLabels(event.currentTarget.checked)}
               />
             </div>
           </div>
         {/if}
-        <div
-          class="rounded border border-slate-200 bg-white/95 px-3 py-2 shadow-sm"
-          data-testid="map-legend-lots"
-        >
-          <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Lots</p>
-          <ul class="space-y-1">
-            {#each lotLegendEntries as item (item.label)}
-              <li class="flex items-center gap-2 text-xs text-slate-600">
-                <span class="h-3 w-3 shrink-0 rounded-sm border border-slate-300" style="background-color: {item.color};"></span>
-                {item.label}
-              </li>
-            {/each}
-          </ul>
-          <!-- Case DS indépendante : affiche/masque le n° de lot sur les aplats. -->
-          <div class="mt-2 border-t border-slate-100 pt-2" data-testid="legend-lot-labels-toggle">
-            <Checkbox
-              label="N° de lot"
-              checked={showLotLabels}
-              onchange={(event) => setShowLotLabels(event.currentTarget.checked)}
-            />
-          </div>
-        </div>
+        <!-- Une couche CPTAQ disponible vit comme toggle sous Zonage ; sans
+             collection, Agricole reste une famille non interactive. -->
       {/if}
     </svelte:fragment>
 
     <svelte:fragment slot="overlay-top-left">
-      {#if selectedCity && (zonesLoading || lotsLoading || zonesError || lotsError || geoNotices.length > 0)}
-        <div class="max-w-sm space-y-1 rounded border border-slate-200 bg-white/95 px-3 py-2 text-xs text-slate-700 shadow-sm">
-          <!-- Waiter PAR COUCHE : chacune affiche son propre état. -->
-          {#if zonesLoading}
-            <p class="m-0 font-semibold text-slate-500">Chargement des zones…</p>
-          {/if}
-          {#if lotsLoading}
-            <p class="m-0 font-semibold text-slate-500">Chargement des lots…</p>
-          {/if}
-          <!-- Erreur PAR COUCHE : neutre + « Réessayer » ; n'affecte pas l'autre. -->
-          {#if zonesError}
-            <p class="m-0 flex items-center gap-2 text-amber-700">
-              <span>Zones indisponibles.</span>
-              <button type="button" class="font-semibold underline hover:text-amber-900" on:click={retryGeo}>Réessayer</button>
-            </p>
-          {/if}
-          {#if lotsError}
-            <p class="m-0 flex items-center gap-2 text-amber-700">
-              <span>Lots indisponibles.</span>
-              <button type="button" class="font-semibold underline hover:text-amber-900" on:click={retryGeo}>Réessayer</button>
-            </p>
-          {/if}
+      {#if selectedCity && (geoNotices.length > 0 || cptaqLoading || cptaqError)}
+        <div class="max-w-sm flex flex-col gap-1 rounded-sm border border-slate-200 bg-white/95 px-3 py-2 text-xs text-slate-700 shadow-xs">
+          <!-- Zones/Lots : signal UNIQUE sur l'en-tête de la carte gigogne
+               du panneau droit (icône ! + menu « Recharger », wheel pendant
+               le rechargement) — aucun doublon « indisponibles » ici. -->
           {#each geoNotices as notice (notice)}
             <p class="m-0 text-slate-600">{notice}</p>
           {/each}
+          <!-- Loading and operational errors stay visible; a missing city
+               collection is conveyed only by the plain agricultural label. -->
+          {#if cptaqLoading}
+            <p class="m-0 font-semibold text-slate-500">Chargement de la couche Agricole (CPTAQ)…</p>
+          {/if}
+          {#if cptaqError}
+            <p class="m-0 flex items-center gap-2 text-amber-700">
+              <span>Couche Agricole (CPTAQ) indisponible.</span>
+              <button type="button" class="font-semibold underline hover:text-amber-900" on:click={retryCptaq}>Réessayer</button>
+            </p>
+          {/if}
         </div>
       {/if}
     </svelte:fragment>
 
+    <!-- §2 point 1 — le SWITCH de fond haut-droit (ancien ContentSwitcher) est
+         RETIRÉ : le groupe Plan/Satellite vit dans les contrôles bas-droit du
+         socle (`showBasemapControl`), et la notice de repli OSM dans le socle
+         (§5.3). Plus aucun sélecteur de fond en haut-droit. -->
     <DocumentOverlay documentRef={activeDocument} onClose={closeDocument} />
     {#if activeEvidence}
       <SignalPdfOverlay
@@ -2048,14 +3022,16 @@
       />
     {/if}
   </GeoCityMapBase>
+  {/if}
 
   <!-- ── SEL droit : contexte de sélection (Ville active + Signaux / Zones /
        Lots). Les filtres DONNÉES vivent en EN-TÊTE des accordéons Zones et
        Lots ; leur état est porté ici (peinture carte, zéro refetch). ─────── -->
   <svelte:fragment slot="sel">
     <SignauxSelPanel
+      bind:this={selPanel}
       {selectedCity}
-      detailNodes={filteredDetailNodes}
+      detailNodes={classementFilteredNodes}
       unfilteredSignalCount={detailNodes.length}
       {detailLoading}
       detailError={effectiveDetailError}
@@ -2063,18 +3039,21 @@
       {zonesError}
       {lotsLoading}
       {lotsError}
-      {zonesResponse}
+      zonesResponse={enrichedZonesResponse}
       {lotsResponse}
       {selectionState}
       activeSubsetKey=""
-      vivierBMode={activeViewMode === "b"}
       lotFilter={lotDataFilter}
+      zoneSearchQuery={zoneSearch}
+      lotSearchQuery={lotSearch}
+      onZoneSearchChange={(query) => { zoneSearch = query; syncFilterRoute(); }}
+      onLotSearchChange={(query) => { lotSearch = query; syncFilterRoute(); }}
       onLotFilterChange={handleLotDataFilterChange}
       {zoneKindFilter}
       onZoneKindFilterChange={handleZoneKindFilterChange}
       {zoneMillesimeFilter}
       onZoneMillesimeFilterChange={handleZoneMillesimeFilterChange}
-      onClear={() => clearSelection()}
+      onClear={() => handleGeoLevelClick("Province")}
       onToggleKey={toggleBucketKey}
       onOpenDocument={openDocument}
       onOpenEvidence={openEvidence}
@@ -2083,6 +3062,13 @@
       onRetryGeo={retryGeo}
       hoveredSignalId={hoveredEvidenceSignalId}
       onHoverSignal={setHoveredEvidenceSignal}
+      {classementMap}
+      classementReasonCodes={classementReasonCodes}
+      classementInFlight={classementInFlight}
+      {classementError}
+      {classementErrors}
+      onApplyClassement={(node, nextClass, reasonCode) => void handleApplyClassement(node, nextClass, reasonCode)}
+      onClassFeedback={handleClassFeedback}
     />
   </svelte:fragment>
 </ViewLayout>

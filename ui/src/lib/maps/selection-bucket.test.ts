@@ -5,6 +5,7 @@ import {
   clearSelectionGroup,
   createSelectionBucketState,
   deriveOpacity,
+  hasZoneSelection,
   makeKey,
   parseKey,
   removeSelection,
@@ -28,6 +29,37 @@ describe("selection bucket keys", () => {
     expect(parseKey("lot")).toBeNull();
     expect(parseKey("unknown:abc")).toBeNull();
     expect(parseKey("lot:%E0%A4%A")).toBeNull();
+  });
+});
+
+describe("#3b hasZoneSelection — gate hiérarchie Ville→Zone→Lot", () => {
+  const cityKey = makeKey("municipality", "delson");
+  const zoneKey = makeKey("zone", "delson/H-431");
+  const lotKey = makeKey("lot", "delson/6057912");
+
+  it("aucune zone (vue ville) → false : lots verrouillés", () => {
+    expect(hasZoneSelection(createSelectionBucketState())).toBe(false);
+    // ville + lot sélectionnés mais AUCUNE zone → toujours false.
+    expect(
+      hasZoneSelection(createSelectionBucketState({ selectedKeys: [cityKey, lotKey] })),
+    ).toBe(false);
+  });
+
+  it("zone focusée → true : les lots deviennent sélectionnables", () => {
+    const state = setFocus(
+      createSelectionBucketState({ selectedKeys: [zoneKey] }),
+      zoneKey,
+    );
+    expect(hasZoneSelection(state)).toBe(true);
+  });
+
+  it("zone entrée puis lot focusé → true : on enchaîne les lots (règle owner)", () => {
+    // zone sélectionnée, focus déplacé sur un lot → la zone reste « entrée ».
+    const state = setFocus(
+      createSelectionBucketState({ selectedKeys: [zoneKey, lotKey] }),
+      lotKey,
+    );
+    expect(hasZoneSelection(state)).toBe(true);
   });
 });
 
@@ -197,7 +229,7 @@ describe("selection bucket visual state", () => {
 
   it("dims unselected entities to 50 percent once the bucket is non-empty", () => {
     const selectedKey = makeKey("signal", "sig-1");
-    const otherKey = makeKey("zone", "salaberry-de-valleyfield/H-609");
+    const otherKey = makeKey("signal", "sig-2");
     const state = createSelectionBucketState({
       selectedKeys: [selectedKey],
       focusedKey: selectedKey,
@@ -217,5 +249,46 @@ describe("selection bucket visual state", () => {
       dimmed: true,
       opacity: DIMMED_SELECTION_OPACITY,
     });
+  });
+
+  it("city selected only → cards at opacity 1 (no cross-kind dimming)", () => {
+    const cityKey = makeKey("municipality", "salaberry-de-valleyfield");
+    const signalKey = makeKey("signal", "sig-1");
+    const zoneKey = makeKey("zone", "salaberry-de-valleyfield/H-609");
+    const lotKey = makeKey("lot", "salaberry-de-valleyfield/4 516 943");
+    const state = createSelectionBucketState({
+      selectedKeys: [cityKey],
+      focusedKey: cityKey,
+      expandedKeys: [cityKey],
+    });
+
+    for (const key of [signalKey, zoneKey, lotKey]) {
+      expect(deriveOpacity(state, key)).toBe(FULL_SELECTION_OPACITY);
+      expect(selectionVisualState(state, key)).toMatchObject({
+        selected: false,
+        dimmed: false,
+        opacity: FULL_SELECTION_OPACITY,
+      });
+    }
+    expect(deriveOpacity(state, cityKey)).toBe(FULL_SELECTION_OPACITY);
+  });
+
+  it("dims only same-kind peers (signal selected → zone/lot/city stay full)", () => {
+    const selectedKey = makeKey("signal", "sig-1");
+    const state = createSelectionBucketState({ selectedKeys: [selectedKey] });
+
+    expect(deriveOpacity(state, makeKey("signal", "sig-2"))).toBe(DIMMED_SELECTION_OPACITY);
+    expect(deriveOpacity(state, makeKey("zone", "salaberry-de-valleyfield/H-609"))).toBe(FULL_SELECTION_OPACITY);
+    expect(deriveOpacity(state, makeKey("lot", "salaberry-de-valleyfield/4 516 943"))).toBe(FULL_SELECTION_OPACITY);
+    expect(deriveOpacity(state, makeKey("municipality", "salaberry-de-valleyfield"))).toBe(FULL_SELECTION_OPACITY);
+  });
+
+  it("zone selected → other zones dim, lots and signals stay full", () => {
+    const selectedKey = makeKey("zone", "salaberry-de-valleyfield/H-609");
+    const state = createSelectionBucketState({ selectedKeys: [selectedKey] });
+
+    expect(deriveOpacity(state, makeKey("zone", "salaberry-de-valleyfield/C-186"))).toBe(DIMMED_SELECTION_OPACITY);
+    expect(deriveOpacity(state, makeKey("lot", "salaberry-de-valleyfield/4 516 943"))).toBe(FULL_SELECTION_OPACITY);
+    expect(deriveOpacity(state, makeKey("signal", "sig-1"))).toBe(FULL_SELECTION_OPACITY);
   });
 });
