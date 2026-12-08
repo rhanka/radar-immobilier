@@ -44,7 +44,8 @@ export function metadataCellsSql(accountId: string, workspaceId: string, filter:
   ), classified AS (
     SELECT m.city_slug,m.filter_bits,
       CASE WHEN h.archived THEN 'ecarte' WHEN h.pertinent THEN 'pertinent' WHEN h.surveiller THEN 'a_surveiller'
-        WHEN f.node_id IS NULL THEN coalesce(mcp.classe,a.classe,'non_classe') ELSE 'non_classe' END AS classe
+        WHEN mcp.node_id IS NOT NULL THEN mcp.classe
+        WHEN f.node_id IS NULL THEN coalesce(a.classe,'non_classe') ELSE 'non_classe' END AS classe
     FROM signal_metadata m
     LEFT JOIN heads h USING(city_slug,node_type,node_id)
     LEFT JOIN manual f USING(city_slug,node_type,node_id)
