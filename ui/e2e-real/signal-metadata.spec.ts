@@ -19,16 +19,26 @@ test("metadata: period relevance filters exclusions and city keep exact counts a
   // Order-independent baseline: earlier specs (class-feedback) may have
   // reclassified seeded signals, so never assume seed.signals.length.
   // Read the actual total from the UI and assert relative changes only.
-  const totalAnchor = page.getByText(/\d+ signaux? · \d+ ville/).first();
+  // The count line is split across spans (SignauxRail count slot), so a
+  // getByText regex never matches it; anchor on the container instead and
+  // assert its normalized text (toHaveText stitches the fragments).
+  const totalAnchor = page.getByTestId("rail-global-count");
   // First paint waits for the rail data (loading state first); later steps keep the short timeout.
-  await expect(totalAnchor).toBeVisible({ timeout: 15000 });
+  await expect(totalAnchor).toHaveText(/\d+ signaux? · \d+ ville/, { timeout: 15000 });
+  await expect(totalAnchor).toBeVisible();
   const baseline = parseTotal((await totalAnchor.textContent()) ?? "");
   // Guard: an empty or multi-city baseline would make the relative checks vacuous.
   expect(baseline.signals).toBeGreaterThan(0);
   expect(baseline.signals).toBeLessThanOrEqual(seed.signals.length);
   expect(baseline.cities).toBe(1);
-  const total = page.getByText(totalLine(baseline.signals, baseline.cities), { exact: true });
-  await expect(total).toBeVisible();
+  const total = totalAnchor;
+  const baselineLine = totalLine(baseline.signals, baseline.cities);
+  const expectTotalLine = async (line: string) => {
+    await expect(total).toHaveText(line);
+    await expect(total).toBeVisible();
+  };
+  const expectTotal = () => expectTotalLine(baselineLine);
+  await expectTotal();
   expect(network.filter((r) => r.url.includes("coherent-city"))).toHaveLength(0);
   const metadata = network.filter((r) => r.url.includes("by-city"));
   expect(metadata.length).toBeGreaterThan(0);
@@ -39,11 +49,11 @@ test("metadata: period relevance filters exclusions and city keep exact counts a
   await page.getByRole("option", { name: "Dernière semaine", exact: true }).click();
   await expect(page).toHaveURL(/filter.period=7d/);
   // Seeded unknown dates are excluded from bounded periods.
-  await expect(page.getByText("0 signaux · 0 villes", { exact: true })).toBeVisible();
+  await expectTotalLine("0 signaux · 0 villes");
   await period.click();
   await page.getByRole("option", { name: "Illimité", exact: true }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get("filter.period")).toBeNull();
-  await expect(total).toBeVisible();
+  await expectTotal();
 
   await page.getByTestId("classement-filter-trigger").click();
   const relevance = page.getByTestId("classement-filter-panel");
@@ -68,9 +78,9 @@ test("metadata: period relevance filters exclusions and city keep exact counts a
   }
   const remaining = baseline.signals - pertinentCount;
   const expectedLine = remaining === 0 ? "0 signaux · 0 villes" : totalLine(remaining, baseline.cities);
-  await expect(page.getByText(expectedLine, { exact: true })).toBeVisible();
+  await expectTotalLine(expectedLine);
   await pertinentBox.click();
-  await expect(total).toBeVisible();
+  await expectTotal();
   await page.getByTestId("classement-filter-trigger").click();
   await expect(relevance).not.toBeVisible();
 
@@ -81,10 +91,10 @@ test("metadata: period relevance filters exclusions and city keep exact counts a
     const checkbox = filters.getByRole("checkbox", { name: label, exact: true });
     await checkbox.click();
     await expect.poll(() => new URL(page.url()).searchParams.has(`filter.${key}`)).toBe(false);
-    await expect(total).toBeVisible();
+    await expectTotal();
     await checkbox.click();
     await expect.poll(() => new URL(page.url()).searchParams.get(`filter.${key}`)).toBe("1");
-    await expect(total).toBeVisible();
+    await expectTotal();
   }
   await page.getByTestId("filtre-trigger").click();
   const urlBeforeCity = new URL(page.url());
