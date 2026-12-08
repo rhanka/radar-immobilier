@@ -457,6 +457,9 @@ jobs:
       # image) and BEFORE rollout status so the roll covers the merged template.
       # Never applies the receiver ConfigMap itself.
       - name: Apply radar-api receiver bindings
+        env:
+          NAMESPACE: radar-immobilier
+          EXPECTED_KUBE_APISERVER_HOST_PROD: ${{ vars.EXPECTED_KUBE_APISERVER_HOST_PROD || vars.EXPECTED_KUBE_APISERVER_HOST }}
         run: bash deploy/ci/apply-prod-api-receiver-bindings.sh
 
       - name: Wait for rollouts

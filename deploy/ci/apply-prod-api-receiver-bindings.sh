@@ -55,6 +55,10 @@ node -e '
     process.stderr.write("apply-prod-api-receiver-bindings: duplicate env names in 30-api.yaml\n");
     process.exit(1);
   }
+  if (!desired.some((e) => e.name === "MCP_SIGNAL_SEARCH_ENABLED")) {
+    process.stderr.write("apply-prod-api-receiver-bindings: MCP_SIGNAL_SEARCH_ENABLED absent from parsed 30-api.yaml bindings\n");
+    process.exit(1);
+  }
   fs.writeFileSync(process.argv[2], JSON.stringify(desired, null, 2) + "\n");
 ' "$ROOT/deploy/k8s/30-api.yaml" "$tmp/desired.json"
 
@@ -71,14 +75,33 @@ node -e '
     process.stderr.write("apply-prod-api-receiver-bindings: container api not found in live Deployment\n");
     process.exit(1);
   }
-  const liveEnv = Array.isArray(containers[idx].env) ? containers[idx].env : [];
+  const hasEnv = Array.isArray(containers[idx].env);
+  const liveEnv = hasEnv ? containers[idx].env : [];
+  const sameEntry = (a, b) => a.name === b.name
+    && (a.valueFrom && a.valueFrom.configMapKeyRef && a.valueFrom.configMapKeyRef.name)
+      === (b.valueFrom && b.valueFrom.configMapKeyRef && b.valueFrom.configMapKeyRef.name)
+    && (a.valueFrom && a.valueFrom.configMapKeyRef && a.valueFrom.configMapKeyRef.key)
+      === (b.valueFrom && b.valueFrom.configMapKeyRef && b.valueFrom.configMapKeyRef.key)
+    && (a.valueFrom && a.valueFrom.configMapKeyRef && a.valueFrom.configMapKeyRef.optional)
+      === (b.valueFrom && b.valueFrom.configMapKeyRef && b.valueFrom.configMapKeyRef.optional);
   const patch = [];
-  for (const want of desired) {
-    const at = liveEnv.findIndex((e) => e && e.name === want.name);
-    if (at < 0) {
-      patch.push({ op: "add", path: `/spec/template/spec/containers/${idx}/env/-`, value: want });
-    } else if (JSON.stringify(liveEnv[at]) !== JSON.stringify(want)) {
-      patch.push({ op: "replace", path: `/spec/template/spec/containers/${idx}/env/${at}`, value: want });
+  if (!hasEnv) {
+    patch.push({ op: "add", path: `/spec/template/spec/containers/${idx}/env`, value: desired });
+  } else {
+    for (const want of desired) {
+      const at = liveEnv.findIndex((e) => e && e.name === want.name);
+      if (at < 0) {
+        patch.push({ op: "add", path: `/spec/template/spec/containers/${idx}/env/-`, value: want });
+      } else if (!sameEntry(liveEnv[at], want)) {
+        patch.push({ op: "replace", path: `/spec/template/spec/containers/${idx}/env/${at}`, value: want });
+      }
+    }
+  }
+  const pathOk = /^\/spec\/template\/spec\/containers\/[0-9]+\/env(\/([0-9]+|-))?$/;
+  for (const op of patch) {
+    if ((op.op !== "add" && op.op !== "replace") || !pathOk.test(op.path)) {
+      process.stderr.write("apply-prod-api-receiver-bindings: refused out-of-scope patch path " + op.path + "\n");
+      process.exit(1);
     }
   }
   fs.writeFileSync(process.argv[3], JSON.stringify(patch, null, 2) + "\n");
@@ -109,9 +132,16 @@ node -e '
   const containers = (live.spec && live.spec.template && live.spec.template.spec && live.spec.template.spec.containers) || [];
   const c = containers.find((x) => x && x.name === "api") || {};
   const liveEnv = Array.isArray(c.env) ? c.env : [];
+  const sameEntry = (a, b) => a.name === b.name
+    && (a.valueFrom && a.valueFrom.configMapKeyRef && a.valueFrom.configMapKeyRef.name)
+      === (b.valueFrom && b.valueFrom.configMapKeyRef && b.valueFrom.configMapKeyRef.name)
+    && (a.valueFrom && a.valueFrom.configMapKeyRef && a.valueFrom.configMapKeyRef.key)
+      === (b.valueFrom && b.valueFrom.configMapKeyRef && b.valueFrom.configMapKeyRef.key)
+    && (a.valueFrom && a.valueFrom.configMapKeyRef && a.valueFrom.configMapKeyRef.optional)
+      === (b.valueFrom && b.valueFrom.configMapKeyRef && b.valueFrom.configMapKeyRef.optional);
   const missing = desired.filter((want) => {
     const got = liveEnv.find((e) => e && e.name === want.name);
-    return !got || JSON.stringify(got) !== JSON.stringify(want);
+    return !got || !sameEntry(got, want);
   }).map((e) => e.name);
   if (missing.length > 0) {
     process.stderr.write("apply-prod-api-receiver-bindings: post-merge verification failed, missing/drifted: " + missing.join(", ") + "\n");
