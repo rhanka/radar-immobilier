@@ -451,6 +451,20 @@ jobs:
             echo "radar-immo-mcp Deployment absent — skipping mcp roll"
           fi
 
+      # DECLARED BINDINGS (prod): `set image` above patches the image only, so
+      # an env/envFrom entry added to a prod manifest never reached the live
+      # pod template (incident 2026-11-18, MCP_SIGNAL_SEARCH_ENABLED). This step
+      # merges every entry the prod manifests declare into the live
+      # Deployments by name (radar-api, radar-ui, radar-immo-mcp), or fails the
+      # job. Runs AFTER set-image (it never touches the image) and BEFORE the
+      # rollout wait so the roll covers the merged template. Never applies a
+      # manifest, never the operator-owned receiver ConfigMap.
+      - name: Apply declared Deployment bindings
+        env:
+          NAMESPACE: radar-immobilier
+          EXPECTED_KUBE_APISERVER_HOST_PROD: ${{ vars.EXPECTED_KUBE_APISERVER_HOST_PROD || vars.EXPECTED_KUBE_APISERVER_HOST }}
+        run: bash deploy/ci/apply-prod-deployment-bindings.sh
+
       - name: Wait for rollouts
         run: |
           set -eu
@@ -553,6 +567,18 @@ jobs:
             fi
             sleep 10
           done
+
+      # LIVE GATE (prod): the served API must report the MCP signal-search
+      # capability the operator declared in ConfigMap radar-mcp-receiver. A
+      # declared flag that the pod does not serve (search_signals answering
+      # signal_capability_unavailable) fails the deploy. Read-only, no
+      # credential: see deploy/ci/check-prod-mcp-search-capability.sh.
+      - name: Post-deploy — MCP search capability gate
+        env:
+          NAMESPACE: radar-immobilier
+          EXPECTED_KUBE_APISERVER_HOST_PROD: ${{ vars.EXPECTED_KUBE_APISERVER_HOST_PROD || vars.EXPECTED_KUBE_APISERVER_HOST }}
+          PUBLIC_HOST: ${{ vars.PUBLIC_ENDPOINT_HOST }}
+        run: bash deploy/ci/check-prod-mcp-search-capability.sh
 
       # Both post-deploy proofs (TLS serial = right cluster, served sha = right
       # build) passed → mark the GitHub Deployment success, with the public URL
@@ -1360,6 +1386,33 @@ jobs:
           NAMESPACE: radar-immobilier
           EXPECTED_KUBE_APISERVER_HOST_PROD: ${{ vars.EXPECTED_KUBE_APISERVER_HOST_PROD || vars.EXPECTED_KUBE_APISERVER_HOST }}
         run: bash deploy/ci/apply-prod-immo-mcp-config.sh
+
+      # DECLARED BINDINGS (prod) — the cutover restarts the Deployments on the
+      # promoted images and changes nothing else in the pod template, so an
+      # env/envFrom entry added to a prod manifest never reached prod (incident
+      # 2026-11-18, MCP_SIGNAL_SEARCH_ENABLED). Same reconcile as the legacy
+      # deploy job: every entry the prod manifests declare is merged into the
+      # live Deployments by name (image untouched, rollout follows, a failed
+      # rollout is undone), or the job fails. Runs after cutover and before the
+      # live gate and the read-only drift check. Never applies a manifest,
+      # never the operator-owned receiver ConfigMap.
+      - name: Apply declared Deployment bindings (prod)
+        env:
+          NAMESPACE: radar-immobilier
+          EXPECTED_KUBE_APISERVER_HOST_PROD: ${{ vars.EXPECTED_KUBE_APISERVER_HOST_PROD || vars.EXPECTED_KUBE_APISERVER_HOST }}
+        run: bash deploy/ci/apply-prod-deployment-bindings.sh
+
+      # LIVE GATE (prod) — after the rollouts, the served API must report the
+      # MCP signal-search capability the operator declared in ConfigMap
+      # radar-mcp-receiver; otherwise search_signals answers
+      # signal_capability_unavailable and this job fails. Read-only, no
+      # credential, changes no flag: deploy/ci/check-prod-mcp-search-capability.sh.
+      - name: MCP search capability gate (prod, live)
+        env:
+          NAMESPACE: radar-immobilier
+          EXPECTED_KUBE_APISERVER_HOST_PROD: ${{ vars.EXPECTED_KUBE_APISERVER_HOST_PROD || vars.EXPECTED_KUBE_APISERVER_HOST }}
+          PUBLIC_HOST: ${{ vars.PUBLIC_ENDPOINT_HOST }}
+        run: bash deploy/ci/check-prod-mcp-search-capability.sh
 
       - name: Check production non-Deployment drift against main (read-only)
         env:
