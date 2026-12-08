@@ -104,6 +104,8 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
       "Liste les documents sources archivés (procès-verbaux, etc.) par ville. Read-only.",
     inputSchema: {
       city: mcpString().optional(),
+      workspaceId: mcpString().optional().describe("Workspace UUID (optionnel)"),
+      cursor: mcpString().optional().describe("Cursor opaque de pagination (optionnel)"),
       limit: mcpIntegerField({ min: 1, max: 100, default: 20 }),
     },
     scope: IMMO_SCOPES.documentsRead,

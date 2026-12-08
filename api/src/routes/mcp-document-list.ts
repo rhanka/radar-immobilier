@@ -1,0 +1,95 @@
+import { contractInteger } from "@radar/domain";
+import { Hono } from "hono";
+import { z } from "zod";
+import type { Database } from "../db/client.js";
+import type { ObjectStore } from "../storage/object-store.js";
+import { ScopeError } from "../services/facets/scope.js";
+import { WorkspaceError } from "../services/workspaces/types.js";
+import { listMcpDocuments } from "../services/facets/mcp-document-list.js";
+import { McpWorkspaceId } from "./mcp-signal-search.js";
+
+export const MCP_DOCUMENT_LIST_PATH = "/api/v1/mcp/facets/documents";
+const city = z.string().min(1).max(128).regex(/^[a-z0-9]+(?:-+[a-z0-9]+)*$/);
+
+export const McpDocumentListInput = z.object({
+  city: city.optional(),
+  limit: contractInteger().min(1).max(100).default(20),
+  workspaceId: McpWorkspaceId.optional(),
+  cursor: z.string().min(1).max(2048).optional(),
+}).strict();
+export type McpDocumentListArgs = z.infer<typeof McpDocumentListInput>;
+
+export const McpDocumentSummary = z.object({
+  id: z.string().min(1),
+  city,
+  docType: z.string().min(1),
+  title: z.string().nullable(),
+  publishedAt: z.string().nullable(),
+  sourceUrl: z.string().nullable(),
+  mimeType: z.string().nullable(),
+}).strict();
+
+export const McpDocumentListResponse = z.object({
+  ok: z.literal(true),
+  workspaceId: McpWorkspaceId,
+  citySlug: city.nullable(),
+  nextCursor: z.string().nullable(),
+  documents: z.array(McpDocumentSummary),
+}).strict();
+
+export function decodeMcpDocumentList(params: URLSearchParams): McpDocumentListArgs {
+  const values: Record<string, unknown> = {};
+  for (const [key, value] of params) {
+    if (!Object.hasOwn(McpDocumentListInput.shape, key) || Object.hasOwn(values, key)) {
+      throw new ScopeError(400, "invalid_document_list");
+    }
+    values[key] = value;
+  }
+  if (values.workspaceId !== undefined && !McpWorkspaceId.safeParse(values.workspaceId).success) {
+    throw new ScopeError(400, "workspace_malformed");
+  }
+  if (values.limit !== undefined) {
+    if (!/^[1-9][0-9]*$/.test(String(values.limit))) {
+      throw new ScopeError(400, "invalid_document_list");
+    }
+    values.limit = Number(values.limit);
+  }
+  const parsed = McpDocumentListInput.safeParse(values);
+  if (!parsed.success) throw new ScopeError(400, "invalid_document_list");
+  return parsed.data;
+}
+
+export function mcpDocumentListRoute(deps: {
+  db?: Database;
+  store: ObjectStore;
+  auth?: { enabled: boolean };
+  mcpDocumentList?: { enabled: boolean };
+}): Hono {
+  const app = new Hono();
+  app.get(MCP_DOCUMENT_LIST_PATH, async (c) => {
+    const session = c.get("session" as never) as
+      | { sub?: string; scopes?: readonly string[] }
+      | undefined;
+    if (!deps.auth?.enabled || !session?.sub) {
+      return c.json({ error: "unauthenticated" }, 401);
+    }
+    if (Array.isArray(session.scopes) && !session.scopes.includes("immo:documents:read")) {
+      return c.json({ error: "insufficient_scope" }, 403);
+    }
+    if (!deps.mcpDocumentList?.enabled || !deps.db) {
+      return c.json({ error: "capability_unavailable" }, 503);
+    }
+    try {
+      const args = decodeMcpDocumentList(new URL(c.req.url).searchParams);
+      const result = await listMcpDocuments({ db: deps.db }, session.sub, args);
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      if (error instanceof ScopeError || error instanceof WorkspaceError) {
+        return c.json({ error: error.message }, error.status);
+      }
+      return c.json({ error: "document_list_unavailable" }, 503);
+    }
+  });
+  return app;
+}

@@ -277,6 +277,7 @@ const app = createApp({
     };
   })(),
   mcpSignalSearch: { enabled: config.MCP_SIGNAL_SEARCH_ENABLED },
+  mcpDocumentList: { enabled: config.MCP_DOCUMENT_LIST_ENABLED },
   ...(durableRetirement ? { legacyRetirement: durableRetirement } : {}),
   ...contentHostAppOption(contentHost),
   ...(servedReader ? { readerContent: servedReader } : {}),

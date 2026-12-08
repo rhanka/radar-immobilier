@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const HISTORICAL_SHA256 = "31487e8fb9b85019fc707ed3a7296e33156c46fb5fd3071d456d6dae1b44d998";
-const AMENDED_SHA256 = "2145e05ae003ce567f3f4edf5bd628d0367e38c44d23dad5de1e3e3e331869d3";
+const HISTORICAL_SHA256 = "798c85d940a6f40a40506bfe9985e9938f8d62ac895f0f170234c1777ad6414d";
+const AMENDED_SHA256 = "82226c698e108ee71fb75fd06069160af90bd41c193efeba5e574fc48de6d936";
 const SHOW_DISCARDED_BLOCK =
   '          "showDiscarded": {\n' +
   '            "type": "boolean",\n' +
@@ -13,7 +13,6 @@ const STUBS = [
   "search_lots",
   "get_lot_card",
   "get_opportunity_dossier",
-  "list_documents",
   "read_document_excerpt",
 ];
 const TWELVE_TOOLS = [
@@ -56,7 +55,7 @@ describe("H4 P0 fixture provenance", () => {
     expect(provenance.amendment.amendedSourceSha256).toBe(AMENDED_SHA256);
   });
 
-  it("keeps the five stub errors byte-stable", () => {
+  it("keeps the four stub errors byte-stable", () => {
     const fixture = JSON.parse(readFileSync(fixtureUrl, "utf8")) as {
       captures: { http: { calls: Record<string, { result: { content: { text?: string }[]; isError?: boolean } }> } };
     };
