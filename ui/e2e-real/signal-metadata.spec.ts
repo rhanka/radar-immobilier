@@ -1,10 +1,32 @@
 import { expect as baseExpect, seed, test } from "./fixtures";
 const expect = baseExpect.configure({ timeout: 1800 });
 
+/** Rail total line for a count pair (SignauxRail: singular signal/ville at 1). */
+function totalLine(signals: number, cities: number): string {
+  return `${signals} ${signals !== 1 ? "signaux" : "signal"} · ${cities} ville${cities !== 1 ? "s" : ""}`;
+}
+
+/** Parse the rail total line "N signaux · M villes". */
+function parseTotal(raw: string): { signals: number; cities: number } {
+  const match = raw.match(/(\d+)\s+signaux?\s*·\s*(\d+)\s+villes?/);
+  if (!match) throw new Error(`total line not parseable: ${JSON.stringify(raw)}`);
+  return { signals: Number.parseInt(match[1]!, 10), cities: Number.parseInt(match[2]!, 10) };
+}
+
 test("metadata: period relevance filters exclusions and city keep exact counts and URLs", async ({ page, network }) => {
   page.setDefaultTimeout(1800);
   await page.goto("/geo/region/quebec?mode=signal&filter.period=all&filter.zonage=1&filter.residentiel=1&filter.precoce=1&filter.excludePiia=1&filter.excludeDerogations=1");
-  const total = page.getByText(new RegExp(`${seed.signals.length} signaux · 1 ville`));
+  // Order-independent baseline: earlier specs (class-feedback) may have
+  // reclassified seeded signals, so never assume seed.signals.length.
+  // Read the actual total from the UI and assert relative changes only.
+  const totalAnchor = page.getByText(/\d+ signaux? · \d+ ville/).first();
+  await expect(totalAnchor).toBeVisible();
+  const baseline = parseTotal((await totalAnchor.textContent()) ?? "");
+  // Guard: an empty or multi-city baseline would make the relative checks vacuous.
+  expect(baseline.signals).toBeGreaterThan(0);
+  expect(baseline.signals).toBeLessThanOrEqual(seed.signals.length);
+  expect(baseline.cities).toBe(1);
+  const total = page.getByText(totalLine(baseline.signals, baseline.cities), { exact: true });
   await expect(total).toBeVisible();
   expect(network.filter((r) => r.url.includes("coherent-city"))).toHaveLength(0);
   const metadata = network.filter((r) => r.url.includes("by-city"));
@@ -25,26 +47,27 @@ test("metadata: period relevance filters exclusions and city keep exact counts a
   await page.getByTestId("classement-filter-trigger").click();
   const relevance = page.getByTestId("classement-filter-panel");
   const pertinentBox = relevance.getByRole("checkbox", { name: "Pertinent", exact: true });
-  const pertinentRow = relevance.locator(".classement-row").filter({
-    has: page.getByRole("checkbox", { name: "Pertinent", exact: true }),
-  });
-  // Derive the pertinent count from the current state — class-feedback may
-  // have reclassified a signal to a_surveiller, so the count is not fixed.
-  const pertinentText = await pertinentRow.textContent();
-  const pertinentCount = Number.parseInt(pertinentText?.match(/\d+/)?.[0] ?? "0", 10);
-  await expect(pertinentRow).toHaveText(new RegExp(`Pertinent\\s*${pertinentCount}`));
+  // Snapshot every visible relevance counter before acting: earlier specs
+  // may have moved signals between classes, so counts are baseline-relative.
+  const classRow = (name: string) =>
+    relevance.locator(".classement-row").filter({ has: relevance.getByRole("checkbox", { name, exact: true }) });
+  const countsBefore = new Map<string, number>();
+  for (const name of ["Pertinent", "À surveiller", "Non classé", "Écarté"]) {
+    const row = classRow(name);
+    if ((await row.count()) === 0) continue;
+    const raw = (await row.textContent()) ?? "";
+    countsBefore.set(name, Number.parseInt(raw.match(/\d+/)?.[0] ?? "0", 10));
+  }
+  const pertinentCount = countsBefore.get("Pertinent") ?? 0;
   await pertinentBox.click();
   await expect(page).toHaveURL(/filter.classement=/);
   // Relevance counters ignore the selected class set.
-  await expect(pertinentRow).toHaveText(new RegExp(`Pertinent\\s*${pertinentCount}`));
-  const remaining = seed.signals.length - pertinentCount;
-  if (remaining === 0) {
-    await expect(page.getByText("0 signaux · 0 villes", { exact: true })).toBeVisible();
-  } else if (remaining === 1) {
-    await expect(page.getByText("1 signal · 1 ville", { exact: true })).toBeVisible();
-  } else {
-    await expect(page.getByText(`${remaining} signaux · 1 ville`, { exact: true })).toBeVisible();
+  for (const [name, count] of countsBefore) {
+    await expect(classRow(name)).toHaveText(new RegExp(`${name}\\s*${count}`));
   }
+  const remaining = baseline.signals - pertinentCount;
+  const expectedLine = remaining === 0 ? "0 signaux · 0 villes" : totalLine(remaining, baseline.cities);
+  await expect(page.getByText(expectedLine, { exact: true })).toBeVisible();
   await pertinentBox.click();
   await expect(total).toBeVisible();
   await page.getByTestId("classement-filter-trigger").click();
