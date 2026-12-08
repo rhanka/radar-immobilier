@@ -11,21 +11,21 @@
  * - ZÉRO refetch : chaque changement ne fait que recalculer la peinture
  *   MapLibre (zones matchées accentuées, hors-filtre estompées mais
  *   toujours visibles) ;
- * - dégradé honnête : une zone au kind irrésolu appartient au groupe
- *   « Type non déterminé » — on n'invente pas de famille.
+ * - aucune famille inventée (directive owner) : une zone au kind SOURCE
+ *   irrésolu n'a PAS de chip ; elle reste visible (aplat neutre) et, filtre
+ *   actif, est simplement estompée comme non-matchée.
  */
 
 import {
   canonicalZoneKind,
   ZONE_KIND_STYLES,
-  ZONE_KIND_NEUTRAL,
   type StyledZoneKind,
 } from "./zone-kind-style.js";
 
 /**
- * Groupe de filtre = entrée de légende. CONS et REC partagent teinte ET
- * libellé (« Conservation / récréation ») → un seul groupe `CONS_REC`.
- * `UNRESOLVED` = zones au kind irrésolu (« Type non déterminé »).
+ * Filter groups mirror legend entries, including distinct CONS and REC groups.
+ * `UNRESOLVED` = zones au kind source irrésolu : SANS chip (aucun libellé de
+ * catégorie), gardé seulement comme cible interne du groupement/estompage.
  */
 export type ZoneKindGroupId =
   | "H"
@@ -34,7 +34,8 @@ export type ZoneKindGroupId =
   | "I"
   | "P"
   | "A"
-  | "CONS_REC"
+  | "CONS"
+  | "REC"
   | "U"
   | "UNRESOLVED";
 
@@ -52,9 +53,11 @@ export const ZONE_KIND_GROUPS: ReadonlyArray<ZoneKindGroup> = [
   { id: "I", label: ZONE_KIND_STYLES.I.label },
   { id: "P", label: ZONE_KIND_STYLES.P.label },
   { id: "A", label: ZONE_KIND_STYLES.A.label },
-  { id: "CONS_REC", label: ZONE_KIND_STYLES.CONS.label },
+  { id: "CONS", label: ZONE_KIND_STYLES.CONS.label },
+  { id: "REC", label: ZONE_KIND_STYLES.REC.label },
   { id: "U", label: ZONE_KIND_STYLES.U.label },
-  { id: "UNRESOLVED", label: ZONE_KIND_NEUTRAL.label },
+  // Pas de groupe « Type non déterminé » : une zone sans famille source n'a pas
+  // de chip (directive owner) — le vrai code de zone reste son identité.
 ];
 
 /** Filtre TYPE de zone : groupes retenus (additif). Vide = toutes les zones. */
@@ -77,7 +80,6 @@ export function zoneKindGroupId(
 ): ZoneKindGroupId {
   const canonical: StyledZoneKind | null = canonicalZoneKind(kind, code, affectation);
   if (canonical === null) return "UNRESOLVED";
-  if (canonical === "CONS" || canonical === "REC") return "CONS_REC";
   return canonical;
 }
 

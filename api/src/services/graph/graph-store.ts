@@ -2,12 +2,14 @@
  * WP A.3.1 — Graph store service.
  *
  * Persists graphify graph.json output (nodes + links) into the Postgres
- * `graph_nodes` / `graph_edges` tables. All writes are idempotent:
- *   - nodes   → INSERT … ON CONFLICT (id) DO UPDATE SET (label, type, props)
- *   - edges   → INSERT … ON CONFLICT (src_id, dst_id, kind) DO UPDATE SET props
+ * `graph_nodes` / `graph_edges` tables. Node ids are unique inside ONE city
+ * only (GH #812), so every key carries the city. All writes are idempotent:
+ *   - nodes   → INSERT … ON CONFLICT (city_slug, id) DO UPDATE SET (label, type, props)
+ *   - edges   → INSERT … ON CONFLICT (city_slug, src_id, dst_id, kind) DO UPDATE SET props
+ * Every writer takes the per-city advisory lock first (`lockCityGraph`).
  *
  * Read helpers cover the two main access patterns:
- *   - `queryNeighbors(nodeId)`    → all edges incident on a node + their endpoints
+ *   - `queryNeighbors(city, nodeId)` → all edges incident on a node + their endpoints
  *   - `subgraphForCity(citySlug)` → all nodes + edges for a city scope
  *   - `subgraphForMrc(mrc)`       → merged subgraph for all cities in an MRC
  *   - `listMrcs(db)`              → MRC list with ingested node counts
@@ -18,7 +20,7 @@ import { eq, or, sql, inArray, notInArray, and, isNotNull } from "drizzle-orm";
 import type { Database } from "../../db/client.js";
 import { graphNodes, graphEdges } from "../../db/schema.js";
 import { QC_MUNICIPALITIES } from "@radar/sources";
-import { classifyBPrime, deriveRegulatoryStatus, type RegulatoryStageKindT } from "@radar/domain";
+import { addToVivierFiltreCube, classifyBPrime, countVivierClassifications, deriveRegulatoryStatus, isHiddenByVivierBExclusions, matchesDocumentDateWindow, resultCivilDates, type DocumentDateWindow, type RegulatoryStageKindT, type VivierFiltreCube, type VivierV2 } from "@radar/domain";
 import {
   computeLegacySubsetCounts,
   computeVivierV2,
@@ -27,6 +29,8 @@ import {
   classifyVivierSignal,
   type VivierSignalInput,
 } from "./vivier-v2.js";
+import { discardedSignalKey, type DiscardedSignalKey } from "./discarded-signals.js";
+import { bumpGraphSourceRevision } from "../facets/projection-revisions.js";
 
 export {
   classifyVivierSignal,
@@ -39,7 +43,7 @@ export {
 // Zod schema for graphify graph.json
 // ─────────────────────────────────────────────────────────────────────────────
 
-const passthroughPropsSchema = z.record(z.unknown());
+const passthroughPropsSchema = z.record(z.string(), z.unknown());
 
 /** A single node as emitted by graphify. */
 export const graphifyNodeSchema = z.object({
@@ -51,7 +55,7 @@ export const graphifyNodeSchema = z.object({
    */
   label: z.string().optional().default(""),
   /**
-   * graphify v1 (old) emits `file_type`; graphify v2 (SCW) emits `type`.
+   * graphify v1 (old) emits `file_type`; graphify v2 emits `type`.
    * Both are accepted and mapped to the DB `type` column.
    */
   file_type: z.string().optional(),
@@ -70,7 +74,7 @@ export const graphifyNodeSchema = z.object({
    * Some variants emit refs as string[] — strings are wrapped in { ref: s }.
    */
   refs: z
-    .array(z.union([z.record(z.unknown()), z.string().transform((s) => ({ ref: s }))]))
+    .array(z.union([z.record(z.string(), z.unknown()), z.string().transform((s) => ({ ref: s }))]))
     .optional(),
   /** Manual graphify extraction metadata kept nested in DB props. */
   properties: passthroughPropsSchema.optional(),
@@ -99,7 +103,7 @@ export const graphifyLinkSchema = z.preprocess(
     source: z.string(),
     target: z.string(),
     /**
-     * graphify v1 (old) emits `relation`; graphify v2 (SCW) emits `type` on
+     * graphify v1 (old) emits `relation`; graphify v2 emits `type` on
      * edges. We coerce both: `relation` takes priority when present (v1),
      * otherwise `type` is used (v2). At least one of the two is required.
      * Some v2 variants use `rel` which is normalised to `relation` in the
@@ -118,7 +122,7 @@ export const graphifyLinkSchema = z.preprocess(
      * uniform storage.
      */
     refs: z
-      .array(z.union([z.record(z.unknown()), z.string().transform((s) => ({ ref: s }))]))
+      .array(z.union([z.record(z.string(), z.unknown()), z.string().transform((s) => ({ ref: s }))]))
       .optional(),
     /** Manual graphify extraction metadata kept nested in DB props. */
     properties: passthroughPropsSchema.optional(),
@@ -159,6 +163,9 @@ export interface NodeRow {
   citySlug: string | null;
   props: Record<string, unknown>;
   sourceRef: string | null;
+  /** #872: effective civil dates per basis, from `resultCivilDates(props)`. */
+  documentDates: string[];
+  scrapDates: string[];
 }
 
 export interface EdgeRow {
@@ -191,22 +198,20 @@ export function buildNodeRow(node: GraphifyNode, citySlug?: string | null): Node
   const enrichedProperties = isLifecycle
     ? { ...(rawProps ?? {}), regulatoryStatus: deriveRegulatoryStatus({ statut, etape }) }
     : properties;
+  const props: Record<string, unknown> = {
+    ...(community !== undefined ? { community } : {}),
+    ...(community_name !== undefined ? { community_name } : {}),
+    ...(source_file !== undefined ? { source_file } : {}),
+    // v2 extras — kept in props for forward compatibility
+    ...(status !== undefined ? { status } : {}),
+    ...(description !== undefined ? { description } : {}),
+    ...(refs !== undefined ? { refs } : {}),
+    ...(enrichedProperties !== undefined ? { properties: enrichedProperties } : {}),
+  };
   return {
-    id,
-    label,
-    type,
-    citySlug: citySlug ?? null,
-    sourceRef: source_file ?? null,
-    props: {
-      ...(community !== undefined ? { community } : {}),
-      ...(community_name !== undefined ? { community_name } : {}),
-      ...(source_file !== undefined ? { source_file } : {}),
-      // v2 extras — kept in props for forward compatibility
-      ...(status !== undefined ? { status } : {}),
-      ...(description !== undefined ? { description } : {}),
-      ...(refs !== undefined ? { refs } : {}),
-      ...(enrichedProperties !== undefined ? { properties: enrichedProperties } : {}),
-    },
+    id, label, type, citySlug: citySlug ?? null, sourceRef: source_file ?? null, props,
+    documentDates: resultCivilDates(props, "document"),
+    scrapDates: resultCivilDates(props, "scrap"),
   };
 }
 
@@ -228,6 +233,210 @@ export function buildEdgeRow(link: GraphifyLink): EdgeRow {
       ...(properties !== undefined ? { properties } : {}),
     },
   };
+}
+
+/** Served-surface node types whose per-event source lived on the `derived_from` edge (dropped by
+ * the pre-materialization projection → phantom). */
+const SEVERED_SOURCE_TYPES = new Set(["Signal", "DesignationEvent"]);
+
+function refDocShas(refs: unknown): string[] {
+  if (!Array.isArray(refs)) return [];
+  const out: string[] = [];
+  for (const r of refs) {
+    if (r && typeof r === "object") {
+      const d = (r as Record<string, unknown>).docSha;
+      if (typeof d === "string" && d.length > 0) out.push(d);
+    }
+  }
+  return out;
+}
+
+/** A node already carries a servable source iff sourceRef, a source-bearing prop, or a
+ * docSha-bearing props.refs entry is present (mirrors graph-signals hasPdfLink inputs). */
+function nodeRowHasSource(row: NodeRow): boolean {
+  if (row.sourceRef) return true;
+  const p = row.props as Record<string, unknown>;
+  if (refDocShas(p.refs).length > 0) return true;
+  const pp = (p.properties ?? {}) as Record<string, unknown>;
+  for (const k of ["sourceUrl", "source_url", "rawRef", "docSha", "source_storage_key", "sourceRef"]) {
+    const v = pp[k];
+    if (typeof v === "string" && v.length > 0) return true;
+  }
+  return refDocShas(pp.refs).length > 0;
+}
+
+const MATERIALIZE_LINK_SOURCE = "projection-materialize-severed";
+const RAISES_SIGNAL_KIND = "raises_signal";
+/** Edges whose refs[0] carries the served node's own source locator. */
+const EVENT_SOURCE_KINDS = new Set(["derived_from", "supports"]);
+
+/** The edge kind (v1 `relation` wins, else v2 `type`), mirroring buildEdgeRow. */
+function edgeKind(l: GraphifyLink): string | undefined {
+  return l.relation ?? l.type;
+}
+
+/**
+ * The first usable source locator an edge asserts on refs[0]: a real docSha
+ * (never a `generated://` placeholder) with its 1-based page (null when the ref
+ * carries no valid page — the caller then skips WITH a reason, never fabricates).
+ */
+function firstEdgeSourceRef(refs: unknown): { docSha: string; page: number | null } | null {
+  if (!Array.isArray(refs)) return null;
+  for (const r of refs) {
+    if (!r || typeof r !== "object" || Array.isArray(r)) continue;
+    const rec = r as Record<string, unknown>;
+    const docSha = rec.docSha;
+    if (typeof docSha !== "string" || docSha.length === 0) continue;
+    const rawRef = rec.rawRef;
+    if (typeof rawRef === "string" && rawRef.startsWith("generated://")) continue;
+    const page =
+      typeof rec.page === "number" && Number.isInteger(rec.page) && rec.page >= 1 ? rec.page : null;
+    return { docSha, page };
+  }
+  return null;
+}
+
+/**
+ * CLOSED-ENUMERATION outcome of the severed-source materialization (§521-ét gates
+ * b/c/d): every raised Signal is accounted for exactly once —
+ * `raisedSignals === alreadySourced + materialized + skipped.{no_event_source +
+ * locator_without_page + evidence_absent + other}`. Emitted even at zero so
+ * "ran, nothing to do" is distinguishable from "step never ran".
+ */
+export interface SourceMaterializationResult {
+  /** Denominator: served Signals that are the target of ≥1 raises_signal edge. */
+  raisedSignals: number;
+  /** Denominator: raised Signals whose raising event carries a source docSha. */
+  withSourcedEvent: number;
+  /** Raised Signals already carrying their own source (idempotent skip). */
+  alreadySourced: number;
+  /** Raised Signals given a CONFORMING ref (docSha+page+evidence → validateCitedSourceRef ok). */
+  materialized: number;
+  /** Why a raised Signal was NOT materialized (closed set). */
+  skipped: {
+    no_event_source: number;
+    locator_without_page: number;
+    evidence_absent: number;
+    other: number;
+  };
+}
+
+/**
+ * Re-materialize the severed per-event source onto served Signal|DesignationEvent
+ * nodes as a CONFORMING cited-source ref (`docSha` + `rawRef` + `page` +
+ * evidence-text `excerpt`) so the shared viewer's `validateCitedSourceRef` accepts
+ * it (locator≥1 AND page AND evidence≥1) — a locator-only ref is rejected and the
+ * node stays a phantom that the viewer never renders (the owner bug).
+ *
+ * Source mapping (measured on the docs-pocs baseline, extraction):
+ *  - a DesignationEvent's source lives on ITS OWN edges — `derived_from`
+ *    (event→bylaw) or `supports` (source→event), refs[0] = {docSha, page:1};
+ *    evidence = the event's own `label`.
+ *  - a Signal's source is INHERITED from the event that `raises_signal → it` (that
+ *    edge is EMPTY at baseline): the raising event's docSha+page, and the raising
+ *    event's `label` as evidence-text.
+ *
+ * `page:1` is the honest generic seance-document page (baseline), NOT invented —
+ * the grounding refines it to the exact resolution page + verbatim excerpt
+ * (additive). NEVER fabricates: a missing docSha or page → the node is skipped
+ * WITH a reason (closed enumeration), never a made-up locator. Idempotent: a node
+ * already carrying a source is left untouched.
+ */
+export function materializeSeveredSources(
+  nodeRows: NodeRow[],
+  links: GraphifyLink[],
+  _rawNodes: GraphifyNode[],
+): SourceMaterializationResult {
+  // Each node's own source locator (from its derived_from/supports edges) + the
+  // signal→raising-event map (raises_signal edges).
+  const eventSource = new Map<string, { docSha: string; page: number | null }>();
+  const raisingEventBySignal = new Map<string, string>();
+  for (const l of links) {
+    const kind = edgeKind(l);
+    if (kind === RAISES_SIGNAL_KIND) {
+      raisingEventBySignal.set(l.target, l.source);
+      continue;
+    }
+    if (!kind || !EVENT_SOURCE_KINDS.has(kind)) continue;
+    const ref = firstEdgeSourceRef((l as { refs?: unknown }).refs);
+    if (!ref) continue;
+    // derived_from: the EVENT is the source endpoint; supports: the event is the target.
+    const eventId = kind === "supports" ? l.target : l.source;
+    if (!eventSource.has(eventId)) eventSource.set(eventId, ref);
+  }
+
+  const labelById = new Map<string, string>();
+  for (const row of nodeRows) {
+    if (typeof row.label === "string" && row.label.trim().length > 0) {
+      labelById.set(row.id, row.label.trim());
+    }
+  }
+
+  const result: SourceMaterializationResult = {
+    raisedSignals: 0,
+    withSourcedEvent: 0,
+    alreadySourced: 0,
+    materialized: 0,
+    skipped: { no_event_source: 0, locator_without_page: 0, evidence_absent: 0, other: 0 },
+  };
+
+  for (const row of nodeRows) {
+    if (!SEVERED_SOURCE_TYPES.has(row.type)) continue;
+
+    // Resolve the (source, evidence-text) this served node should carry.
+    let src: { docSha: string; page: number | null } | undefined;
+    let excerpt: string | undefined;
+    let isRaisedSignal = false;
+    if (row.type === "Signal" && raisingEventBySignal.has(row.id)) {
+      isRaisedSignal = true;
+      const eventId = raisingEventBySignal.get(row.id)!;
+      src = eventSource.get(eventId);
+      excerpt = labelById.get(eventId);
+    } else if (row.type === "DesignationEvent") {
+      src = eventSource.get(row.id);
+      excerpt = labelById.get(row.id);
+    } else {
+      continue; // a Signal not raised by an event: outside the severed-source scope
+    }
+
+    if (isRaisedSignal) {
+      result.raisedSignals++;
+      if (src?.docSha) result.withSourcedEvent++;
+    }
+    if (nodeRowHasSource(row)) {
+      if (isRaisedSignal) result.alreadySourced++;
+      continue;
+    }
+    if (!src || !src.docSha) {
+      if (isRaisedSignal) result.skipped.no_event_source++;
+      continue;
+    }
+    if (src.page === null) {
+      if (isRaisedSignal) result.skipped.locator_without_page++;
+      continue; // never fabricate a page
+    }
+    const evidence = typeof excerpt === "string" && excerpt.trim().length > 0 ? excerpt.trim() : null;
+    if (!evidence) {
+      if (isRaisedSignal) result.skipped.evidence_absent++;
+      continue;
+    }
+
+    // CONFORMING ref — matches the validated ok=true template exactly.
+    const city = row.citySlug ?? "";
+    const conformingRef = {
+      docSha: src.docSha,
+      rawRef: `raw/proces-verbaux-${city}/cas/${src.docSha}.pdf`,
+      page: src.page,
+      excerpt: evidence,
+      linkSource: MATERIALIZE_LINK_SOURCE,
+    };
+    row.sourceRef = row.sourceRef ?? src.docSha;
+    const existing = Array.isArray(row.props.refs) ? row.props.refs : [];
+    row.props.refs = mergeRefs(existing, [conformingRef]);
+    if (isRaisedSignal) result.materialized++;
+  }
+
+  return result;
 }
 
 function mergeRefs(a: unknown, b: unknown): unknown {
@@ -269,10 +478,11 @@ export function mergeNodeRows(rows: NodeRow[]): NodeRow[] {
       continue;
     }
 
+    const mergedProps = mergeProps(current.props, row.props);
     byId.set(row.id, {
-      ...current,
-      ...row,
-      props: mergeProps(current.props, row.props),
+      ...current, ...row, props: mergedProps,
+      documentDates: resultCivilDates(mergedProps, "document"),
+      scrapDates: resultCivilDates(mergedProps, "scrap"),
     });
   }
 
@@ -400,7 +610,7 @@ export function isCompleteSignalProps(
  * peuvent donc jamais faire aborter une reprojection graphify légitime.
  */
 export function countCompleteSignals(
-  nodeRows: Array<{ type: string; props: Record<string, unknown> }>,
+  nodeRows: ReadonlyArray<{ type: string; props: Record<string, unknown> }>,
   options: { ignoreProvisional?: boolean } = {},
 ): number {
   let count = 0;
@@ -501,6 +711,12 @@ export function findMissingBusinessProperties(
   afterRows: readonly BusinessPropertySnapshotRow[],
   citySlug: string,
   intendedRemovals: ReadonlySet<string> = new Set(),
+  /**
+   * GH #817 — declared losses: node id → business keys whose disappearance is
+   * accepted on that node only (validated against the plan by checkDeclaredChanges).
+   * Every other key of the node, and every other node, stays guarded.
+   */
+  acceptedPropertyLosses: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
 ): BusinessPropertyRegression[] {
   const afterById = new Map(afterRows.map((row) => [row.id, row]));
   const regressions: BusinessPropertyRegression[] = [];
@@ -513,11 +729,98 @@ export function findMissingBusinessProperties(
     if (intendedRemovals.has(beforeRow.id)) continue;
     const before = businessProperties(beforeRow.props);
     const after = businessProperties(afterById.get(beforeRow.id)?.props ?? {});
+    const accepted = acceptedPropertyLosses.get(beforeRow.id);
     const missingKeys = Object.keys(before)
       .filter((key) => hasBusinessProperty(before, key) && !hasBusinessProperty(after, key))
+      .filter((key) => !accepted?.has(key))
       .sort();
     if (missingKeys.length > 0) {
       regressions.push({ citySlug, nodeId: beforeRow.id, missingKeys });
+    }
+  }
+
+  return regressions;
+}
+
+export interface SourceRefRegression {
+  citySlug: string;
+  nodeId: string;
+  missingDocShas: string[];
+}
+
+/**
+ * A `generated://` rawRef marks a synthetic `gen_refs` placeholder (not a real
+ * PV) — excluded from provenance (Q3, spec §5).
+ */
+const GENERATED_REF_PREFIX = "generated://";
+
+/**
+ * Recover the source docSha embedded in a CAS raw-ref path
+ * (`raw/proces-verbaux-<city>/cas/<docSha>.pdf` → `<docSha>`). Used ONLY to fill
+ * the docSha when the ref's own `docSha` field is empty — never as an alternative
+ * identity key.
+ */
+function docShaFromRawRef(rawRef: string): string | null {
+  const m = rawRef.match(/\/cas\/([^/]+)\.[^/.]+$/);
+  return m ? m[1]! : null;
+}
+
+/**
+ * The set of REAL source docShas a node asserts under `props.refs`.
+ *
+ * Identity = **`docSha` alone** (SHA-256 of the source PV, content-stable) — NOT
+ * `(docSha, page)`: `page` is an intra-doc refinement the grounding legitimately
+ * upgrades (generic page-1 → precise page-10) for the SAME document, so keying on
+ * page would false-positive (spec §5, Q1). `rawRef` is read ONLY to recover a
+ * missing docSha from the CAS path. Refs whose `rawRef` is a `generated://`
+ * placeholder are excluded (Q3).
+ */
+function nodeDocShas(props: Record<string, unknown>): Set<string> {
+  const out = new Set<string>();
+  const refs = props.refs;
+  if (!Array.isArray(refs)) return out;
+  for (const item of refs) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const r = item as Record<string, unknown>;
+    const rawRef = typeof r.rawRef === "string" ? r.rawRef : null;
+    if (rawRef && rawRef.startsWith(GENERATED_REF_PREFIX)) continue;
+    let sha = typeof r.docSha === "string" && r.docSha.length > 0 ? r.docSha : null;
+    if (!sha && rawRef) sha = docShaFromRawRef(rawRef);
+    if (sha) out.add(sha);
+  }
+  return out;
+}
+
+/**
+ * gate3 — find the source docShas that a node carried BEFORE and that the
+ * candidate would DROP (per-node, match by id). A REPLACE projection rewrites
+ * `props.refs` per node; neither gate1 (business-properties) nor gate2
+ * (completeness COUNT) protects the IDENTITY of a node's source provenance, so a
+ * candidate that overwrites/omits a node's own PV docSha passes silently. This
+ * catches it: a docSha present before and absent after = provenance regression.
+ *
+ * Node-level and generic (every node bearing `props.refs`, like gate1). ADDITIONS
+ * are allowed (candidate may add refs — grounding enrichment) — only DISAPPEARANCE
+ * of an existing docSha is a regression. `intendedRemovals` exempts intentional
+ * removals per-node, as gate1.
+ */
+export function findMissingSourceRefs(
+  beforeRows: readonly BusinessPropertySnapshotRow[],
+  afterRows: readonly BusinessPropertySnapshotRow[],
+  citySlug: string,
+  intendedRemovals: ReadonlySet<string> = new Set(),
+): SourceRefRegression[] {
+  const afterById = new Map(afterRows.map((row) => [row.id, row]));
+  const regressions: SourceRefRegression[] = [];
+
+  for (const beforeRow of beforeRows) {
+    if (intendedRemovals.has(beforeRow.id)) continue;
+    const before = nodeDocShas(beforeRow.props);
+    if (before.size === 0) continue;
+    const after = nodeDocShas(afterById.get(beforeRow.id)?.props ?? {});
+    const missingDocShas = [...before].filter((sha) => !after.has(sha)).sort();
+    if (missingDocShas.length > 0) {
+      regressions.push({ citySlug, nodeId: beforeRow.id, missingDocShas });
     }
   }
 
@@ -528,7 +831,185 @@ export function findMissingBusinessProperties(
 // Service
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * The write surface shared by a Drizzle database handle and a Drizzle transaction.
+ * Every graph writer runs its city work on a transaction (`DbTx`).
+ */
+export type DbTx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+type GraphReader = Pick<Database, "select">;
+
+/**
+ * K9 (spec §4) — per-city writer lock. Every graph writer (`upsertGraph`,
+ * `upsertGraphAtomic`, the city-key repair) takes it FIRST in its city
+ * transaction, then reads its guard baseline, evaluates the guards and writes,
+ * so no writer can slip between another writer's guard read and its write.
+ * Transaction-scoped (released at commit/rollback) and re-entrant in a session.
+ */
+export async function lockCityGraph(tx: Pick<Database, "execute">, citySlug: string): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`graph-city:${citySlug}`}))`);
+}
+
+/** A city graph turned into DB rows: what one projection writes. Pure. */
+export interface CityProjection {
+  citySlug: string;
+  nodeRows: NodeRow[];
+  edgeRows: EdgeRow[];
+  severedSource: SourceMaterializationResult;
+}
+
+/**
+ * Turn a graphify `latest.json` into the rows a projection of `citySlug` writes:
+ * schema parse, node/edge row builders, duplicate collapse and the severed-source
+ * materialization. Pure, shared by the projection (`upsertGraphAtomic`) and the
+ * city-key repair, so a repair preview simulates exactly what the projection does.
+ */
+export function prepareCityProjection(citySlug: string, graphJson: unknown): CityProjection {
+  const parsed = graphifyGraphSchema.parse(graphJson);
+  const links = [...(parsed.links ?? []), ...(parsed.edges ?? [])];
+  const nodeRows = mergeNodeRows(parsed.nodes.map((n) => buildNodeRow(n, citySlug)));
+  const edgeRows = mergeEdgeRows(links.map(buildEdgeRow));
+  // Re-materialize the per-event source the projection would otherwise sever onto served nodes as
+  // a CONFORMING cited-source ref (docSha+page+evidence) → hasPdfLink stays true, phantoms cannot
+  // recur, and the ref passes validateCitedSourceRef.
+  const severedSource = materializeSeveredSources(nodeRows, links, parsed.nodes);
+  return { citySlug, nodeRows, edgeRows, severedSource };
+}
+
+/** Key of an edge inside one city graph. */
+export function edgeKey(edge: { srcId: string; dstId: string; kind: string }): string {
+  return `${edge.srcId}\u0000${edge.dstId}\u0000${edge.kind}`;
+}
+
+export type ProjectionGuardVerdict =
+  | { verdict: "pass" }
+  | { verdict: "refused"; gate: "gate1-business-property" | "gate3-source-ref" | "gate2-completeness"; reason: string };
+
+/**
+ * Gates 1 and 3 of the projection, pure: business properties and source docShas
+ * present on the baseline rows must survive in the candidate rows. Gate 2
+ * (completeness count) is evaluated by the writer on the projected state.
+ */
+export function evaluateRowGuards(
+  citySlug: string,
+  baselineRows: readonly BusinessPropertySnapshotRow[],
+  candidateRows: readonly BusinessPropertySnapshotRow[],
+  intendedRemovals: ReadonlySet<string> = new Set(),
+  acceptedPropertyLosses: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+): ProjectionGuardVerdict {
+  const propertyRegressions = findMissingBusinessProperties(
+    baselineRows,
+    candidateRows,
+    citySlug,
+    intendedRemovals,
+    acceptedPropertyLosses,
+  );
+  if (propertyRegressions.length > 0) {
+    const details = propertyRegressions
+      .map(({ nodeId, missingKeys }) => `${nodeId}: ${missingKeys.join(", ")}`)
+      .join("; ");
+    return {
+      verdict: "refused",
+      gate: "gate1-business-property",
+      reason:
+        `business-property regression for ${citySlug}: ` +
+        `existing values would disappear or degrade (${details}); projection refused`,
+    };
+  }
+  // gate3 — SOURCE-REF PROVENANCE : REPLACE réécrit props.refs par-nœud ; ni gate1
+  // (business-props) ni gate2 (complétude COUNT) ne protègent l'IDENTITÉ de la
+  // provenance source (docSha du PV). Un candidat qui écrase/omet le docSha propre
+  // d'un nœud existant passerait silencieusement → provenance perdue. On refuse.
+  const sourceRefRegressions = findMissingSourceRefs(baselineRows, candidateRows, citySlug, intendedRemovals);
+  if (sourceRefRegressions.length > 0) {
+    const details = sourceRefRegressions
+      .map(({ nodeId, missingDocShas }) => `${nodeId}: ${missingDocShas.join(", ")}`)
+      .join("; ");
+    return {
+      verdict: "refused",
+      gate: "gate3-source-ref",
+      reason:
+        `source-ref provenance regression for ${citySlug}: ` +
+        `existing source docSha(s) would disappear (${details}); projection refused`,
+    };
+  }
+  return { verdict: "pass" };
+}
+
+/**
+ * GH #817 (spec SPEC_FIX_GRAPH_CITY_KEY §17) — changes an operator DECLARES for one
+ * city projection: node ids to delete, and business properties to drop from nodes the
+ * candidate keeps. Nothing else may be removed or lost.
+ */
+export interface DeclaredChanges {
+  /** Node ids the projection must delete: current rows of the city absent from the candidate. */
+  removals: ReadonlySet<string>;
+  /** Node id → `props.properties` keys the projection may drop from that node (kept by the candidate). */
+  propertyLosses: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+/** The projection plan read against the declarations. Every list is sorted. */
+export interface DeclaredChangesReport {
+  /** Current rows of the city absent from the candidate (what the projection deletes). */
+  plannedRemovals: string[];
+  /** `id:key` business properties of rows kept by the candidate that would disappear (gate1 view). */
+  plannedLosses: string[];
+  /** `remove:<id>` / `lose:<id>:<key>` declared but not in the plan. Non-empty ⇒ the city is refused. */
+  declaredNotInPlan: string[];
+  /** Planned removals not declared. Non-empty ⇒ the city is refused. */
+  undeclaredRemovals: string[];
+}
+
+/** Read the projection plan against the declared changes. Pure. */
+export function checkDeclaredChanges(
+  currentRows: readonly BusinessPropertySnapshotRow[],
+  candidateRows: readonly BusinessPropertySnapshotRow[],
+  declared: DeclaredChanges,
+): DeclaredChangesReport {
+  const candidateIds = new Set(candidateRows.map((row) => row.id));
+  const plannedRemovals = currentRows.filter((row) => !candidateIds.has(row.id)).map((row) => row.id).sort();
+  const removalSet = new Set(plannedRemovals);
+  const keptRows = currentRows.filter((row) => candidateIds.has(row.id));
+  const plannedLosses = findMissingBusinessProperties(keptRows, candidateRows, "")
+    .flatMap(({ nodeId, missingKeys }) => missingKeys.map((key) => `${nodeId}:${key}`))
+    .sort();
+  const lossSet = new Set(plannedLosses);
+
+  const declaredNotInPlan = [
+    ...[...declared.removals].filter((id) => !removalSet.has(id)).map((id) => `remove:${id}`),
+    ...[...declared.propertyLosses].flatMap(([id, keys]) =>
+      [...keys].filter((key) => !lossSet.has(`${id}:${key}`)).map((key) => `lose:${id}:${key}`),
+    ),
+  ].sort();
+  const undeclaredRemovals = plannedRemovals.filter((id) => !declared.removals.has(id));
+  return { plannedRemovals, plannedLosses, declaredNotInPlan, undeclaredRemovals };
+}
+
+/**
+ * All three guards of a projection evaluated without a database: gates 1 and 3 on
+ * the rows, gate 2 on the completeness count (the projected state of the city is
+ * exactly `candidateRows`). Used for the repair's "before" verdicts.
+ */
+export function evaluateProjectionGuards(
+  citySlug: string,
+  baselineRows: ReadonlyArray<BusinessPropertySnapshotRow & { type: string }>,
+  candidateRows: ReadonlyArray<BusinessPropertySnapshotRow & { type: string }>,
+): ProjectionGuardVerdict {
+  const rowVerdict = evaluateRowGuards(citySlug, baselineRows, candidateRows);
+  if (rowVerdict.verdict === "refused") return rowVerdict;
+  const completeBefore = countCompleteSignals(baselineRows, { ignoreProvisional: true });
+  const completeAfter = countCompleteSignals(candidateRows, { ignoreProvisional: true });
+  if (completeAfter < completeBefore) {
+    return {
+      verdict: "refused",
+      gate: "gate2-completeness",
+      reason: `régression de preuves pour ${citySlug} : signaux complets ${completeBefore} → ${completeAfter}`,
+    };
+  }
+  return { verdict: "pass" };
+}
+
 export interface UpsertResult {
+  /** Nodes in the incoming graph (after id dedup). */
   nodeCount: number;
   edgeCount: number;
 }
@@ -536,17 +1017,18 @@ export interface UpsertResult {
 /**
  * Ingest a city-scoped graphify graph.json into Postgres (idempotent).
  *
- * Nodes are upserted by their natural text `id`. Edges are upserted by the
- * (src_id, dst_id, kind) triple (unique index `graph_edges_natural_key_idx`).
- * Re-running with the same graph.json is safe and produces no duplicate rows.
+ * Nodes are upserted by `(city_slug, id)`, edges by `(city_slug, src_id, dst_id,
+ * kind)` (GH #812: ids are unique inside one city only). One transaction under
+ * the per-city lock (K9). Re-running with the same graph.json is safe and
+ * produces no duplicate rows. Never deletes (that is `upsertGraphAtomic`'s job).
  *
  * @param db       Drizzle database handle
- * @param citySlug City scope injected on every node (nullable for cross-city)
+ * @param citySlug City whose graph this is (every node and edge is written under it)
  * @param graphJson Raw parsed object (validated via graphifyGraphSchema)
  */
 export async function upsertGraph(
   db: Database,
-  citySlug: string | null,
+  citySlug: string,
   graphJson: unknown,
 ): Promise<UpsertResult> {
   const parsed = graphifyGraphSchema.parse(graphJson);
@@ -555,65 +1037,115 @@ export async function upsertGraph(
   const nodeRows = mergeNodeRows(parsed.nodes.map((n) => buildNodeRow(n, citySlug)));
   const edgeRows = mergeEdgeRows(links.map(buildEdgeRow));
 
-  // Upsert nodes (ON CONFLICT on pk = id)
-  if (nodeRows.length > 0) {
-    await db
-      .insert(graphNodes)
-      .values(
-        nodeRows.map((r) => ({
-          id: r.id,
-          type: r.type,
-          label: r.label,
-          citySlug: r.citySlug,
-          props: r.props,
-          sourceRef: r.sourceRef,
-        })),
-      )
-      .onConflictDoUpdate({
-        target: graphNodes.id,
-        set: {
-          label: sql`excluded.label`,
-          type: sql`excluded.type`,
-          props: sql`excluded.props`,
-          sourceRef: sql`excluded.source_ref`,
-        },
+  await db.transaction(async (tx) => {
+    await lockCityGraph(tx, citySlug);
+    if (nodeRows.length > 0) {
+      // #872 parity: the conflict path unions existing and incoming root
+      // refs into the final props, so the materialized dates must be
+      // computed from those final props — not from the incoming graph
+      // alone, which would drop dates carried only by pre-existing refs
+      // and let the SQL window discard nodes the JS filter would keep.
+      // The city lock is already held, so this read is race-free.
+      const existing = await tx
+        .select({ id: graphNodes.id, props: graphNodes.props })
+        .from(graphNodes)
+        .where(and(eq(graphNodes.citySlug, citySlug), inArray(graphNodes.id, nodeRows.map((r) => r.id))));
+      const existingProps = new Map(existing.map((row) => [row.id, row.props as Record<string, unknown>]));
+      const effectiveRows = nodeRows.map((r) => {
+        const prev = existingProps.get(r.id);
+        const prevRefs = Array.isArray(prev?.refs) ? prev.refs : [];
+        if (prevRefs.length === 0) return r;
+        const incomingRefs = Array.isArray(r.props.refs) ? r.props.refs : [];
+        const seen = new Set<string>();
+        const union: unknown[] = [];
+        for (const ref of [...prevRefs, ...incomingRefs]) {
+          const key = JSON.stringify(ref);
+          if (!seen.has(key)) { seen.add(key); union.push(ref); }
+        }
+        const props = { ...r.props, refs: union };
+        return { ...r, props,
+          documentDates: resultCivilDates(props, "document"),
+          scrapDates: resultCivilDates(props, "scrap") };
       });
-  }
-
-  // Upsert edges (ON CONFLICT on the natural-key unique index)
-  if (edgeRows.length > 0) {
-    await db
-      .insert(graphEdges)
-      .values(
-        edgeRows.map((r) => ({
-          srcId: r.srcId,
-          dstId: r.dstId,
-          kind: r.kind,
-          props: r.props,
-        })),
-      )
-      .onConflictDoUpdate({
-        target: [graphEdges.srcId, graphEdges.dstId, graphEdges.kind],
-        set: {
-          props: sql`excluded.props`,
-        },
-      });
-  }
+      await tx
+        .insert(graphNodes)
+        .values(
+          effectiveRows.map((r) => ({
+            id: r.id, type: r.type, label: r.label, citySlug, props: r.props, sourceRef: r.sourceRef,
+            effectiveDocumentDates: r.documentDates, effectiveScrapDates: r.scrapDates,
+          })),
+        )
+        .onConflictDoUpdate({
+          target: [graphNodes.citySlug, graphNodes.id],
+          set: {
+            label: sql`excluded.label`,
+            type: sql`excluded.type`,
+            effectiveDocumentDates: sql`excluded.effective_document_dates`,
+            effectiveScrapDates: sql`excluded.effective_scrap_dates`,
+            // Citation-safety — the worker-live FRESHNESS path (exploitation.ts →
+            // this PURE upsert) has NONE of upsertGraphAtomic's gates (gate3 /
+            // materializeSeveredSources / completeness). A wholesale
+            // `props = excluded.props` would DROP an existing node's provenance refs
+            // (e.g. the projection-materialized citations) when a fresh re-detection
+            // re-emits the same node id with fewer/no refs. Instead: take the fresh
+            // detection's props but keep `props.refs` NON-REGRESSING — union
+            // existing ∪ incoming, deduped. When the existing node has no refs,
+            // behave exactly as before (take excluded.props verbatim). Legitimate ref
+            // removal remains the projection path's job (upsertGraphAtomic + gate3
+            // intendedRemovals), never this freshness upsert.
+            props: sql`
+              CASE
+                WHEN coalesce(${graphNodes.props} -> 'refs', '[]'::jsonb) = '[]'::jsonb
+                  THEN excluded.props
+                ELSE jsonb_set(
+                  excluded.props,
+                  '{refs}',
+                  (
+                    SELECT coalesce(jsonb_agg(DISTINCT e), '[]'::jsonb)
+                    FROM jsonb_array_elements(
+                      (${graphNodes.props} -> 'refs')
+                        || coalesce(excluded.props -> 'refs', '[]'::jsonb)
+                    ) AS e
+                  )
+                )
+              END
+            `,
+            sourceRef: sql`excluded.source_ref`,
+          },
+        });
+    }
+    await upsertEdgeRows(tx, citySlug, edgeRows);
+    // 6L1: record served signal content under the city lock; identical or
+    // community-only refreshes bump nothing.
+    await bumpGraphSourceRevision(tx, citySlug);
+  });
 
   return { nodeCount: nodeRows.length, edgeCount: edgeRows.length };
+}
+
+/** Upsert the edges of one city on `(city_slug, src_id, dst_id, kind)`. */
+async function upsertEdgeRows(tx: DbTx, citySlug: string, edgeRows: readonly EdgeRow[]): Promise<void> {
+  if (edgeRows.length === 0) return;
+  await tx
+    .insert(graphEdges)
+    .values(
+      edgeRows.map((r) => ({
+        citySlug,
+        srcId: r.srcId,
+        dstId: r.dstId,
+        kind: r.kind,
+        props: r.props,
+      })),
+    )
+    .onConflictDoUpdate({
+      target: [graphEdges.citySlug, graphEdges.srcId, graphEdges.dstId, graphEdges.kind],
+      set: { props: sql`excluded.props` },
+    });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Projection atomique par ville (anti preuves-fantômes + gate de complétude)
 // ─────────────────────────────────────────────────────────────────────────────
-
-/** Erreur sentinelle servant à rollbacker la transaction d'une ville régressée. */
-class GraphCompletenessAbort extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "GraphCompletenessAbort";
-  }
-}
 
 export interface UpsertAtomicResult {
   /** Nombre de nœuds projetés (présents dans le nouveau graphe). */
@@ -624,10 +1156,266 @@ export interface UpsertAtomicResult {
   deletedNodes: number;
   /** Nombre d'arêtes pendantes supprimées (référençant un nœud supprimé). */
   deletedEdges: number;
+  /** Arêtes de la ville absentes du nouveau graphe, supprimées (K7). */
+  deletedStaleEdges: number;
   /** true si la ville a été abortée (rollback) suite à une régression de preuves. */
   aborted: boolean;
-  /** Message d'alerte loggable quand aborted=true (ou skip cross-city). */
+  /** Message d'alerte loggable quand aborted=true. */
   reason?: string;
+  /** GH #817 — the plan read against the declared changes (declared mode only). */
+  declared?: DeclaredChangesReport;
+  /**
+   * GH #817 — declared mode, guards passed: the current PG rows of the declared nodes and
+   * the city edges the projection deletes, read before any write (rollback material).
+   */
+  declaredBaseline?: {
+    nodes: Array<{ id: string; type: string; label: string; props: unknown; sourceRef: string | null }>;
+    edges: Array<{ srcId: string; dstId: string; kind: string; props: unknown }>;
+  };
+  /** GH #817 — true when the projection ran in preview: every write was rolled back. */
+  preview?: boolean;
+}
+
+/** Erreur sentinelle servant à rollbacker la transaction d'une ville régressée. */
+export class GraphCompletenessAbort extends Error {
+  constructor(readonly result: UpsertAtomicResult) {
+    super(result.reason);
+    this.name = "GraphCompletenessAbort";
+  }
+}
+
+export interface ProjectCityOptions {
+  /**
+   * Node ids this projection deletes ON PURPOSE (removal-only tools such as
+   * purge-avis-bylaws). They are exempt from the business-property and
+   * source-ref guards — their disappearance is intended, not a silent data loss.
+   */
+  intendedRemovals?: ReadonlySet<string>;
+  /**
+   * Node ids of the city's CURRENT rows left out of the guard baseline: the
+   * city-key repair passes the rows proven to carry another city's content
+   * (spec K10/K11). Every other current row stays guarded. Default: none.
+   */
+  baselineExcludeIds?: ReadonlySet<string>;
+  /**
+   * GH #817 (spec §17) — declared mode: the projection deletes exactly
+   * `declared.removals` and may drop exactly `declared.propertyLosses`. A declaration
+   * absent from the plan, or a planned removal not declared, refuses the city before
+   * any write; gates 1, 2 and 3 run as usual with only the declared items exempt.
+   * Exclusive with `intendedRemovals` and `baselineExcludeIds` (throws).
+   */
+  declared?: DeclaredChanges;
+}
+
+const DELETE_CHUNK = 5000;
+
+/**
+ * The body of a city projection, inside the caller's transaction: per-city lock,
+ * guard baseline read AFTER the lock (K9), gates 1 and 3, upserts, city-scoped
+ * deletions (orphan nodes, their dangling edges, edges absent from the new graph),
+ * then gate 2 (completeness) on the projected state.
+ *
+ * Returns `{ aborted: true }` WITHOUT writing when gate 1 or 3 refuses. Throws
+ * `GraphCompletenessAbort` when gate 2 refuses, so the caller's transaction rolls
+ * back every write of the city.
+ */
+export async function projectCityInTransaction(
+  tx: DbTx,
+  projection: CityProjection,
+  options: ProjectCityOptions = {},
+): Promise<UpsertAtomicResult> {
+  const { citySlug, nodeRows, edgeRows } = projection;
+  const declared = options.declared;
+  // Declared mode guards the city's FULL current rows: an exemption source other than the
+  // declarations (removal-only `intendedRemovals`, repair `baselineExcludeIds`) would let an
+  // undeclared loss through (review SOL-853-01).
+  if (declared && options.intendedRemovals && options.intendedRemovals.size > 0) {
+    throw new Error("projectCityInTransaction: `declared` and `intendedRemovals` are exclusive");
+  }
+  if (declared && options.baselineExcludeIds && options.baselineExcludeIds.size > 0) {
+    throw new Error("projectCityInTransaction: `declared` and `baselineExcludeIds` are exclusive");
+  }
+  const intendedRemovals = declared?.removals ?? options.intendedRemovals ?? new Set<string>();
+  const acceptedPropertyLosses = declared?.propertyLosses ?? new Map<string, ReadonlySet<string>>();
+  const baselineExclude = options.baselineExcludeIds ?? new Set<string>();
+  const result: UpsertAtomicResult = {
+    nodeCount: nodeRows.length,
+    edgeCount: edgeRows.length,
+    deletedNodes: 0,
+    deletedEdges: 0,
+    deletedStaleEdges: 0,
+    aborted: false,
+  };
+
+  await lockCityGraph(tx, citySlug);
+
+  // Guard baseline: the city's current PG rows, read under the lock.
+  const currentRows = await tx
+    .select({ id: graphNodes.id, type: graphNodes.type, props: graphNodes.props })
+    .from(graphNodes)
+    .where(eq(graphNodes.citySlug, citySlug));
+  const baselineRows = currentRows
+    .filter((row) => !baselineExclude.has(row.id))
+    .map((row) => ({ id: row.id, type: row.type, props: (row.props ?? {}) as Record<string, unknown> }));
+  const completeBefore = countCompleteSignals(baselineRows, { ignoreProvisional: true });
+
+  // GH #817 — declared mode: every declaration must be in the plan BEFORE any exemption
+  // applies (a declared removal of a node the candidate keeps would otherwise hide its loss).
+  if (declared) {
+    result.declared = checkDeclaredChanges(
+      currentRows.map((row) => ({ id: row.id, props: (row.props ?? {}) as Record<string, unknown> })),
+      nodeRows,
+      declared,
+    );
+    if (result.declared.declaredNotInPlan.length > 0) {
+      return {
+        ...result,
+        aborted: true,
+        reason:
+          `declared change(s) absent from the plan for ${citySlug}: ` +
+          `${result.declared.declaredNotInPlan.join(", ")}; projection refused`,
+      };
+    }
+  }
+
+  const rowVerdict = evaluateRowGuards(citySlug, baselineRows, nodeRows, intendedRemovals, acceptedPropertyLosses);
+  if (rowVerdict.verdict === "refused") {
+    return { ...result, aborted: true, reason: rowVerdict.reason };
+  }
+
+  // Declared mode refuses EVERY other removal, including nodes without business property
+  // or source ref that gates 1 and 3 do not see.
+  if (result.declared && result.declared.undeclaredRemovals.length > 0) {
+    return {
+      ...result,
+      aborted: true,
+      reason:
+        `undeclared removal(s) for ${citySlug}: ${result.declared.undeclaredRemovals.join(", ")}; projection refused`,
+    };
+  }
+
+  // Declared mode: the PG rows the projection is about to delete or change, read before
+  // any write, for the job log (rollback material). Explicit columns: `created_at` is
+  // absent from the prod tables (drift, cf. 39-export-graph-nodes-job.yaml).
+  if (declared) {
+    const affectedIds = [...new Set([...declared.removals, ...declared.propertyLosses.keys()])];
+    const nodes = affectedIds.length > 0
+      ? await tx
+          .select({ id: graphNodes.id, type: graphNodes.type, label: graphNodes.label, props: graphNodes.props, sourceRef: graphNodes.sourceRef })
+          .from(graphNodes)
+          .where(and(eq(graphNodes.citySlug, citySlug), inArray(graphNodes.id, affectedIds)))
+      : [];
+    const keptEdgeKeys = new Set(edgeRows.map(edgeKey));
+    const edges = (
+      await tx
+        .select({ srcId: graphEdges.srcId, dstId: graphEdges.dstId, kind: graphEdges.kind, props: graphEdges.props })
+        .from(graphEdges)
+        .where(eq(graphEdges.citySlug, citySlug))
+    ).filter((e) => !keptEdgeKeys.has(edgeKey(e)) || declared.removals.has(e.srcId) || declared.removals.has(e.dstId));
+    result.declaredBaseline = { nodes, edges };
+  }
+
+  // 1. upsert nœuds sur (city_slug, id)
+  if (nodeRows.length > 0) {
+    await tx
+      .insert(graphNodes)
+      .values(
+        nodeRows.map((r) => ({
+          id: r.id, type: r.type, label: r.label, citySlug, props: r.props, sourceRef: r.sourceRef,
+          effectiveDocumentDates: r.documentDates, effectiveScrapDates: r.scrapDates,
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [graphNodes.citySlug, graphNodes.id],
+        set: {
+          label: sql`excluded.label`,
+          type: sql`excluded.type`,
+          props: sql`excluded.props`,
+          sourceRef: sql`excluded.source_ref`,
+          effectiveDocumentDates: sql`excluded.effective_document_dates`,
+          effectiveScrapDates: sql`excluded.effective_scrap_dates`,
+        },
+      });
+  }
+
+  // 2. upsert arêtes sur (city_slug, src_id, dst_id, kind)
+  await upsertEdgeRows(tx, citySlug, edgeRows);
+
+  // 3. SUPPRESSION des nœuds orphelins de CETTE ville, puis de leurs arêtes
+  //    pendantes — toujours bornées à la ville (jamais une autre ville).
+  const newNodeIds = nodeRows.map((r) => r.id);
+  const orphanCond =
+    newNodeIds.length > 0
+      ? and(eq(graphNodes.citySlug, citySlug), notInArray(graphNodes.id, newNodeIds))
+      : eq(graphNodes.citySlug, citySlug);
+  const orphanIds = (await tx.select({ id: graphNodes.id }).from(graphNodes).where(orphanCond)).map((r) => r.id);
+
+  if (orphanIds.length > 0) {
+    const danglingEdges = await tx
+      .delete(graphEdges)
+      .where(
+        and(
+          eq(graphEdges.citySlug, citySlug),
+          or(inArray(graphEdges.srcId, orphanIds), inArray(graphEdges.dstId, orphanIds)),
+        ),
+      )
+      .returning({ id: graphEdges.id });
+    result.deletedEdges = danglingEdges.length;
+
+    const deleted = await tx
+      .delete(graphNodes)
+      .where(and(eq(graphNodes.citySlug, citySlug), inArray(graphNodes.id, orphanIds)))
+      .returning({ id: graphNodes.id });
+    result.deletedNodes = deleted.length;
+  }
+
+  // 4. SUPPRESSION des arêtes de la ville absentes du nouveau graphe (K7) : la
+  //    projection réconcilie les arêtes comme les nœuds.
+  const newEdgeKeys = new Set(edgeRows.map(edgeKey));
+  const cityEdges = await tx
+    .select({ id: graphEdges.id, srcId: graphEdges.srcId, dstId: graphEdges.dstId, kind: graphEdges.kind })
+    .from(graphEdges)
+    .where(eq(graphEdges.citySlug, citySlug));
+  const staleEdgeIds = cityEdges.filter((e) => !newEdgeKeys.has(edgeKey(e))).map((e) => e.id);
+  for (let i = 0; i < staleEdgeIds.length; i += DELETE_CHUNK) {
+    const chunk = staleEdgeIds.slice(i, i + DELETE_CHUNK);
+    const removed = await tx
+      .delete(graphEdges)
+      .where(and(eq(graphEdges.citySlug, citySlug), inArray(graphEdges.id, chunk)))
+      .returning({ id: graphEdges.id });
+    result.deletedStaleEdges += removed.length;
+  }
+
+  // 5. GATE DE COMPLÉTUDE : signaux complets APRÈS (état projeté, dans la
+  //    transaction) comparés à AVANT (baseline lue sous le verrou).
+  const afterSignalRows = await tx
+    .select({ type: graphNodes.type, props: graphNodes.props })
+    .from(graphNodes)
+    .where(and(eq(graphNodes.citySlug, citySlug), inArray(graphNodes.type, ["Signal", "DesignationEvent"])));
+  const completeAfter = countCompleteSignals(
+    afterSignalRows.map((r) => ({ type: r.type, props: (r.props ?? {}) as Record<string, unknown> })),
+    { ignoreProvisional: true },
+  );
+  if (completeAfter < completeBefore) {
+    // Annule TOUTE la transaction de cette ville (upsert + suppressions).
+    throw new GraphCompletenessAbort({
+      ...result,
+      deletedNodes: 0,
+      deletedEdges: 0,
+      deletedStaleEdges: 0,
+      aborted: true,
+      reason:
+        `régression de preuves pour ${citySlug} : signaux complets ` +
+        `${completeBefore} → ${completeAfter} (rollback, projection ignorée)`,
+    });
+  }
+
+  // 6L1: applied projections only (guard refusals return earlier, preview
+  // and completeness aborts roll back). Content-identical rewrites bump
+  // nothing.
+  await bumpGraphSourceRevision(tx, citySlug);
+
+  return result;
 }
 
 /**
@@ -635,34 +1423,28 @@ export interface UpsertAtomicResult {
  *
  * Contrairement à `upsertGraph` (upsert pur, conserve indéfiniment les nœuds
  * disparus → « preuves fantômes »), cette variante exécute dans UNE transaction
- * par ville :
- *   1. upsert des nœuds/arêtes présents (conserve l'existant, idempotent) ;
- *   2. SUPPRESSION des nœuds de cette `city_slug` ABSENTS du nouveau graphe ;
- *   3. SUPPRESSION des arêtes devenues pendantes (référençant un nœud qu'on vient
- *      de supprimer) et qui ne sont pas dans le nouveau graphe ;
- *   4. GATE DE PROPRIÉTÉS MÉTIER : si une clé existante sous
- *      `props.properties` disparaît pour un nœud, la ville est refusée avant
- *      toute écriture ;
- *   5. GATE DE COMPLÉTUDE : si le nombre de signaux « complets » (Signal/
- *      DesignationEvent avec ref citation+rawRef) APRÈS < AVANT, la transaction
- *      est ABORTÉE (rollback). On n'écrase JAMAIS une citation/rawRef présente
- *      par du vide ; en cas de régression on aborte la ville (le plus sûr).
- *
- * Cas `citySlug === null` (nœuds cross-city/globaux) : AUCUNE suppression n'est
- * effectuée (impossible de scoper sûrement la suppression sans risquer d'effacer
- * des nœuds d'autres villes) — on se contente d'un upsert pur, comme `upsertGraph`.
+ * par ville, sous le verrou de la ville (K9) :
+ *   1. GATE DE PROPRIÉTÉS MÉTIER et GATE DE PROVENANCE (docSha), évaluées sur
+ *      l'état PG lu sous le verrou : refus avant toute écriture ;
+ *   2. upsert des nœuds sur (city_slug, id) et des arêtes sur
+ *      (city_slug, src_id, dst_id, kind) — GH #812 : un id n'est unique que dans
+ *      une ville, une autre ville n'est jamais touchée ;
+ *   3. SUPPRESSION des nœuds de cette ville ABSENTS du nouveau graphe, de leurs
+ *      arêtes pendantes, et des arêtes de la ville absentes du nouveau graphe ;
+ *   4. GATE DE COMPLÉTUDE : si le nombre de signaux « complets » APRÈS < AVANT,
+ *      la transaction est ABORTÉE (rollback).
  *
  * La fonction NE throw PAS en cas d'abort (les autres villes doivent continuer) :
  * elle retourne `{ aborted: true, reason }`. Elle peut throw sur erreur DB
  * inattendue (laissée remonter à l'appelant pour comptage `errors`).
  *
  * @param db       Drizzle database handle
- * @param citySlug City scope injecté sur chaque nœud (null = cross-city → pas de suppression)
+ * @param citySlug City whose graph this is
  * @param graphJson Objet brut (validé via graphifyGraphSchema)
  */
 export async function upsertGraphAtomic(
   db: Database,
-  citySlug: string | null,
+  citySlug: string,
   graphJson: unknown,
   /**
    * Node ids this projection deletes ON PURPOSE (removal-only tools such as
@@ -671,193 +1453,49 @@ export async function upsertGraphAtomic(
    * OTHER node stays guarded. Default empty = current strict behaviour.
    */
   intendedRemovals: ReadonlySet<string> = new Set(),
+  /**
+   * GH #817 (spec §17) — `declared`: declared mode (see `ProjectCityOptions.declared`);
+   * `preview`: run the whole projection, guards included, then roll it back and return
+   * its result with `preview: true`. Both absent = unchanged behaviour.
+   */
+  options: { declared?: DeclaredChanges; preview?: boolean } = {},
 ): Promise<UpsertAtomicResult> {
-  const parsed = graphifyGraphSchema.parse(graphJson);
-  const links = [...(parsed.links ?? []), ...(parsed.edges ?? [])];
-
-  const nodeRows = mergeNodeRows(parsed.nodes.map((n) => buildNodeRow(n, citySlug)));
-  const edgeRows = mergeEdgeRows(links.map(buildEdgeRow));
-  const newNodeIds = nodeRows.map((r) => r.id);
-
-  // Cas cross-city : upsert pur, aucune suppression (impossible de scoper sûrement).
-  if (citySlug === null) {
-    const base = await upsertGraph(db, citySlug, graphJson);
-    return {
-      nodeCount: base.nodeCount,
-      edgeCount: base.edgeCount,
-      deletedNodes: 0,
-      deletedEdges: 0,
-      aborted: false,
-      reason: "cross-city (citySlug=null) : upsert pur sans suppression",
-    };
-  }
-
-  let result: UpsertAtomicResult = {
-    nodeCount: nodeRows.length,
-    edgeCount: edgeRows.length,
-    deletedNodes: 0,
-    deletedEdges: 0,
-    aborted: false,
-  };
-
-  // Compte des signaux complets AVANT projection (état PG actuel de la ville),
-  // mesuré hors-transaction pour servir de référence au gate de non-régression.
-  const beforeRows = await db
-    .select({ id: graphNodes.id, type: graphNodes.type, props: graphNodes.props })
-    .from(graphNodes)
-    .where(eq(graphNodes.citySlug, citySlug));
-  const completeBefore = countCompleteSignals(
-    beforeRows.map((r) => ({
-      type: r.type,
-      props: (r.props ?? {}) as Record<string, unknown>,
-    })),
-    { ignoreProvisional: true },
+  const projection = prepareCityProjection(citySlug, graphJson);
+  // §521-ét observability (gates b/c/d): emit the denominators + closed-enumeration shrinkage
+  // counter UNCONDITIONALLY (even at zero) so "ran, 0 to do" ≠ "step never ran"; a high
+  // `materialized` rate signals a graphify producer gap to fix upstream.
+  const severedSource = projection.severedSource;
+  console.info(
+    `[graph-store] severed-source materialization ${citySlug}: ` +
+      `raisedSignals=${severedSource.raisedSignals} withSourcedEvent=${severedSource.withSourcedEvent} ` +
+      `alreadySourced=${severedSource.alreadySourced} materialized=${severedSource.materialized} ` +
+      `skipped=${JSON.stringify(severedSource.skipped)}`,
   );
 
-  const propertyRegressions = findMissingBusinessProperties(
-    beforeRows.map((row) => ({ id: row.id, props: (row.props ?? {}) as Record<string, unknown> })),
-    nodeRows,
-    citySlug,
-    intendedRemovals,
-  );
-  if (propertyRegressions.length > 0) {
-    const details = propertyRegressions
-      .map(({ nodeId, missingKeys }) => `${nodeId}: ${missingKeys.join(", ")}`)
-      .join("; ");
-    return {
-      ...result,
-      aborted: true,
-      reason:
-        `business-property regression for ${citySlug}: ` +
-        `existing values would disappear or degrade (${details}); projection refused`,
-    };
-  }
-
+  const cityOptions: ProjectCityOptions = options.declared ? { intendedRemovals, declared: options.declared } : { intendedRemovals };
   try {
-    await db.transaction(async (tx) => {
-      // 1. upsert nœuds (ON CONFLICT pk = id)
-      if (nodeRows.length > 0) {
-        await tx
-          .insert(graphNodes)
-          .values(
-            nodeRows.map((r) => ({
-              id: r.id,
-              type: r.type,
-              label: r.label,
-              citySlug: r.citySlug,
-              props: r.props,
-              sourceRef: r.sourceRef,
-            })),
-          )
-          .onConflictDoUpdate({
-            target: graphNodes.id,
-            set: {
-              label: sql`excluded.label`,
-              type: sql`excluded.type`,
-              props: sql`excluded.props`,
-              sourceRef: sql`excluded.source_ref`,
-            },
-          });
-      }
-
-      // 2. upsert arêtes (ON CONFLICT clé naturelle src_id,dst_id,kind)
-      if (edgeRows.length > 0) {
-        await tx
-          .insert(graphEdges)
-          .values(
-            edgeRows.map((r) => ({
-              srcId: r.srcId,
-              dstId: r.dstId,
-              kind: r.kind,
-              props: r.props,
-            })),
-          )
-          .onConflictDoUpdate({
-            target: [graphEdges.srcId, graphEdges.dstId, graphEdges.kind],
-            set: { props: sql`excluded.props` },
-          });
-      }
-
-      // 3. SUPPRESSION des nœuds orphelins de CETTE ville (jamais les null, jamais
-      //    une autre ville). Récupère d'abord leurs ids pour purger leurs arêtes.
-      const orphanCond =
-        newNodeIds.length > 0
-          ? and(eq(graphNodes.citySlug, citySlug), notInArray(graphNodes.id, newNodeIds))
-          : eq(graphNodes.citySlug, citySlug);
-
-      const orphanRows = await tx
-        .select({ id: graphNodes.id })
-        .from(graphNodes)
-        .where(orphanCond);
-      const orphanIds = orphanRows.map((r) => r.id);
-
-      if (orphanIds.length > 0) {
-        // 4. SUPPRESSION des arêtes pendantes : src_id OU dst_id pointe vers un
-        //    nœud orphelin qu'on supprime. Prudence : on ne touche QUE celles-là.
-        const danglingEdges = await tx
-          .delete(graphEdges)
-          .where(
-            or(
-              inArray(graphEdges.srcId, orphanIds),
-              inArray(graphEdges.dstId, orphanIds),
-            ),
-          )
-          .returning({ id: graphEdges.id });
-        result.deletedEdges = danglingEdges.length;
-
-        const deleted = await tx
-          .delete(graphNodes)
-          .where(
-            and(eq(graphNodes.citySlug, citySlug), inArray(graphNodes.id, orphanIds)),
-          )
-          .returning({ id: graphNodes.id });
-        result.deletedNodes = deleted.length;
-      }
-
-      // 5. GATE DE COMPLÉTUDE : compte les signaux complets APRÈS projection
-      //    (état projeté, dans la transaction) et compare à AVANT (count calculé
-      //    sur l'état PG d'origine, hors transaction). Si APRÈS < AVANT → rollback.
-      const afterSignalRows = await tx
-        .select({ type: graphNodes.type, props: graphNodes.props })
-        .from(graphNodes)
-        .where(
-          and(
-            eq(graphNodes.citySlug, citySlug),
-            inArray(graphNodes.type, ["Signal", "DesignationEvent"]),
-          ),
-        );
-      const completeAfter = countCompleteSignals(
-        afterSignalRows.map((r) => ({
-          type: r.type,
-          props: (r.props ?? {}) as Record<string, unknown>,
-        })),
-        { ignoreProvisional: true },
-      );
-
-      if (completeAfter < completeBefore) {
-        result = {
-          ...result,
-          deletedNodes: 0,
-          deletedEdges: 0,
-          aborted: true,
-          reason:
-            `régression de preuves pour ${citySlug} : signaux complets ` +
-            `${completeBefore} → ${completeAfter} (rollback, projection ignorée)`,
-        };
-        // Annule TOUTE la transaction de cette ville (upsert + suppressions).
-        throw new GraphCompletenessAbort(result.reason!);
-      }
+    return await db.transaction(async (tx) => {
+      const result = await projectCityInTransaction(tx, projection, cityOptions);
+      if (options.preview) throw new ProjectionPreviewRollback(result);
+      return result;
     });
   } catch (err) {
     if (err instanceof GraphCompletenessAbort) {
       // Abort attendu : la transaction a été rollbackée, on retourne le résultat
       // marqué aborted sans propager (les autres villes continuent).
-      return result;
+      return options.preview ? { ...err.result, preview: true } : err.result;
     }
+    if (err instanceof ProjectionPreviewRollback) return { ...err.result, preview: true };
     throw err;
   }
+}
 
-  return result;
+/** Sentinel rolling back a preview projection (GH #817) once its result is known. */
+class ProjectionPreviewRollback extends Error {
+  constructor(readonly result: UpsertAtomicResult) {
+    super("projection preview: rolled back");
+    this.name = "ProjectionPreviewRollback";
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -871,27 +1509,30 @@ export interface Neighbor {
 }
 
 /**
- * All edges incident on `nodeId` (outgoing + incoming), with the connected
- * node record attached. Empty array when the node has no edges.
+ * All edges of `citySlug` incident on node `(citySlug, nodeId)` (outgoing +
+ * incoming), with the connected node record of the same city attached. Empty
+ * array when the node has no edges. A node id alone is ambiguous across cities
+ * (GH #812), so the city is required.
  *
  * Fix N+1 : les nœuds voisins sont chargés en une seule requête `inArray`
  * plutôt qu'un SELECT par arête.
  */
 export async function queryNeighbors(
-  db: Database,
+  db: GraphReader,
+  citySlug: string,
   nodeId: string,
 ): Promise<Neighbor[]> {
   // Outgoing edges (nodeId → dst)
   const outEdges = await db
     .select()
     .from(graphEdges)
-    .where(eq(graphEdges.srcId, nodeId));
+    .where(and(eq(graphEdges.citySlug, citySlug), eq(graphEdges.srcId, nodeId)));
 
   // Incoming edges (src → nodeId)
   const inEdges = await db
     .select()
     .from(graphEdges)
-    .where(eq(graphEdges.dstId, nodeId));
+    .where(and(eq(graphEdges.citySlug, citySlug), eq(graphEdges.dstId, nodeId)));
 
   // Collect all neighbour ids to fetch in a single round-trip.
   const neighbourIds = [
@@ -901,11 +1542,11 @@ export async function queryNeighbors(
 
   if (neighbourIds.length === 0) return [];
 
-  // Single query for all neighbour nodes (replaces the per-edge SELECT).
+  // Single query for all neighbour nodes of the same city.
   const neighbourNodes = await db
     .select()
     .from(graphNodes)
-    .where(inArray(graphNodes.id, neighbourIds));
+    .where(and(eq(graphNodes.citySlug, citySlug), inArray(graphNodes.id, neighbourIds)));
 
   const nodeMap = new Map(neighbourNodes.map((n) => [n.id, n]));
 
@@ -930,16 +1571,16 @@ export interface Subgraph {
   // consommateur (nodeFromDb/edgeFromDb/routes/enrichment) et la colonne peut
   // être absente sur certains déploiements (drift schema OVH). On ne
   // sélectionne donc que les colonnes réellement lues.
-  nodes: Omit<typeof graphNodes.$inferSelect, "createdAt">[];
+  nodes: Omit<typeof graphNodes.$inferSelect, "createdAt" | "effectiveDocumentDates" | "effectiveScrapDates">[];
   edges: Omit<typeof graphEdges.$inferSelect, "createdAt">[];
 }
 
 /**
- * Return all nodes tagged with `citySlug` plus all edges where BOTH endpoints
- * are in that city node set.
+ * Return all nodes of `citySlug` plus the edges of that city whose BOTH
+ * endpoints are nodes of the city.
  */
 export async function subgraphForCity(
-  db: Database,
+  db: GraphReader,
   citySlug: string,
 ): Promise<Subgraph> {
   const nodes = await db
@@ -960,24 +1601,19 @@ export async function subgraphForCity(
 
   const nodeIds = new Set(nodes.map((n) => n.id));
 
-  // Pull all edges where src is in the city set; filter dstId in application
-  // layer (avoids a large IN clause for small graphs).
-  const candidateEdges = await db
+  const cityEdges = await db
     .select({
       id: graphEdges.id,
+      citySlug: graphEdges.citySlug,
       srcId: graphEdges.srcId,
       dstId: graphEdges.dstId,
       kind: graphEdges.kind,
       props: graphEdges.props,
     })
     .from(graphEdges)
-    .where(
-      or(
-        ...Array.from(nodeIds).map((id) => eq(graphEdges.srcId, id)),
-      ),
-    );
+    .where(eq(graphEdges.citySlug, citySlug));
 
-  const edges = candidateEdges.filter((e) => nodeIds.has(e.dstId));
+  const edges = cityEdges.filter((e) => nodeIds.has(e.srcId) && nodeIds.has(e.dstId));
 
   return { citySlug, nodes, edges };
 }
@@ -990,7 +1626,9 @@ export async function subgraphForCity(
  * Merged subgraph for all cities in an MRC.
  *
  * Queries QC_MUNICIPALITIES to resolve which city slugs belong to `mrc`, then
- * fetches all nodes + intra-MRC edges in a single pass.
+ * fetches all nodes + intra-city edges in a single pass. Two cities of the MRC
+ * can hold the same node id: a node is identified by `(citySlug, id)` and every
+ * edge carries its `citySlug` (GH #812).
  */
 export interface MrcSubgraph {
   mrc: string;
@@ -999,15 +1637,20 @@ export interface MrcSubgraph {
   edges: (typeof graphEdges.$inferSelect)[];
 }
 
+/** Key of a node across cities. */
+export function cityNodeKey(citySlug: string, id: string): string {
+  return `${citySlug}\u0000${id}`;
+}
+
 /**
- * Return all graph nodes whose citySlug belongs to `mrc`, plus all edges where
- * BOTH endpoints are in that MRC node set.
+ * Return all graph nodes whose citySlug belongs to `mrc`, plus the edges of
+ * those cities whose BOTH endpoints are nodes of the edge's city.
  *
  * Returns empty nodes/edges (not an error) when no data has been ingested for
  * any city in the requested MRC.
  */
 export async function subgraphForMrc(
-  db: Database,
+  db: GraphReader,
   mrc: string,
 ): Promise<MrcSubgraph> {
   // Resolve all city slugs that belong to this MRC (case-sensitive match on
@@ -1030,17 +1673,17 @@ export async function subgraphForMrc(
     return { mrc, citySlugs, nodes: [], edges: [] };
   }
 
-  const nodeIds = new Set(nodes.map((n) => n.id));
-  const nodeIdList = Array.from(nodeIds);
+  const nodeKeys = new Set(nodes.map((n) => cityNodeKey(n.citySlug, n.id)));
 
-  // Fetch candidate edges where srcId is in the MRC node set.
   const candidateEdges = await db
     .select()
     .from(graphEdges)
-    .where(inArray(graphEdges.srcId, nodeIdList));
+    .where(inArray(graphEdges.citySlug, citySlugs));
 
-  // Keep only edges where both endpoints are inside the MRC node set.
-  const edges = candidateEdges.filter((e) => nodeIds.has(e.dstId));
+  // Keep only edges whose endpoints are both nodes of the edge's city.
+  const edges = candidateEdges.filter(
+    (e) => nodeKeys.has(cityNodeKey(e.citySlug, e.srcId)) && nodeKeys.has(cityNodeKey(e.citySlug, e.dstId)),
+  );
 
   return { mrc, citySlugs, nodes, edges };
 }
@@ -1598,87 +2241,9 @@ export interface GraphSignalProjectionRow {
   sourceRef: string | null;
 }
 
-export interface GraphSignalDateRange {
-  dateFrom?: string;
-  dateTo?: string;
-}
-
-const SIGNAL_DATE_KEYS = [
-  "etapeDate",
-  "etape_date",
-  "meetingDate",
-  "meeting_date",
-  "documentDate",
-  "date",
-] as const;
-
-function signalRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-function parseServerSignalDate(value: string): Date | null {
-  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
-  if (dateOnly) {
-    const year = Number(dateOnly[1]);
-    const month = Number(dateOnly[2]);
-    const day = Number(dateOnly[3]);
-    const parsed = new Date(year, month - 1, day);
-    return parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day
-      ? parsed
-      : null;
-  }
-
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-}
-
-function parseServerSignalBoundary(value: string, endOfDay: boolean): Date | null {
-  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
-  if (!dateOnly) return parseServerSignalDate(value);
-
-  const year = Number(dateOnly[1]);
-  const month = Number(dateOnly[2]);
-  const day = Number(dateOnly[3]);
-  const parsed = new Date(year, month - 1, day, endOfDay ? 23 : 0, endOfDay ? 59 : 0, endOfDay ? 59 : 0, endOfDay ? 999 : 0);
-  return parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day
-    ? parsed
-    : null;
-}
-
-/**
- * Server mirror of the client signal date lens. Keep the key list and
- * properties-before-root precedence synchronized with signal-date-filter.ts.
- * graph_nodes has no created_at column on OVH, so the only server fallback is
- * props.publishedAt; createdAt is intentionally unavailable and treated as null.
- */
-export function serverSignalEtapeDate(props: unknown): Date | null {
-  const root = signalRecord(props);
-  const nested = signalRecord(root.properties);
-  for (const record of [nested, root]) {
-    for (const key of SIGNAL_DATE_KEYS) {
-      const value = record[key];
-      if (typeof value === "string" && value.trim() !== "") return parseServerSignalDate(value);
-    }
-  }
-
-  const publishedAt = root.publishedAt;
-  return typeof publishedAt === "string" && publishedAt.trim() !== ""
-    ? parseServerSignalDate(publishedAt)
-    : null;
-}
-
-function isSignalInDateRange(props: unknown, range?: GraphSignalDateRange): boolean {
-  if (!range?.dateFrom && !range?.dateTo) return true;
-
-  const date = serverSignalEtapeDate(props);
-  // A bounded window cannot place a row with no extractable, parseable date.
-  if (!date) return false;
-
-  const lower = range.dateFrom ? parseServerSignalBoundary(range.dateFrom, false) : null;
-  const upper = range.dateTo ? parseServerSignalBoundary(range.dateTo, true) : null;
-  return (!lower || date >= lower) && (!upper || date <= upper);
+export interface GraphSignalDateRange extends DocumentDateWindow {
+  excludePiia?: boolean;
+  excludeDerogations?: boolean;
 }
 
 export interface CitySignalCounts {
@@ -1686,12 +2251,24 @@ export interface CitySignalCounts {
   signalCount: number;
   subsetCounts: Record<SubsetKey, number>;
   vivierV2Counts: ReturnType<typeof computeVivierV2>["counts"];
+  /**
+   * B Filtre cube (`@radar/domain` filtre-cube): count per combination of the
+   * Zonage / Résidentiel / Précoce axes and the PIIA / dérogation exclusions,
+   * over the date-scoped, non-discarded B universe. It never depends on the
+   * `excludePiia` / `excludeDerogations` query flags, so the client can derive
+   * the Filtre dropdown counts for any Filtre state.
+   */
+  filtreCube: VivierFiltreCube;
+  /** Full date-scoped population, including archives; visible counters above exclude them. */
+  filtreCubesByClassement?: import("@radar/domain").VivierFiltreCubesByClassement;
 }
 
 /** Aggregate one projection in both rails. Pure so A/B parity is testable. */
 export function aggregateGraphSignalProjectionRows(
   rows: readonly GraphSignalProjectionRow[],
   dateRange?: GraphSignalDateRange,
+  classement?: ReadonlyMap<DiscardedSignalKey, keyof import("@radar/domain").VivierFiltreCubesByClassement>,
+  discarded?: ReadonlySet<DiscardedSignalKey>,
 ): CitySignalCounts[] {
   function emptySubsetCounts(): Record<SubsetKey, number> {
     const out = {} as Record<SubsetKey, number>;
@@ -1702,24 +2279,53 @@ export function aggregateGraphSignalProjectionRows(
   const byCity = new Map<string, {
     signalCount: number;
     subsetCounts: Record<SubsetKey, number>;
-    signals: VivierSignalInput[];
+    classifications: VivierV2[];
+    filtreCube: VivierFiltreCube;
+    filtreCubesByClassement: import("@radar/domain").VivierFiltreCubesByClassement;
     legacySignals: VivierSignalInput[];
     bPrimeEligibleSignals: VivierSignalInput[];
   }>();
 
   for (const row of rows) {
     if (!row.citySlug) continue;
-    if (!isSignalInDateRange(row.props, dateRange)) continue;
+    if (!matchesDocumentDateWindow(row.props, dateRange)) continue;
+    const key = discardedSignalKey(row.citySlug, row.type, row.id);
+    // Legacy reads must not create cities from discarded-only populations.
+    // Class-aware reads still need those rows for archive relevance facets.
+    if (!classement && discarded?.has(key)) continue;
+    // One vivier_v2 classification per row, shared by the B display
+    // exclusions, the Filtre cube and the vivier counts (what computeVivierV2
+    // would recompute from the same row).
+    const classification = classifyGraphNodeVivierV2({ ...row, category: row.category ?? null,
+      description: row.description ?? null, etapeAnnote: row.etapeAnnote ?? null });
+    const displayNode = { label: row.label, description: row.description ?? null,
+      props: (row.props ?? {}) as Record<string, unknown>, classification };
+    // B display exclusions only gate the B (vivier_v2) path, exactly like the
+    // client detail; legacy A counts keep the full date-scoped projection.
+    const hiddenInB = (dateRange?.excludePiia || dateRange?.excludeDerogations)
+      ? isHiddenByVivierBExclusions(displayNode, {
+        piiaSansProjetResidentiel: dateRange.excludePiia === true,
+        derogationsMineures: dateRange.excludeDerogations === true,
+      })
+      : false;
     if (!byCity.has(row.citySlug)) {
       byCity.set(row.citySlug, {
         signalCount: 0,
         subsetCounts: emptySubsetCounts(),
-        signals: [],
+        classifications: [],
+        filtreCube: {},
+        filtreCubesByClassement: { pertinent: {}, a_surveiller: {}, non_classe: {}, ecarte: {} },
         legacySignals: [],
         bPrimeEligibleSignals: [],
       });
     }
     const entry = byCity.get(row.citySlug)!;
+    // Relevance facets cover every class, including targets absent from detail.
+    if (classement) {
+      const classe = classement.get(key) ?? "non_classe";
+      addToVivierFiltreCube(entry.filtreCubesByClassement[classe], displayNode);
+    }
+    if (discarded?.has(key)) continue;
     entry.signalCount += 1;
     const signal: VivierSignalInput = {
       id: row.id,
@@ -1733,7 +2339,8 @@ export function aggregateGraphSignalProjectionRows(
       props: row.props,
       sourceRef: row.sourceRef,
     };
-    entry.signals.push(signal);
+    if (!hiddenInB) entry.classifications.push(classification);
+    addToVivierFiltreCube(entry.filtreCube, displayNode);
 
     // Legacy A (z|m|p) is derived from the full projection. B′ only gates
     // the new residential axis `r`; it must not rewrite legacy membership.
@@ -1774,22 +2381,40 @@ export function aggregateGraphSignalProjectionRows(
       }
     }
 
-    const v2 = computeVivierV2(data.signals);
     return {
       citySlug,
       signalCount: data.signalCount,
       subsetCounts: data.subsetCounts,
-      vivierV2Counts: v2.counts,
+      vivierV2Counts: countVivierClassifications(data.classifications),
+      filtreCube: data.filtreCube,
+      ...(classement ? { filtreCubesByClassement: data.filtreCubesByClassement } : {}),
     };
   });
+}
+
+export interface ListCitiesWithSignalNodesOptions {
+  /** Native discard keys; excluded from visible counters, retained in class cubes. */
+  discarded?: ReadonlySet<DiscardedSignalKey>;
+  classement?: ReadonlyMap<DiscardedSignalKey, keyof import("@radar/domain").VivierFiltreCubesByClassement>;
+}
+
+/** SQL window predicate on the materialized dates (#872); JS re-checks. */
+export function effectiveDateWindowCondition(dateRange?: GraphSignalDateRange) {
+  if (!dateRange?.dateFrom && !dateRange?.dateTo) return undefined;
+  const col = dateRange.dateBasis === "scrap" ? graphNodes.effectiveScrapDates : graphNodes.effectiveDocumentDates;
+  const from = dateRange.dateFrom ?? null;
+  const to = dateRange.dateTo ?? null;
+  return sql`EXISTS (SELECT 1 FROM unnest(${col}) AS d WHERE (${from}::text IS NULL OR d >= ${from}) AND (${to}::text IS NULL OR d <= ${to}))`;
 }
 
 export async function listCitiesWithSignalNodes(
   db: Database,
   dateRange?: GraphSignalDateRange,
+  options: ListCitiesWithSignalNodesOptions = {},
 ): Promise<CitySignalCounts[]> {
   // One row per individual signal node (no count grouping in SQL) so both
   // contracts are derived from the same source projection.
+  const windowCondition = effectiveDateWindowCondition(dateRange);
   const rows = await db
     .select({
       id: graphNodes.id,
@@ -1809,10 +2434,11 @@ export async function listCitiesWithSignalNodes(
       and(
         inArray(graphNodes.type, ["Signal", "DesignationEvent"]),
         isNotNull(graphNodes.citySlug),
+        ...(windowCondition ? [windowCondition] : []),
       ),
     );
 
-  return aggregateGraphSignalProjectionRows(rows, dateRange);
+  return aggregateGraphSignalProjectionRows(rows, dateRange, options.classement, options.discarded);
 }
 
 /**
@@ -1822,9 +2448,19 @@ export async function listCitiesWithSignalNodes(
 export async function getSignalNodesForCity(
   db: Database,
   citySlug: string,
-): Promise<Array<typeof graphNodes.$inferSelect>> {
+): Promise<Array<Omit<typeof graphNodes.$inferSelect, "effectiveDocumentDates" | "effectiveScrapDates">>> {
+  // Card reads never consume the materialized SQL-window columns (#872);
+  // selecting them would inflate every detail payload for no reader.
   return db
-    .select()
+    .select({
+      id: graphNodes.id,
+      type: graphNodes.type,
+      label: graphNodes.label,
+      citySlug: graphNodes.citySlug,
+      props: graphNodes.props,
+      sourceRef: graphNodes.sourceRef,
+      createdAt: graphNodes.createdAt,
+    })
     .from(graphNodes)
     .where(
       and(

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { RawDocumentRecordSchema, rawMetaKey } from "@radar/sources";
+import { RawDocumentRecordSchema, rawMetaKey, resolveDocumentDate, type DocumentDate } from "@radar/sources";
 import { isMissingObjectError } from "../../storage/s3-object-store.js";
 
 import type { ObjectReader } from "../../storage/object-store.js";
@@ -193,6 +193,7 @@ export function geoKeyCandidates(
 }
 
 export interface DocumentMetadata {
+  readonly documentDate: DocumentDate;
   readonly rawRef: string;
   readonly docSha: string;
   readonly sourceUrl: string;
@@ -237,27 +238,30 @@ export function apiDocumentUrl(rawRef: string): string {
 export async function loadDocumentMetadata(
   store: ObjectReader,
   rawRef: string,
+  signal?: AbortSignal,
 ): Promise<DocumentMetadata | null> {
   const normalizedRawRef = normalizeRawRef(rawRef);
-  if (!normalizedRawRef) return null;
+  if (!normalizedRawRef || signal?.aborted) return null;
 
-  const head = await store.head(rawMetaKey(normalizedRawRef));
-  if (!head) return null;
+  const head = await store.head(rawMetaKey(normalizedRawRef), { signal });
+  if (!head || signal?.aborted) return null;
 
   const parsed = RawDocumentRecordSchema.safeParse(
-    tryParseJson(await store.get(rawMetaKey(normalizedRawRef))),
+    tryParseJson(await store.get(rawMetaKey(normalizedRawRef), { signal })),
   );
   if (!parsed.success) return null;
 
   const record = parsed.data;
+  const documentDate = resolveDocumentDate(record);
   return {
     rawRef: record.storageKey,
     docSha: record.sha256,
     sourceUrl: record.sourceUrl,
     contentType: record.contentType,
     fetchedAt: record.fetchedAt,
+    documentDate,
     ...(record.title !== undefined ? { title: record.title } : {}),
-    ...(record.publishedAt !== undefined ? { publishedAt: record.publishedAt } : {}),
+    ...(documentDate.status === "known" ? { publishedAt: documentDate.value } : {}),
   };
 }
 
@@ -279,10 +283,10 @@ export async function loadDocumentMetadata(
  */
 export async function findDocumentMetadata(
   store: ObjectReader,
-  params: { rawRef?: string; docSha?: string },
+  params: { rawRef?: string; docSha?: string; signal?: AbortSignal },
 ): Promise<DocumentMetadata | null> {
   if (!params.rawRef) return null;
-  return loadDocumentMetadata(store, params.rawRef);
+  return loadDocumentMetadata(store, params.rawRef, params.signal);
 }
 
 /**
