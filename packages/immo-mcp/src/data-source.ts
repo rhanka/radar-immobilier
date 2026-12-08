@@ -215,8 +215,9 @@ export class HttpDataSource implements ImmoDataSource {
 
   private notWired(endpoint: string): never {
     throw new Error(
-      `not_wired:http_data_source ${endpoint} base=${this.baseUrl} ` +
-        "(only search_signals is wired to the real radar API in this seam)",
+      `not_wired:http_data_source ${endpoint} ` +
+        "(only search_signals is wired to the real radar API in this seam; " +
+        "for PV documents use get_pv_pdf, for zoning events use query_zoning_events)",
     );
   }
 
