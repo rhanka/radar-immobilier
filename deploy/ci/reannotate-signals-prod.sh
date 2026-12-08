@@ -12,6 +12,8 @@ SINCE_DAYS="${REANNOTATION_SINCE_DAYS:-30}"
 TEMPLATE_PATH="${TEMPLATE_PATH:-$ROOT/deploy/ci/reannotate-signals-prod.tmpl.yaml}"
 WAIT_SECONDS="${REANNOTATION_WAIT_SECONDS:-19800}"
 POLL_SECONDS="${REANNOTATION_POLL_SECONDS:-15}"
+FALLBACK_MAX_DOCUMENTS="${REFRESH_FALLBACK_MAX_DOCUMENTS-10}"
+FALLBACK_CONCURRENCY="${REFRESH_FALLBACK_CONCURRENCY-1}"
 
 [[ "$NAMESPACE" == "radar-immobilier" ]] \
   || { echo "::error::Refusing non-prod namespace '${NAMESPACE}'" >&2; exit 1; }
@@ -21,7 +23,14 @@ case "$MODE" in
 esac
 [[ "$SINCE_DAYS" =~ ^[0-9]+$ ]] && (( SINCE_DAYS >= 1 && SINCE_DAYS <= 365 )) \
   || { echo "::error::REANNOTATION_SINCE_DAYS must be an integer 1..365 (got '${SINCE_DAYS}')" >&2; exit 1; }
-[[ -f "$TEMPLATE_PATH" ]] && grep -Fq 'dist/scripts/reannotate-signals.js' "$TEMPLATE_PATH" \
+[[ "$FALLBACK_MAX_DOCUMENTS" =~ ^[1-9][0-9]*$ ]] && (( FALLBACK_MAX_DOCUMENTS <= 100000 )) \
+  || { echo "::error::REFRESH_FALLBACK_MAX_DOCUMENTS must be an integer 1..100000 (got '${FALLBACK_MAX_DOCUMENTS}')" >&2; exit 1; }
+[[ "$FALLBACK_CONCURRENCY" =~ ^[1-9][0-9]*$ ]] && (( FALLBACK_CONCURRENCY <= 16 )) \
+  || { echo "::error::REFRESH_FALLBACK_CONCURRENCY must be an integer 1..16 (got '${FALLBACK_CONCURRENCY}')" >&2; exit 1; }
+[[ -f "$TEMPLATE_PATH" ]] \
+  && grep -Fq 'dist/scripts/reannotate-signals.js' "$TEMPLATE_PATH" \
+  && grep -Fq 'REFRESH_FALLBACK_MAX_DOCUMENTS' "$TEMPLATE_PATH" \
+  && grep -Fq 'REFRESH_FALLBACK_CONCURRENCY' "$TEMPLATE_PATH" \
   || { echo "::error::Missing or invalid template '${TEMPLATE_PATH}'" >&2; exit 1; }
 
 PIPELINE_RUN_ID="${PIPELINE_RUN_ID:-prod-reannotate-${SINCE_DAYS}d-${GITHUB_RUN_ID:-$(date -u +%Y%m%d%H%M%S)}-${GITHUB_RUN_ATTEMPT:-1}}"
@@ -56,7 +65,7 @@ logs_file="$WORK/job.log"
 
 "$KUBECTL" -n "$NAMESPACE" create job "$JOB_NAME" --from=cronjob/radar-refresh-pv --dry-run=client -o json > "$base_json"
 
-# Fail closed unless CronJob/radar-refresh-pv already carries two-step B+C + Astra 6.2 low + Gemini 4 Hydrogen low fallback.
+# Fail closed unless CronJob/radar-refresh-pv already carries two-step B+C + Astra 6.2 low + Gemini 4 Hydrogen low fallback + Hydrogen fallback cap (10 documents / 1 concurrent).
 jq -e '
   (.spec.template.spec.containers | map(select(.name == "refresh-pv")) | .[0].env // []) as $env |
   def val($k): ($env | map(select(.name == $k)) | .[0].value // "");
@@ -68,8 +77,10 @@ jq -e '
   and val("REFRESH_CLASSIFY_FALLBACK_PROVIDER") == "gemini"
   and val("REFRESH_CLASSIFY_FALLBACK_MODEL") == "gemini-4-hydrogen"
   and val("REFRESH_CLASSIFY_FALLBACK_REASONING_EFFORT") == "low"
+  and val("REFRESH_FALLBACK_MAX_DOCUMENTS") == "10"
+  and val("REFRESH_FALLBACK_CONCURRENCY") == "1"
 ' "$base_json" >/dev/null || {
-  echo "::error title=CronJob contract mismatch::CronJob/radar-refresh-pv in ${NAMESPACE} must run REFRESH_CLASSIFY_MODE=two-step, REFRESH_SINGLE_PASS=0, openai/gpt-6.2-astra/low primary, and gemini/gemini-4-hydrogen/low fallback before prod reannotation." >&2
+  echo "::error title=CronJob contract mismatch::CronJob/radar-refresh-pv in ${NAMESPACE} must run REFRESH_CLASSIFY_MODE=two-step, REFRESH_SINGLE_PASS=0, openai/gpt-6.2-astra/low primary, gemini/gemini-4-hydrogen/low fallback, and REFRESH_FALLBACK_MAX_DOCUMENTS=10 / REFRESH_FALLBACK_CONCURRENCY=1 before prod reannotation." >&2
   exit 1
 }
 
@@ -77,6 +88,8 @@ jq \
   --arg mode "--${MODE}" \
   --arg sinceDays "$SINCE_DAYS" \
   --arg runId "$PIPELINE_RUN_ID" \
+  --arg fallbackMaxDocuments "$FALLBACK_MAX_DOCUMENTS" \
+  --arg fallbackConcurrency "$FALLBACK_CONCURRENCY" \
   '
   .spec.ttlSecondsAfterFinished = 86400
   | .spec.template.metadata.labels["app.kubernetes.io/instance"] = "radar-reannotate-signals"
@@ -85,17 +98,24 @@ jq \
         .command = ["/usr/bin/flock", "-n", "/keyring/runtime/.refresh.lock", "node",
           "dist/scripts/reannotate-signals.js", $mode]
         | del(.args)
-        | .env = ((.env // []) | map(select(.name != "REANNOTATION_SINCE_DAYS" and .name != "PIPELINE_RUN_ID")))
+        | .env = ((.env // []) | map(select(
+            .name != "REANNOTATION_SINCE_DAYS"
+            and .name != "PIPELINE_RUN_ID"
+            and .name != "REFRESH_FALLBACK_MAX_DOCUMENTS"
+            and .name != "REFRESH_FALLBACK_CONCURRENCY"
+          )))
           + [
               { name: "REANNOTATION_SINCE_DAYS", value: $sinceDays },
-              { name: "PIPELINE_RUN_ID", value: $runId }
+              { name: "PIPELINE_RUN_ID", value: $runId },
+              { name: "REFRESH_FALLBACK_MAX_DOCUMENTS", value: $fallbackMaxDocuments },
+              { name: "REFRESH_FALLBACK_CONCURRENCY", value: $fallbackConcurrency }
             ]
       else . end
     )
   ' "$base_json" > "$manifest"
 
 "$KUBECTL" -n "$NAMESPACE" create -f "$manifest" >/dev/null
-echo "reannotate-prod ${MODE} started: ${NAMESPACE}/${JOB_NAME} (PIPELINE_RUN_ID=${PIPELINE_RUN_ID}, sinceDays=${SINCE_DAYS})"
+echo "reannotate-prod ${MODE} started: ${NAMESPACE}/${JOB_NAME} (PIPELINE_RUN_ID=${PIPELINE_RUN_ID}, sinceDays=${SINCE_DAYS}, fallbackMaxDocuments=${FALLBACK_MAX_DOCUMENTS}, fallbackConcurrency=${FALLBACK_CONCURRENCY})"
 
 deadline=$(( $(date +%s) + WAIT_SECONDS ))
 job_failed=0
@@ -129,7 +149,11 @@ summary_md="$(jq -r --arg job "${NAMESPACE}/${JOB_NAME}" '
   + "- **Job** : `\($job)`\n"
   + "- **PIPELINE_RUN_ID** : `\(.pipelineRunId)`\n"
   + "- **Prompt** : `\(.promptId)` (`\(.promptSha256)`)\n"
-  + "- **Fenêtre** : `\(.sinceDays)` jours (depuis `\(.since)`)\n\n"
+  + "- **Fenêtre** : `\(.sinceDays)` jours (depuis `\(.since)`)\n"
+  + (if .fallback then
+       "- **Plafond repli** : `\(.fallback.documents)`/`\(.fallback.maxDocuments // "illimité")` documents, `\(.fallback.refused)` refusés, pic `\(.fallback.peakInFlight)`/`\(.fallback.concurrency // "illimité")`\n"
+     else "" end)
+  + "\n"
   + "| Indicateur | Valeur |\n"
   + "| --- | ---: |\n"
   + "| Candidats | \(.candidates) |\n"
