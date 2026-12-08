@@ -1,14 +1,125 @@
 /**
- * Tests for extractDocRefs — the type-guard that parses props.refs from
- * graph_nodes into typed SignalDocRef[].
+ * Tests for the scoped city read (coherent-city) and for
+ * extractDocRefs — the type-guard that parses props.refs from graph_nodes
+ * into typed SignalDocRef[].
  */
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   extractDocRefs,
   extractSignalEvidence,
   extractZoneReglements,
+  fetchGraphSignalDetail,
+  GraphSignalsHttpError,
+  scopedReadErrorMessage,
   type GraphSignalNode,
 } from "./graph-signal-detail-client.js";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const WS = "11111111-1111-4111-8111-111111111111";
+const SCOPE = { workspaceId: WS };
+const FP = "a".repeat(64);
+
+function coherentBody(signals: unknown[], extra: Record<string, unknown> = {}) {
+  return { ok: true, workspaceId: WS, citySlug: "ville-synth", mode: "signal", token: "tok-1",
+    revisions: {}, heads: [], selection: [], signals,
+    legacyProjection: { version: "legacy-zmp-v1", a: { count: 0, signalIds: [] } },
+    counts: { total: signals.length, hidden: 0, visible: signals.length, selected: 0 }, ...extra };
+}
+
+function servedNode(id: string, extra: Record<string, unknown> = {}) {
+  return { id, type: "Signal", citySlug: "ville-synth", label: `label ${id}`, props: {},
+    sourceRef: null, facetFingerprint: FP, ...extra };
+}
+
+describe("fetchGraphSignalDetail — scoped coherent read", () => {
+  function stubFetch(handler: (url: string) => Response): string[] {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      calls.push(url);
+      return handler(url);
+    });
+    return calls;
+  }
+
+  it("reads the scoped coherent-city route, never a legacy route", async () => {
+    const calls = stubFetch(() => new Response(JSON.stringify(coherentBody([servedNode("sig-1")])), { status: 200 }));
+    const detail = await fetchGraphSignalDetail(SCOPE, "ville-synth");
+    expect(calls).toEqual([
+      `/api/v1/workspaces/${WS}/signal-facets/coherent-city?citySlug=ville-synth&mode=signal`,
+    ]);
+    expect(calls[0]).not.toContain("/api/graph-signals/");
+    expect(detail.token).toBe("tok-1");
+    expect(detail.nodes.map((node) => node.id)).toEqual(["sig-1"]);
+    expect(detail.nodes[0]!.facetFingerprint).toBe(FP);
+  });
+
+  it("should request discarded cards only when explicitly enabled", async () => {
+    const calls = stubFetch(() => new Response(JSON.stringify(coherentBody([])), { status: 200 }));
+    await fetchGraphSignalDetail(SCOPE, "ville-synth", { view: "card", showDiscarded: true });
+    await fetchGraphSignalDetail(SCOPE, "ville-synth", { view: "card", showDiscarded: false });
+    expect(calls).toEqual([
+      `/api/v1/workspaces/${WS}/signal-facets/coherent-city?citySlug=ville-synth&mode=signal&view=card&showDiscarded=1`,
+      `/api/v1/workspaces/${WS}/signal-facets/coherent-city?citySlug=ville-synth&mode=signal&view=card`,
+    ]);
+  });
+
+  it("never fabricates absent card fields", async () => {
+    stubFetch(() => new Response(JSON.stringify(coherentBody([servedNode("sig-1")])), { status: 200 }));
+    const [node] = (await fetchGraphSignalDetail(SCOPE, "ville-synth")).nodes;
+    expect(node!.description).toBeUndefined();
+    expect(node!.docRefs).toBeUndefined();
+    expect(node!.classification).toBeUndefined();
+    expect(node!.createdAt).toBeNull();
+  });
+
+  it("keeps an authorized empty city (200, no signal) as an explicit empty state", async () => {
+    stubFetch(() => new Response(JSON.stringify(coherentBody([])), { status: 200 }));
+    const detail = await fetchGraphSignalDetail(SCOPE, "ville-synth");
+    expect(detail.nodes).toEqual([]);
+  });
+
+  it("types refusals and unavailable scopes with their body code, never an empty list", async () => {
+    stubFetch(() => new Response(JSON.stringify({ error: "scoped_facet_scope_unavailable" }), { status: 503 }));
+    const outage = await fetchGraphSignalDetail(SCOPE, "ville-synth").catch((err) => err);
+    expect(outage).toBeInstanceOf(GraphSignalsHttpError);
+    expect(outage?.status).toBe(503);
+    expect(outage?.code).toBe("scoped_facet_scope_unavailable");
+    expect(scopedReadErrorMessage(outage)).toContain("scoped_facet_scope_unavailable");
+    stubFetch(() => new Response("unavailable", { status: 503 }));
+    const bare = await fetchGraphSignalDetail(SCOPE, "ville-synth").catch((err) => err);
+    expect(bare?.code).toBeNull();
+    stubFetch(() => new Response(JSON.stringify({ error: "workspace_not_authorized" }), { status: 403 }));
+    const refused = await fetchGraphSignalDetail(SCOPE, "ville-synth").catch((err) => err);
+    expect(scopedReadErrorMessage(refused)).toMatch(/Accès refusé/);
+  });
+
+  it("refuses a malformed payload instead of rendering it", async () => {
+    stubFetch(() => new Response(JSON.stringify({ ok: true, signals: [{ id: "x" }] }), { status: 200 }));
+    await expect(fetchGraphSignalDetail(SCOPE, "ville-synth")).rejects.toThrow(/invalid response/);
+  });
+
+  it("fails a stalled body with the timeout message instead of hanging", async () => {
+    vi.stubGlobal(
+      "fetch",
+      async (_url: string, init?: RequestInit) =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              init?.signal?.addEventListener(
+                "abort",
+                () => controller.error(new DOMException("Aborted", "AbortError")),
+                { once: true },
+              );
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+    );
+    const failure = await fetchGraphSignalDetail(SCOPE, "ville-synth", { timeoutMs: 10 }).catch((err) => err);
+    expect(String(failure?.message)).toContain("timeout after 10ms");
+  });
+});
 
 describe("extractDocRefs", () => {
   it("returns [] when props has no refs key", () => {

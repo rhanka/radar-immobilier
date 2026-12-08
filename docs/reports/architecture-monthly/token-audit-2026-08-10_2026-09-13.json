@@ -1,0 +1,96 @@
+{
+  "schema": "immo-geo-token-allocation-audit/v1",
+  "generatedAt": "2026-09-14T04:57:42.751Z",
+  "period": {
+    "timezone": "America/Toronto",
+    "startInclusive": "2026-08-10T00:00:00-04:00",
+    "endExclusive": "2026-09-14T00:00:00-04:00",
+    "days": 35
+  },
+  "method": {
+    "dedupClaude": "(file,message.id), componentwise max on inconsistent duplicates",
+    "dedupCodex": "(sessionId,timestamp,usage) exact signature",
+    "dailyBucketing": "America/Toronto fixed UTC-04 for this DST window",
+    "capacity": "provider global seven-day peak; historical audited peak retained when larger",
+    "tariffs": {
+      "claudeSeats": 2,
+      "codexSeats": 1,
+      "seatUsdPerMonth": 200,
+      "usdCad": 1.37,
+      "llmMargin": 1.15
+    }
+  },
+  "capacity": {
+    "claude": {
+      "tokens": 15138897392,
+      "start": "2026-08-30",
+      "end": "2026-09-05"
+    },
+    "codex": {
+      "tokens": 32217805325,
+      "start": "2026-05-04",
+      "end": "2026-05-10"
+    }
+  },
+  "currentWindowPeaks": {
+    "claude": {
+      "tokens": 15138897392,
+      "start": "2026-08-30",
+      "end": "2026-09-05"
+    },
+    "codex": {
+      "tokens": 3832110404,
+      "start": "2026-08-10",
+      "end": "2026-08-16"
+    }
+  },
+  "products": {
+    "immo": {
+      "tokens": {
+        "claude": 14153024311,
+        "codex": 2197150625
+      },
+      "prorataUsd": 90.43780999476206,
+      "prorataCad": 123.89979969282403,
+      "facturableCad": 142.48476964674762
+    },
+    "geo": {
+      "tokens": {
+        "claude": 11231142644,
+        "codex": 1376664354
+      },
+      "prorataUsd": 71.23556417174177,
+      "prorataCad": 97.59272291528623,
+      "facturableCad": 112.23163135257916
+    }
+  },
+  "totals": {
+    "tokens": {
+      "claude": 25384166955,
+      "codex": 3573814979
+    },
+    "facturableCad": 254.71640099932677
+  },
+  "scan": {
+    "claude": {
+      "files": 380,
+      "bytes": 3519985322,
+      "lines": 1500286,
+      "records": 210157,
+      "uniqueMessages": 85139,
+      "duplicates": 125018,
+      "inconsistent": 20,
+      "malformed": 4
+    },
+    "codex": {
+      "sessions": 1314,
+      "turns": 100696,
+      "duplicates": 75
+    }
+  },
+  "caveats": [
+    "Allocation from local session logs; not a provider invoice line.",
+    "Historical provider capacity comes from the September 11 deduplicated audit; this run replaces it only if the refreshed-window peak is higher.",
+    "Only immo and geo are billable products; platform usage is excluded from product numerators."
+  ]
+}

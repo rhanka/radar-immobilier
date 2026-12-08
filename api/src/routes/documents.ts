@@ -13,7 +13,7 @@ export interface DocumentsDeps {
   store: ObjectStore;
   /**
    * Dedicated store for raw scraped documents (CAS PV PDFs live here:
-   * `radar-immobilier-docs` on SCW). The RECUEIL/scrape pipeline writes the
+   * `radar-immobilier-docs` on OVH). The RECUEIL/scrape pipeline writes the
    * binary bytes under `raw/proces-verbaux-<city>/cas/<sha>.pdf` to THIS bucket,
    * NOT to `store` (which only holds raw-metadata + project state). When absent
    * (tests/local without SCRAPE_S3_*), `store` handles everything.
@@ -40,9 +40,23 @@ export interface DocumentsDeps {
   geoKeyIndex?: GeoKeyIndex;
 }
 
-export function documentsRoute(deps: DocumentsDeps): Hono {
-  const app = new Hono();
+/** 50 MiB ceiling shared by the public route and the reader op (DoS / memory). */
+export const MAX_DOCUMENT_SIZE_BYTES = 50 * 1024 * 1024;
 
+export type RawDocumentRead =
+  | { kind: "ok"; bytes: Uint8Array; contentType: string }
+  | { kind: "not_found" }
+  | { kind: "too_large" };
+
+/**
+ * Shared raw-document resolution (legacy immo stores, or the geo repoint for
+ * PV CAS keys), used by the public `/api/documents/raw` route and by the
+ * J1.2d/e reader op `documents.pv.v1`. The caller supplies an already
+ * normalized rawRef; nothing here decides authorization.
+ */
+export function createRawDocumentReader(deps: DocumentsDeps): (
+  normalizedRawRef: string, sourceUrl: string | null,
+) => Promise<RawDocumentRead> {
   // Fail fast on an inconsistent wiring rather than silently degrading to immo
   // when the operator intended the geo cutover.
   if (deps.geoDocumentsRepoint && !deps.geoDocumentsReader) {
@@ -58,14 +72,7 @@ export function documentsRoute(deps: DocumentsDeps): Hono {
     ? [deps.scrapeStore, deps.store]
     : [deps.store];
 
-  app.get("/api/documents/raw", async (c) => {
-    const rawRef = c.req.query("rawRef");
-    const sourceUrl = c.req.query("sourceUrl") ?? null;
-    const normalizedRawRef = rawRef ? normalizeRawRef(rawRef) : null;
-    if (!normalizedRawRef) {
-      return c.json({ ok: false, error: "invalid_raw_ref" }, 400);
-    }
-
+  return async (normalizedRawRef, sourceUrl) => {
     // When the repoint is on AND the rawRef yields PV CAS candidates, probe them
     // in priority order against geo ONLY (zero-copy read-only, no immo fallback).
     // A non-PV key yields no candidate and keeps the untouched legacy path.
@@ -84,14 +91,18 @@ export function documentsRoute(deps: DocumentsDeps): Hono {
     }
 
     let resolved: { reader: ObjectReader; key: string } | null = null;
+    let resolvedSize: number | undefined = undefined;
     for (const candidate of candidates) {
-      if (await candidate.reader.head(candidate.key)) {
+      const info = await candidate.reader.head(candidate.key);
+      if (info) {
         resolved = candidate;
+        resolvedSize = info.size;
         break;
       }
     }
-    if (!resolved) {
-      return c.json({ ok: false, error: "document_not_found" }, 404);
+    if (!resolved) return { kind: "not_found" };
+    if (resolvedSize !== undefined && resolvedSize > MAX_DOCUMENT_SIZE_BYTES) {
+      return { kind: "too_large" };
     }
 
     // The PAYLOAD object existed at HEAD; if it vanishes before GET (a rare
@@ -103,19 +114,51 @@ export function documentsRoute(deps: DocumentsDeps): Hono {
     try {
       bytes = await resolved.reader.get(resolved.key);
     } catch (error) {
-      if (isMissingObjectError(error)) {
-        return c.json({ ok: false, error: "document_not_found" }, 404);
-      }
+      if (isMissingObjectError(error)) return { kind: "not_found" };
       throw error;
     }
+    if (bytes.byteLength > MAX_DOCUMENT_SIZE_BYTES) return { kind: "too_large" };
     const contentType = await resolveRawContentType(resolved.reader, resolved.key);
+    return { kind: "ok", bytes, contentType };
+  };
+}
 
-    return new Response(bytes, {
-      headers: {
-        "Content-Type": contentType,
-        "Cache-Control": "private, max-age=300",
-      },
-    });
+export function documentsRoute(deps: DocumentsDeps): Hono {
+  const app = new Hono();
+  const readRaw = createRawDocumentReader(deps);
+
+  app.get("/api/documents/raw", async (c) => {
+    const rawRef = c.req.query("rawRef");
+    const sourceUrl = c.req.query("sourceUrl") ?? null;
+    const normalizedRawRef = rawRef ? normalizeRawRef(rawRef) : null;
+    if (!normalizedRawRef) {
+      return c.json({ ok: false, error: "invalid_raw_ref" }, 400);
+    }
+
+    const read = await readRaw(normalizedRawRef, sourceUrl);
+    if (read.kind === "not_found") {
+      return c.json({ ok: false, error: "document_not_found" }, 404);
+    }
+    if (read.kind === "too_large") {
+      return c.json(
+        { ok: false, error: "payload_too_large", message: "Document exceeds maximum size limit (50 MB)" },
+        413,
+      );
+    }
+    const { bytes, contentType } = read;
+
+    const isPdf = contentType.toLowerCase().startsWith("application/pdf");
+    const headers: Record<string, string> = {
+      "Content-Type": contentType,
+      "Cache-Control": "private, max-age=300",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "sandbox; default-src 'none'",
+    };
+    if (!isPdf) {
+      headers["Content-Disposition"] = "attachment";
+    }
+
+    return new Response(new Uint8Array(bytes), { headers });
   });
 
   return app;

@@ -55,12 +55,12 @@ export function canonicalGraphKey(citySlug: string): string {
  * geo bucket and can do nothing else to it (zero-copy, strictly read-only).
  */
 export interface ObjectReader {
-  get(key: string): Promise<Uint8Array>;
-  head(key: string): Promise<ObjectInfo | null>;
+  get(key: string, options?: { signal?: AbortSignal | undefined }): Promise<Uint8Array>;
+  head(key: string, options?: { signal?: AbortSignal | undefined }): Promise<ObjectInfo | null>;
 }
 
 /**
- * Storage boundary for raw source documents. Backed by S3 (Scaleway) in
+ * Storage boundary for raw source documents. Backed by OVH S3 in
  * prod and MinIO locally. Adapters live behind this interface so the rest
  * of the code never talks to a concrete SDK.
  */
