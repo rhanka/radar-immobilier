@@ -66,7 +66,13 @@ clean_count=0
 # read and Secret values never transit here (only the already-fetched
 # Deployment JSON and the manifest).
 if ! env_out="$(node "$SCRIPT_DIR/check-prod-drift-summary.mjs" verify-deployment-env "$tmp/served-deploy.json" "$ROOT/deploy/k8s/30-api.yaml" 2>&1)"; then
-  printf '%s\n' "$env_out" | grep '^DRIFT|' >> "$tmp/findings.txt" || true
+  drift_lines="$(printf '%s\n' "$env_out" | grep '^DRIFT|' || true)"
+  if [ -n "$drift_lines" ]; then
+    printf '%s\n' "$drift_lines" >> "$tmp/findings.txt"
+  else
+    tool_msg="$(printf '%s' "$env_out" | tr '\n' ' ' | cut -c1-200)"
+    echo "DRIFT|Deployment/radar-api|env-check-error|verify-deployment-env failed without a DRIFT line: ${tool_msg}" >> "$tmp/findings.txt"
+  fi
   printf '%s\n' "$env_out" | grep -v '^DRIFT|' >&2 || true
 else
   printf '%s\n' "$env_out"
