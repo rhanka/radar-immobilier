@@ -5,9 +5,12 @@
 # QUE piloter les Deployments (get/list/watch/patch/update), LIRE pods/replicasets
 # (pour `kubectl rollout status`), gérer des Jobs `batch/jobs`
 # (create/get/list/watch/delete) pour le BACKUP-BEFORE-RELEASE §1(a) + le diag §6,
-# et gérer des CronJobs `batch/cronjobs` (create/get/list/watch/patch/update) pour
-# le déploiement + un-suspend du REFRESH §6 (preprod-only). Il ne peut toucher NI
-# un autre namespace, NI la PROD (`radar-immobilier`).
+# gérer des CronJobs `batch/cronjobs` (create/get/list/watch/patch/update) pour
+# le déploiement + un-suspend du REFRESH §6 (preprod-only), et gérer des
+# ConfigMaps `configmaps` (get/list/create/patch/update) pour le CD manifest-
+# reconcile (#608, le CM radar-ui-nginx généré hash-suffixé). Il ne peut toucher
+# NI un autre namespace, NI la PROD (`radar-immobilier`), NI le Namespace lui-même
+# (cluster-scoped, operator-owned — les labels PSS sont un acte poc-k8s).
 #
 # SÉCURITÉ — portée de `batch/jobs` (ruling i-infra B′, à peser en co-val §1(a)) :
 # ce SA ne peut PAS `get` un objet Secret NI `exec` dans un pod (0 pods/exec). Il
@@ -40,6 +43,19 @@ metadata:
     app.kubernetes.io/part-of: sentropic
     app.kubernetes.io/component: ci-deployer
     app.kubernetes.io/env: preprod
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: radar-app
+  namespace: radar-immobilier-preprod
+  labels:
+    app.kubernetes.io/name: radar-immobilier
+    app.kubernetes.io/part-of: sentropic
+    app.kubernetes.io/component: app
+    app.kubernetes.io/env: preprod
+automountServiceAccountToken: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -83,6 +99,44 @@ rules:
   - apiGroups: ["batch"]
     resources: ["cronjobs"]
     verbs: ["create", "get", "list", "watch", "patch", "update"]
+  # CD MANIFEST RECONCILE (#608 CM-roll) : le step deploy-preprod « Reconcile
+  # preprod manifests » applique le ConfigMap radar-ui-nginx GÉNÉRÉ (hash-suffix,
+  # deploy/k8s/kustomization.yaml configMapGenerator) AVANT le set-image, pour que
+  # le Deployment radar-ui roule sur la conf à jour (le CM live lag-git = cause du
+  # #608 ; `set image` seul ne roule pas sur un changement CM-only). Least-privilege :
+  # get/list/create/patch/update sur configmaps UNIQUEMENT — `create` car le nom
+  # hashé change à chaque contenu. Borné à CE namespace preprod, 0 wildcard. Le
+  # Namespace + ses labels PSS restent operator-owned (acte poc-k8s, hors ce SA).
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "create", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["radar-change-lock"]
+    verbs: ["delete"]
+  # PVC KEYRING REFRESH (2026-09-14, correctif du CD cassé) — CAUSE MESURÉE : le
+  # PVC `radar-refresh-keyring` (deploy/k8s/34-refresh-keyring-pvc.yaml, introduit
+  # par T2 #683/#685) a été ajouté aux `resources:` de l'overlay
+  # deploy/k8s/refresh-cronjobs/kustomization.yaml SANS que ce Role reçoive les
+  # verbes correspondants. Rendu mesuré de l'overlay (kubectl kustomize
+  # --load-restrictor LoadRestrictionsNone deploy/k8s/refresh-cronjobs) = 1
+  # PersistentVolumeClaim + 3 CronJob → le `kubectl apply` du step « Deploy refresh
+  # CronJobs (preprod) » touche un kind non couvert. Conséquence : 6 échecs
+  # consécutifs du job « Deploy to preprod cluster » depuis le 2026-09-13 23:00
+  # (runs 4d5cb8f7, 18144f1e, 1bb049c4, 8b035c7c, 788c4324, 873fa6bb) avec
+  #   persistentvolumeclaims "radar-refresh-keyring" is forbidden: User
+  #   "system:serviceaccount:radar-immobilier-preprod:radar-ci-deployer-preprod"
+  #   cannot get resource "persistentvolumeclaims"
+  # → la préprod ne converge plus par CD. Least-privilege : `kubectl apply` d'un
+  # PVC = get (lecture du live avant patch) + create (première pose) + patch/update
+  # (ré-apply idempotent) ; list/watch pour la lecture/diagnostic. PAS de `delete` —
+  # un PVC porte l'état keyring, sa suppression n'est PAS un acte CD (elle reste
+  # owner/poc-k8s). Toujours borné à CE namespace preprod (Role, pas ClusterRole),
+  # 0 wildcard. NB : appliquer CE manifest sur le cluster reste un acte cluster-admin
+  # (session k8s/poc-k8s sur GO owner) — le SA CI ne peut pas se l'auto-accorder.
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "create", "patch", "update"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -101,4 +155,57 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: radar-ci-deployer-preprod
+    namespace: radar-immobilier-preprod
+---
+# REFRESH PENDING WATCHDOG (2026-10-09) — preprod twin of the identity declared in
+# deploy/k8s/10-rbac.yaml for the CronJob radar-refresh-pending-watchdog
+# (deploy/k8s/34-refresh-pending-watchdog.yaml, applied with the refresh CronJob
+# by « Deploy refresh CronJobs (preprod) »). Pods list/delete in THIS
+# namespace only. The pod mounts its token explicitly
+# (automountServiceAccountToken: true on the pod spec). Applying it is a
+# cluster-admin act (poc-k8s, owner GO): the CI SA cannot grant it to itself.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: radar-refresh-watchdog
+  namespace: radar-immobilier-preprod
+  labels:
+    app.kubernetes.io/name: radar-immobilier
+    app.kubernetes.io/part-of: sentropic
+    app.kubernetes.io/component: refresh-watchdog
+    app.kubernetes.io/env: preprod
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: radar-refresh-watchdog
+  namespace: radar-immobilier-preprod
+  labels:
+    app.kubernetes.io/name: radar-immobilier
+    app.kubernetes.io/part-of: sentropic
+    app.kubernetes.io/component: refresh-watchdog
+    app.kubernetes.io/env: preprod
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: radar-refresh-watchdog
+  namespace: radar-immobilier-preprod
+  labels:
+    app.kubernetes.io/name: radar-immobilier
+    app.kubernetes.io/part-of: sentropic
+    app.kubernetes.io/component: refresh-watchdog
+    app.kubernetes.io/env: preprod
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: radar-refresh-watchdog
+subjects:
+  - kind: ServiceAccount
+    name: radar-refresh-watchdog
     namespace: radar-immobilier-preprod

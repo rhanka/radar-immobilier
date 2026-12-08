@@ -3,15 +3,23 @@ import {
   customType,
   date,
   index,
+  integer,
   jsonb,
   numeric,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
+  unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { pwWriteSchema } from "./schema-pw-write.js";
+export { pwWriteIntents, pwWriteKeyReservations, pwWriteReceiptLinks,
+  pwWriteIntentTombstones, pwWriteAuthorityFences, pwWriteQuotaLedger,
+  pwWriteAudit, pwWriteOutbox, pwWriteRejections, pwWriteStatusBudgets } from "./schema-pw-write.js";
 
 /**
  * PostGIS geometry column (SRID 4326). Represented in TS as WKT/EWKT text; the
@@ -269,8 +277,10 @@ export const opportunityDossiers = pgTable(
 
 /**
  * Graph nodes — one row per graphify node (entity or document concept).
- * `id` is the graphify node id (string slug, not a UUID) so upserts are
- * purely idempotent on the natural key.
+ * `id` is the graphify node id (string slug, not a UUID). Ids are unique INSIDE
+ * one city only (`bylaw-242` exists in several cities), exactly like S3
+ * `graph/<city>/latest.json`: the primary key is `(city_slug, id)` (GH #812,
+ * migration 0013_graph_city_key) and every upsert / read by id binds the city.
  *
  * Index additionnels (migration 0003_graph_indexes) :
  *   - composite (city_slug, type) → queryNeighbors / subgraphForCity filtres croisés
@@ -283,28 +293,34 @@ export const opportunityDossiers = pgTable(
 export const graphNodes = pgTable(
   "graph_nodes",
   {
-    id: text("id").primaryKey(),
+    id: text("id").notNull(),
     type: text("type").notNull().default("concept"), // graphify file_type
     label: text("label").notNull(),
-    citySlug: text("city_slug"), // null = cross-city / global
+    citySlug: text("city_slug").notNull(), // the city whose latest.json holds the node
     props: jsonb("props").notNull().default({}), // community, source_file, …
     sourceRef: text("source_ref"), // S3 key / raw ref
+    // #872: effective civil dates materialized at write time (migration 0044)
+    effectiveDocumentDates: text("effective_document_dates").array().notNull().default([]),
+    effectiveScrapDates: text("effective_scrap_dates").array().notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
+    pk: primaryKey({ name: "graph_nodes_pkey", columns: [t.citySlug, t.id] }),
     byType: index("graph_nodes_type_idx").on(t.type),
-    byCity: index("graph_nodes_city_idx").on(t.citySlug),
     // Composite : filtre ville + type en une passe (migration 0003)
     byCityType: index("graph_nodes_city_type_idx").on(t.citySlug, t.type),
     // GIN JSONB sur props (migration 0003)
     propsGin: index("graph_nodes_props_gin_idx").using("gin", t.props),
+    // No GIN on the effective-date arrays: the unnest/BETWEEN window
+    // predicate cannot use one (SPEC_FILTRAGE_API section 4).
   }),
 );
 
 /**
- * Graph edges — one row per graphify link.
- * Composite natural key (srcId, dstId, kind) drives idempotent upserts:
- * conflicting rows update props only (no duplicate edges).
+ * Graph edges — one row per graphify link of ONE city graph.
+ * Composite natural key (citySlug, srcId, dstId, kind) drives idempotent upserts:
+ * conflicting rows update props only (no duplicate edges). Both endpoints are
+ * nodes of the same city (GH #812, migration 0013_graph_city_key).
  *
  * Index additionnel (migration 0003_graph_indexes) :
  *   - GIN JSONB sur props → requêtes @> sur les métadonnées d'arête
@@ -313,16 +329,18 @@ export const graphEdges = pgTable(
   "graph_edges",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    srcId: text("src_id").notNull(), // → graph_nodes.id (soft ref)
-    dstId: text("dst_id").notNull(), // → graph_nodes.id (soft ref)
+    citySlug: text("city_slug").notNull(), // → graph_nodes.city_slug (soft ref)
+    srcId: text("src_id").notNull(), // → graph_nodes (city_slug, id) (soft ref)
+    dstId: text("dst_id").notNull(), // → graph_nodes (city_slug, id) (soft ref)
     kind: text("kind").notNull(), // graphify relation
     props: jsonb("props").notNull().default({}), // confidence, source_file, …
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
     byKind: index("graph_edges_kind_idx").on(t.kind),
-    bySrc: index("graph_edges_src_idx").on(t.srcId),
-    byDst: index("graph_edges_dst_idx").on(t.dstId),
+    naturalKey: uniqueIndex("graph_edges_city_natural_key_idx").on(t.citySlug, t.srcId, t.dstId, t.kind),
+    bySrc: index("graph_edges_city_src_idx").on(t.citySlug, t.srcId),
+    byDst: index("graph_edges_city_dst_idx").on(t.citySlug, t.dstId),
     // GIN JSONB sur props (migration 0003)
     propsGin: index("graph_edges_props_gin_idx").using("gin", t.props),
   }),
@@ -338,10 +356,49 @@ export const accountUsers = pgTable("account_users", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   approvedAt: timestamp("approved_at", { withTimezone: true }),
   approvedBy: text("approved_by"),
+  // Lot I1 (converged R2 §2.6): marks rows mirroring a prod admission.
+  // 'local' rows are never overwritten by the prod -> preprod sync; only
+  // 'prod_sync' rows are status-propagated on each verified snapshot.
+  admissionSource: text("admission_source").notNull().default("local"),
 }, (t) => ({
   bySub: index("account_users_sub_idx").on(t.sub),
   byStatus: index("account_users_status_idx").on(t.status),
 }));
+
+/**
+ * Lot I1 — staging of the last VERIFIED prod admission snapshot, keyed by
+ * lowercased email (the preprod `sub` may differ from the prod `sub`: the two
+ * environments use distinct IdP domains, so the join key is the email, never
+ * the sub). Written only by the signature-verified ingestion; read by the JIT
+ * reconciliation at login and reader opening.
+ */
+export const admissionSyncProfiles = pgTable("admission_sync_profiles", {
+  // Lowercased, trimmed email — the join key.
+  email: text("email").primaryKey(),
+  // Email as received from prod (display form, case preserved).
+  emailDisplay: text("email_display"),
+  name: text("name"),
+  status: text("status").notNull(),
+  role: text("role").notNull().default("member"),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }),
+  syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Lot I1 — global monotonic replay guard. Snapshots carry a wall-clock
+ * `issuedAt` from the single prod emitter; a snapshot is applied only when its
+ * `issuedAt` is strictly newer than the MAX applied one across ALL kids, so a
+ * delayed snapshot signed with a rotated-out key can never resurrect a newer
+ * revocation. Per-kid rows are kept for observability; only the global MAX
+ * decides.
+ */
+export const admissionSyncState = pgTable("admission_sync_state", {
+  kid: text("kid").primaryKey(),
+  issuedAt: timestamp("issued_at", { withTimezone: true }).notNull(),
+  appliedAt: timestamp("applied_at", { withTimezone: true }).notNull().defaultNow(),
+  entries: integer("entries").notNull().default(0),
+});
 
 export const accountUserStatusEvents = pgTable(
   "account_user_status_events",
@@ -622,7 +679,9 @@ export const prospectContactAccessLog = pgTable(
 
 /**
  * Arêtes de résolution géo — Signal/DesignationEvent → Zone ou Lot.
- * Clé naturelle : (node_id, relation_type, target_id) — idempotent.
+ * Clé naturelle : (city_slug, node_id, relation_type, target_id) — idempotent.
+ * Le nœud source est (city_slug, node_id) : un id de nœud n'est unique que dans
+ * une ville (GH #812, migration 0013_graph_city_key).
  */
 export const geoResolutions = pgTable(
   "geo_resolutions",
@@ -641,6 +700,7 @@ export const geoResolutions = pgTable(
     resolvedAt: timestamp("resolved_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
+    naturalKey: uniqueIndex("geo_resolutions_city_natural_key_idx").on(t.citySlug, t.nodeId, t.relationType, t.targetId),
     byNode: index("geo_resolutions_node_idx").on(t.nodeId),
     byCity: index("geo_resolutions_city_idx").on(t.citySlug),
   }),
@@ -719,7 +779,400 @@ export const accountInvitations = pgTable(
   }),
 );
 
+export const refreshOutcomeStatus = pgEnum("refresh_outcome_status", ["submitted", "accepted", "refused"]);
+export const refreshOutcomeReason = pgEnum("refresh_outcome_reason",
+  ["quota", "timeout", "empty-output", "transport", "quality", "forced", "circuit-open"]);
+export const refreshOutcomeTransition = pgEnum("refresh_outcome_transition",
+  ["primary", "same-model-retry", "fallback", "verification"]);
+
+/** One immutable result per actual document submission; no document text or upstream errors. */
+export const refreshDocumentOutcomes = pgTable("refresh_document_outcomes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  cycleId: uuid("cycle_id").notNull(),
+  documentSha: text("document_sha").notNull(),
+  citySlug: text("city_slug").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  pageCount: integer("page_count").notNull(),
+  provider: text("provider"),
+  model: text("model"),
+  effort: text("effort"),
+  transition: refreshOutcomeTransition("transition"),
+  status: refreshOutcomeStatus("status").notNull(),
+  failureReason: refreshOutcomeReason("failure_reason"),
+  fallbackReason: refreshOutcomeReason("fallback_reason"),
+  attempts: integer("attempts").notNull(),
+  latencyMs: integer("latency_ms").notNull(),
+  unknownIds: integer("unknown_ids").notNull().default(0),
+  keptNoValidDecision: integer("kept_no_valid_decision").notNull().default(0),
+  supportedUngrounded: integer("supported_ungrounded").notNull().default(0),
+  actsJudged: integer("acts_judged").notNull().default(0),
+  actsRemoved: integer("acts_removed").notNull().default(0),
+  skippedFallback: integer("skipped_fallback").notNull().default(0),
+}, (t) => ({
+  byCreatedAt: index("refresh_document_outcomes_created_at_idx").on(t.createdAt),
+  byStatus: index("refresh_document_outcomes_status_idx").on(t.status),
+}));
+
+// Hand-authored CHECK constraints and composite reason FK: migration 0014.
+export const facetReasonCodes = pgTable("facet_reason_codes", {
+  profileId: text("profile_id").notNull(),
+  code: text("code").notNull(),
+  verdict: text("verdict").notNull(),
+}, (t) => ({
+  pk: primaryKey({ columns: [t.profileId, t.code] }),
+  classifiedCode: unique("facet_reason_codes_classified_key")
+    .on(t.profileId, t.code, t.verdict),
+}));
+
+// Partial indexes and immutability triggers are hand-authored in migration 0014.
+// 6I workspace archives carry a null business owner attributed to the
+// acting moderator (migration 0019); personal events keep owner = actor.
+// 6J lot events carry an explicit mode, the observed lot version, market
+// and pipeline values, and import-only provenance (migration 0021);
+// signal rows keep every lot column null.
+export const facetEvents = pgTable("facet_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  classFeedbackId: uuid("class_feedback_id"),
+  scope: text("scope").notNull().default("personal"),
+  ownerId: uuid("owner_id").references(() => accountUsers.id),
+  actorId: uuid("actor_id").notNull().references(() => accountUsers.id),
+  targetType: text("target_type").notNull().default("signal"),
+  citySlug: text("city_slug").notNull(),
+  nodeType: text("node_type").notNull(),
+  nodeId: text("node_id").notNull(),
+  facet: text("facet").notNull(),
+  basket: text("basket"),
+  state: text("state").notNull(),
+  profileId: text("profile_id"),
+  reasonCode: text("reason_code"),
+  verdict: text("verdict"),
+  observedFingerprint: text("observed_fingerprint").notNull(),
+  commandKey: uuid("command_key").notNull(),
+  commandDigest: text("command_digest").notNull(),
+  mode: text("mode"),
+  observedLotVersion: uuid("observed_lot_version"),
+  askingPrice: numeric("asking_price", { precision: 14, scale: 2 }),
+  listingUrl: text("listing_url"),
+  pipelineStatus: text("pipeline_status"),
+  sourceAuthor: text("source_author"),
+  sourceCreatedAt: timestamp("source_created_at", { withTimezone: true }),
+  importRunId: uuid("import_run_id"),
+  sourceRowId: text("source_row_id"),
+  sourceChainId: text("source_chain_id"),
+  supersedes: uuid("supersedes").references((): AnyPgColumn => facetEvents.id),
+  supersededBy: uuid("superseded_by").references((): AnyPgColumn => facetEvents.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const facetCommands = pgTable("facet_commands", {
+  ownerId: uuid("owner_id").notNull().references(() => accountUsers.id),
+  commandKey: uuid("command_key").notNull(),
+  commandDigest: text("command_digest").notNull(),
+  result: jsonb("result").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({ pk: primaryKey({ columns: [t.ownerId, t.commandKey] }) }));
+
+// 6G workspace and membership authority. Explicit grants only: approval,
+// invitation, or global administration never implies membership or capability.
+// Partial indexes and the audit immutability trigger live in migration 0017.
+export const workspaces = pgTable("workspaces", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  slug: text("slug").notNull().unique(),
+  label: text("label").notNull(),
+  scope: text("scope").notNull().default("all-municipalities"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const workspaceMemberships = pgTable("workspace_memberships", {
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id),
+  accountId: uuid("account_id").notNull().references(() => accountUsers.id),
+  status: text("status").notNull().default("active"),
+  revision: integer("revision").notNull().default(1),
+  moderateArchive: boolean("moderate_archive").notNull().default(false),
+  manageMembers: boolean("manage_members").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+}, (t) => ({ pk: primaryKey({ columns: [t.workspaceId, t.accountId] }) }));
+
+export const workspaceMembershipEvents = pgTable("workspace_membership_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id),
+  accountId: uuid("account_id").notNull().references(() => accountUsers.id),
+  kind: text("kind").notNull(),
+  capability: text("capability"),
+  actorId: uuid("actor_id").notNull().references(() => accountUsers.id),
+  reason: text("reason").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// 6H scoped attachment and activation. Partial indexes, immutability guards,
+// the deferred binding check, and the protected index swap live in
+// migration 0018; existing facet tables are untouched.
+// 6J lot streams carry an explicit mode (migration 0021); signal streams
+// keep mode null so their uniqueness is unchanged.
+export const facetStreams = pgTable("facet_streams", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id),
+  scope: text("scope").notNull().default("personal"),
+  ownerId: uuid("owner_id").references(() => accountUsers.id),
+  targetType: text("target_type").notNull().default("signal"),
+  mode: text("mode"),
+  citySlug: text("city_slug").notNull(),
+  nodeType: text("node_type").notNull(),
+  nodeId: text("node_id").notNull(),
+  facet: text("facet").notNull(),
+  basket: text("basket"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const facetEventBindings = pgTable("facet_event_bindings", {
+  eventId: uuid("event_id").primaryKey().references(() => facetEvents.id),
+  streamId: uuid("stream_id").notNull().references(() => facetStreams.id),
+  boundAt: timestamp("bound_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const facetHeads = pgTable("facet_heads", {
+  streamId: uuid("stream_id").primaryKey().references(() => facetStreams.id),
+  eventId: uuid("event_id").notNull().unique().references(() => facetEvents.id),
+  boundAt: timestamp("bound_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const facetStreamAttachments = pgTable("facet_stream_attachments", {
+  accountId: uuid("account_id").primaryKey().references(() => accountUsers.id),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id),
+  status: text("status").notNull(),
+  detail: jsonb("detail").notNull().default({}),
+  actorId: uuid("actor_id").notNull().references(() => accountUsers.id),
+  reason: text("reason").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  byWorkspace: index("facet_stream_attachments_workspace_idx").on(t.workspaceId),
+}));
+
+export const facetCommandContexts = pgTable("facet_command_contexts", {
+  ownerId: uuid("owner_id").notNull().references(() => accountUsers.id),
+  commandKey: uuid("command_key").notNull(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id),
+  status: text("status").notNull(),
+  commandDigest: text("command_digest"),
+  decidedAt: timestamp("decided_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  pk: primaryKey({ columns: [t.ownerId, t.commandKey] }),
+  byWorkspace: index("facet_command_contexts_workspace_idx").on(t.workspaceId),
+}));
+
+export const facetActivationState = pgTable("facet_activation_state", {
+  workspaceId: uuid("workspace_id").primaryKey().references(() => workspaces.id),
+  writerEpoch: text("writer_epoch").notNull().default("legacy"),
+  maintenanceBarrier: boolean("maintenance_barrier").notNull().default(false),
+  oldIndexDropped: boolean("old_index_dropped").notNull().default(false),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// 6J lot destination gate, import provenance, and distinct lot
+// capabilities (D4). Writes stay disabled until 6K enables the gate.
+// Partial indexes, append-only guards, and widened facet checks live in
+// migration 0021; prospect_marks is untouched.
+// 6K cutover state, append-only cutover events, immutable D5 dispositions,
+// and source-writer coverage live in migration 0022. The cutover fence
+// blocks legacy prospect_marks writes while a barrier is committed or the
+// destination is open; prospect_notes and contacts stay separate.
+export const lotDestinationState = pgTable("lot_destination_state", {
+  workspaceId: uuid("workspace_id").primaryKey().references(() => workspaces.id),
+  enabled: boolean("enabled").notNull().default(false),
+  selectionBasket: text("selection_basket"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const lotImportRuns = pgTable("lot_import_runs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id),
+  importKey: uuid("import_key").notNull(),
+  manifestSha: text("manifest_sha").notNull(),
+  mappingVersion: text("mapping_version").notNull(),
+  importerVersion: text("importer_version").notNull(),
+  sourceSnapshotId: text("source_snapshot_id").notNull(),
+  counts: jsonb("counts").notNull().default({}),
+  status: text("status").notNull().default("complete"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const lotSourceRows = pgTable("lot_source_rows", {
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id),
+  sourceId: text("source_id").notNull(),
+  chainId: text("chain_id").notNull(),
+  nativeTarget: text("native_target").notNull(),
+  disposition: text("disposition").notNull(),
+  diagnostics: text("diagnostics").array().notNull().default([]),
+  destination: jsonb("destination"),
+  observed: jsonb("observed").notNull(),
+  manifestSha: text("manifest_sha").notNull(),
+  importRunId: uuid("import_run_id").references(() => lotImportRuns.id),
+  importedAt: timestamp("imported_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  pk: primaryKey({ columns: [t.workspaceId, t.sourceId] }),
+  byChain: index("lot_source_rows_chain_idx").on(t.workspaceId, t.chainId),
+}));
+
+export const lotCapabilityGrants = pgTable("lot_capability_grants", {
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id),
+  accountId: uuid("account_id").notNull().references(() => accountUsers.id),
+  capability: text("capability").notNull(),
+  granted: boolean("granted").notNull().default(false),
+  revision: integer("revision").notNull().default(1),
+  actorId: uuid("actor_id").notNull().references(() => accountUsers.id),
+  reason: text("reason").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  pk: primaryKey({ columns: [t.workspaceId, t.accountId, t.capability] }),
+}));
+
+export const lotCapabilityEvents = pgTable("lot_capability_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id),
+  accountId: uuid("account_id").notNull().references(() => accountUsers.id),
+  capability: text("capability").notNull(),
+  kind: text("kind").notNull(),
+  actorId: uuid("actor_id").notNull().references(() => accountUsers.id),
+  reason: text("reason").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  byWorkspace: index("lot_capability_events_workspace_idx").on(t.workspaceId, t.createdAt),
+}));
+
+/**
+ * 6K guarded cutover state: one row per workspace. The maintenance
+ * barrier is committed before any fencing; the destination opens only
+ * through the explicit operator activation. The SQL fence and the route
+ * layer read this row; legacy writes stay fenced once the barrier exists.
+ */
+export const lotCutoverState = pgTable("lot_cutover_state", {
+  workspaceId: uuid("workspace_id").primaryKey().references(() => workspaces.id),
+  maintenanceBarrier: boolean("maintenance_barrier").notNull().default(false),
+  destinationOpen: boolean("destination_open").notNull().default(false),
+  manifestSha: text("manifest_sha"),
+  activatedAt: timestamp("activated_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Existing singleton also fences transactions carrying an older snapshot. */
+export const lotLegacyFence = pgTable("lot_legacy_fence", {
+  singleton: boolean("singleton").primaryKey().default(true),
+  enabled: boolean("enabled").notNull().default(false),
+});
+
+/** 6K append-only audit of every cutover stage and D5 recording. */
+export const lotCutoverEvents = pgTable("lot_cutover_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id),
+  stage: text("stage").notNull(),
+  detail: jsonb("detail").notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  byWorkspace: index("lot_cutover_events_workspace_idx").on(t.workspaceId, t.createdAt),
+}));
+
+/**
+ * 6K immutable D5 dispositions: one moderator decision per conflicted
+ * target recorded against the exact manifest digest. A changed manifest
+ * or a revised decision is a new row set, never an overwrite.
+ */
+export const lotD5Dispositions = pgTable("lot_d5_dispositions", {
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id),
+  manifestSha: text("manifest_sha").notNull(),
+  targetKey: text("target_key").notNull(),
+  decision: text("decision").notNull(),
+  sourceId: text("source_id"),
+  reason: text("reason").notNull(),
+  recordedBy: uuid("recorded_by").notNull().references(() => accountUsers.id),
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  pk: primaryKey({ columns: [t.workspaceId, t.manifestSha, t.targetKey] }),
+}));
+
+/**
+ * 6K source-writer coverage attestations: every supported lot_versions
+ * writer must be recorded as covered before activation. Seeded uncovered
+ * by migration 0022; deployment qualifies each writer against the
+ * canonical-target serialization protocol.
+ */
+export const lotSourceWriterCoverage = pgTable("lot_source_writer_coverage", {
+  writer: text("writer").primaryKey(),
+  covered: boolean("covered").notNull().default(false),
+  checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+  reason: text("reason").notNull().default(""),
+});
+
+/**
+ * 6L1 per-viewer personal projection revisions: one monotonic counter per
+ * (workspace, viewer, city, mode). Another member's personal mutation never
+ * touches this viewer's row, so it never invalidates this viewer's token.
+ * `mode` is restricted to `signal` until 6J/6K qualify lot modes.
+ */
+export const personalProjectionRevisions = pgTable("personal_projection_revisions", {
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id),
+  ownerId: uuid("owner_id").notNull().references(() => accountUsers.id),
+  citySlug: text("city_slug").notNull(),
+  mode: text("mode").notNull().default("signal"),
+  revision: integer("revision").notNull().default(0),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  pk: primaryKey({ columns: [t.workspaceId, t.ownerId, t.citySlug, t.mode] }),
+}));
+
+/**
+ * 6L1 shared workspace projection revisions: one monotonic counter per
+ * (workspace, city, mode), bumped by moderator archive transitions visible
+ * to every member.
+ */
+export const workspaceProjectionRevisions = pgTable("workspace_projection_revisions", {
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id),
+  citySlug: text("city_slug").notNull(),
+  mode: text("mode").notNull().default("signal"),
+  revision: integer("revision").notNull().default(0),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  pk: primaryKey({ columns: [t.workspaceId, t.citySlug, t.mode] }),
+}));
+
+/**
+ * 6L1 per-city graph source revisions: the content digest covers served
+ * signal content only (community excluded, like the 6B fingerprint), so a
+ * community-only refresh or a backdated identical import bumps nothing.
+ */
+export const graphSourceRevisions = pgTable("graph_source_revisions", {
+  citySlug: text("city_slug").primaryKey(),
+  revision: integer("revision").notNull().default(0),
+  contentDigest: text("content_digest").notNull().default(""),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const schema = {
+  facetCommands,
+  facetEvents,
+  facetReasonCodes,
+  facetStreams,
+  facetEventBindings,
+  facetHeads,
+  facetStreamAttachments,
+  facetCommandContexts,
+  facetActivationState,
+  personalProjectionRevisions,
+  workspaceProjectionRevisions,
+  graphSourceRevisions,
+  workspaces,
+  workspaceMemberships,
+  workspaceMembershipEvents,
+  lotDestinationState,
+  lotImportRuns,
+  lotSourceRows,
+  lotCapabilityGrants,
+  lotCapabilityEvents,
+  lotCutoverState,
+  lotCutoverEvents,
+  lotD5Dispositions,
+  lotSourceWriterCoverage,
+  refreshDocumentOutcomes,
   sources,
   ingestions,
   documents,
@@ -737,6 +1190,8 @@ export const schema = {
   accountUsers,
   accountUserStatusEvents,
   accountInvitations,
+  admissionSyncProfiles,
+  admissionSyncState,
   // Inc 1 — marquage Steve
   prospectMarks,
   prospectNotes,
@@ -747,4 +1202,6 @@ export const schema = {
   geoUnresolved,
   // WP3 LOT1 — Cohérence E2E
   consistencySnapshots,
+  // PW-D — write persistence (DDL in migration 0027, types in schema-pw-write)
+  ...pwWriteSchema,
 };

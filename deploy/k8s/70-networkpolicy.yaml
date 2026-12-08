@@ -95,7 +95,7 @@ spec:
 #
 # Projection jobs (31/32/32b) run with `component: graph-projection`, not
 # `component: api`. The operator baseline `allow-api-to-runtime-dependencies`
-# only allows api -> postgres, so graph projection pods can list SCW objects but
+# only allows api -> postgres, so graph projection pods can list objects but
 # then hang on the first DB upsert. Keep this tenant-owned exception narrowly
 # scoped to graph-projection -> postgres:5432.
 apiVersion: networking.k8s.io/v1
@@ -122,40 +122,6 @@ spec:
       ports:
         - protocol: TCP
           port: 5432
----
-# ADDITIVE: let the api pod reach MinIO on :9000 (object storage).
-#
-# The api's /health probe (and every RECUEIL object PUT/GET) calls the S3 API on
-# `radar-minio:9000`. The operator baseline `allow-api-to-runtime-dependencies`
-# opens api -> {postgres:5432, obscura:9222, maildev:1025/1080} but OMITS MinIO;
-# under default-deny, api -> minio:9000 is DROPPED, so the S3 SDK HANGS (silent —
-# no error) and /health never returns -> readiness/liveness fail -> CrashLoop.
-# This purely-additive policy opens api -> minio:9000 so object-store access (and
-# therefore /health) works. (Mirror of the operator baseline, scoped to MinIO.)
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-api-to-minio
-  namespace: radar-immobilier
-  labels:
-    app.kubernetes.io/name: radar-immobilier
-    app.kubernetes.io/part-of: sentropic
-    app.kubernetes.io/component: minio
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: radar-immobilier
-      app.kubernetes.io/component: minio
-  policyTypes: ["Ingress"]
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: radar-immobilier
-              app.kubernetes.io/component: api
-      ports:
-        - protocol: TCP
-          port: 9000
 ---
 # ADDITIVE: let public Traefik traffic reach the immo MCP HTTP server
 # (40-immo-mcp-http-deploy.yaml + 41-immo-mcp-ingress.yaml).
@@ -227,3 +193,72 @@ spec:
       ports:
         - protocol: TCP
           port: 3000
+---
+# ADDITIVE: let the db-backup Job pod reach postgres on :5432.
+#
+# The backup-before-release CD step (deploy/ci/run-db-backup.sh → this Job) runs a
+# pg_dump from a pod labelled `component: db-backup`. Under default-deny, the
+# operator baseline opens {api,graph-projection} -> postgres:5432 but OMITS
+# db-backup, so pg_dump's connection is DROPPED (pg_isready: "no response") and
+# the backup fails fail-closed → the release aborts before migrate. This purely-
+# additive policy opens db-backup -> postgres:5432 so the pre-migration backup can
+# run. (Mirror of allow-graph-projection-to-postgres, scoped to db-backup.)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-backup-to-postgres
+  namespace: radar-immobilier
+  labels:
+    app.kubernetes.io/name: radar-immobilier
+    app.kubernetes.io/part-of: sentropic
+    app.kubernetes.io/component: postgres
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: radar-immobilier
+      app.kubernetes.io/component: postgres
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: radar-immobilier
+              app.kubernetes.io/component: db-backup
+      ports:
+        - protocol: TCP
+          port: 5432
+---
+# Bascule iso-prod (UAT) — les pods du bundle bascule (db-rollback, db-restore,
+# db-migrate, docs-sync, refresh) portent TOUS le label `sentropic.io/bascule`
+# (vérifié côté immo : chaque template le pose). Ils doivent joindre
+# radar-postgres:5432 en préprod : rollback = pg_dump snapshot de sécurité,
+# restore = pg_restore du dump prod, migrate/refresh = migrations + reprojection.
+# allow-backup-to-postgres n'ouvre QUE `component: db-backup` (le dump nocturne) ;
+# la bascule a ses propres composants, d'où cette policy dédiée, purement additive.
+# Sélection par label de bundle (matchExpressions Exists) plutôt que par composant :
+# une seule policy couvre tous les pods bascule sans énumérer chaque composant.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-bascule-to-postgres
+  namespace: radar-immobilier
+  labels:
+    app.kubernetes.io/name: radar-immobilier
+    app.kubernetes.io/part-of: sentropic
+    app.kubernetes.io/component: postgres
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: radar-immobilier
+      app.kubernetes.io/component: postgres
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: radar-immobilier
+            matchExpressions:
+              - { key: sentropic.io/bascule, operator: Exists }
+      ports:
+        - protocol: TCP
+          port: 5432
