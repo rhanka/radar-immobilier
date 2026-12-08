@@ -205,6 +205,8 @@ const envSchema = z.object({
 
   // Server-only facade activation; deployment qualification must opt in.
   MCP_SIGNAL_SEARCH_ENABLED: z.enum(["0", "1"]).default("0").transform((v) => v === "1"),
+  // Server-only facade activation; deployment qualification must opt in.
+  MCP_DOCUMENT_LIST_ENABLED: z.enum(["0", "1"]).default("0").transform((v) => v === "1"),
 
   // ── H4 P5 strict receiver (exchange-first) — non-secret wiring only ─────
   // Arming needs operator intent (STRICT_RECEIVER_ARMED=1) PLUS the A2

@@ -157,6 +157,14 @@
           "city": {
             "type": "string"
           },
+          "workspaceId": {
+            "type": "string",
+            "description": "Workspace UUID (optionnel)"
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Cursor opaque de pagination (optionnel)"
+          },
           "limit": {
             "type": "integer",
             "minimum": 1,
@@ -495,10 +503,9 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\n  \"error\": \"not_wired_yet:http_data_source GET /api/documents/raw (list) base=https://radar-api.example.test (only search_signals is wired to the real radar API in this seam)\",\n  \"tool\": \"list_documents\",\n  \"correlationId\": \"7492b6ba-15b0-4295-983b-7a10334c1663\"\n}"
+                "text": "{\n  \"count\": 1,\n  \"documents\": [\n    {\n      \"id\": \"doc-synthetique-1\",\n      \"city\": \"longueuil\",\n      \"docType\": \"proces_verbal\",\n      \"title\": null,\n      \"publishedAt\": \"2026-04-14\",\n      \"sourceUrl\": null,\n      \"mimeType\": \"application/pdf\"\n    }\n  ],\n  \"nextCursor\": null\n}"
               }
-            ],
-            "isError": true
+            ]
           }
         },
         "read_document_excerpt": {
@@ -708,7 +715,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\n  \"count\": 3,\n  \"documents\": [\n    {\n      \"id\": \"doc-longueuil-pv-2026-04-14\",\n      \"city\": \"longueuil\",\n      \"title\": \"Procès-verbal — séance ordinaire du conseil municipal\",\n      \"doc_type\": \"proces_verbal\",\n      \"published_at\": \"2026-04-14\",\n      \"source\": \"Ville de Longueuil\",\n      \"archive_url\": \"s3://radar-archive/longueuil/pv/2026-04-14.pdf\",\n      \"page_count\": 18\n    },\n    {\n      \"id\": \"doc-longueuil-pv-2026-05-12\",\n      \"city\": \"longueuil\",\n      \"title\": \"Procès-verbal — séance ordinaire du conseil municipal\",\n      \"doc_type\": \"proces_verbal\",\n      \"published_at\": \"2026-05-12\",\n      \"source\": \"Ville de Longueuil\",\n      \"archive_url\": \"s3://radar-archive/longueuil/pv/2026-05-12.pdf\",\n      \"page_count\": 22\n    },\n    {\n      \"id\": \"doc-valleyfield-pv-2026-03-02\",\n      \"city\": \"valleyfield\",\n      \"title\": \"Procès-verbal — assemblée de consultation publique\",\n      \"doc_type\": \"proces_verbal\",\n      \"published_at\": \"2026-03-02\",\n      \"source\": \"Ville de Salaberry-de-Valleyfield\",\n      \"archive_url\": \"s3://radar-archive/valleyfield/pv/2026-03-02.pdf\",\n      \"page_count\": 12\n    }\n  ]\n}"
+                "text": "{\n  \"count\": 3,\n  \"documents\": [\n    {\n      \"id\": \"doc-longueuil-pv-2026-05-12\",\n      \"city\": \"longueuil\",\n      \"docType\": \"proces_verbal\",\n      \"title\": null,\n      \"publishedAt\": \"2026-05-12\",\n      \"sourceUrl\": null,\n      \"mimeType\": \"application/pdf\"\n    },\n    {\n      \"id\": \"doc-longueuil-pv-2026-04-14\",\n      \"city\": \"longueuil\",\n      \"docType\": \"proces_verbal\",\n      \"title\": null,\n      \"publishedAt\": \"2026-04-14\",\n      \"sourceUrl\": null,\n      \"mimeType\": \"application/pdf\"\n    },\n    {\n      \"id\": \"doc-valleyfield-pv-2026-03-02\",\n      \"city\": \"valleyfield\",\n      \"docType\": \"proces_verbal\",\n      \"title\": null,\n      \"publishedAt\": \"2026-03-02\",\n      \"sourceUrl\": null,\n      \"mimeType\": \"application/pdf\"\n    }\n  ],\n  \"nextCursor\": null\n}"
               }
             ]
           }
@@ -854,4 +861,3 @@
     }
   }
 }
-

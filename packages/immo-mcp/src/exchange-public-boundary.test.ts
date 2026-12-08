@@ -7,7 +7,7 @@ import { TOOL_HANDLERS } from "./tool-handlers.js";
 import { createIsolatedExchangeFixture, exchangeDepsFor, signSubjectToken, TEST_SCOPES } from "./test-exchange-fixtures.js";
 
 const publicTools = ["get_zones_geojson", "get_lots_geojson", "get_grille_pdf", "get_pv_pdf", "get_reglement_provenance", "query_zoning_events"];
-const stubs = ["search_lots", "get_lot_card", "get_opportunity_dossier", "list_documents", "read_document_excerpt"];
+const stubs = ["search_lots", "get_lot_card", "get_opportunity_dossier", "read_document_excerpt"];
 
 it.each([...publicTools, ...stubs])("%s performs no exchange with full authenticated authority", async (name) => {
   const fixture = await createIsolatedExchangeFixture();

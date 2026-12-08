@@ -89,6 +89,20 @@ async function connectHttp(mode: "http" | "simulation", scope = SCOPES) {
   const upstream: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     expect(url.origin).toBe(BASE_URL);
+    if (url.pathname === "/api/v1/mcp/facets/documents") {
+      const delegated = new Headers(init?.headers).get("authorization")?.replace(/^Bearer [REDACTED], "");
+      expect(exchange.issuedExchangedTokens).toContain(delegated);
+      return Response.json({
+        ok: true,
+        workspaceId: "12345678-1234-4234-9234-123456789abc",
+        citySlug: null,
+        nextCursor: null,
+        documents: [{
+          id: "doc-synthetique-1", city: "longueuil", docType: "proces_verbal",
+          title: null, publishedAt: "2026-04-14", sourceUrl: null, mimeType: "application/pdf",
+        }],
+      });
+    }
     if (url.pathname === "/api/v1/mcp/facets/signals/search") {
       const delegated = new Headers(init?.headers).get("authorization")?.replace(/^Bearer /, "");
       expect(exchange.issuedExchangedTokens).toContain(delegated);
@@ -147,7 +161,7 @@ describe("deployed twelve-tool baseline", () => {
         buildCommit: "ea90951ca253bd300c26daa44ce0ce416602a271",
       },
       toolFixture: "immo-tools.v1.json",
-      toolFixtureSha256: "2145e05ae003ce567f3f4edf5bd628d0367e38c44d23dad5de1e3e3e331869d3",
+      toolFixtureSha256: "82226c698e108ee71fb75fd06069160af90bd41c193efeba5e574fc48de6d936",
       toolCount: 12,
       versions: { "@sentropic/mcp-auth": "0.1.0" },
     });

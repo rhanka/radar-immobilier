@@ -53,6 +53,7 @@ import { scopedProjectionRevisionsRoute } from "./routes/scoped-projection-revis
 import { scopedProjectionEventsRoute } from "./routes/scoped-projection-events.js";
 import { scopedSignalRevealRoute } from "./routes/scoped-signal-reveal.js";
 import { mcpSignalSearchRoute } from "./routes/mcp-signal-search.js";
+import { mcpDocumentListRoute } from "./routes/mcp-document-list.js";
 import { classificationBoundary, scopedClassificationRoute } from "./routes/scoped-classification.js";
 import type { ClassificationOptions } from "./services/facets/classification-search.js";
 import { opsRecipientsRoute, type OpsRouteDeps } from "./ops/recipients.js";
@@ -113,6 +114,8 @@ export type AppDeps = HealthDeps &
     legacyRetirement?: LegacyRetirementState;
     /** Closed by default; server-only, separately qualified signal binding. */
     mcpSignalSearch?: { enabled: boolean; afterWorkspaceResolve?: () => Promise<void> | void };
+    /** Closed by default; server-only, separately qualified document binding. */
+    mcpDocumentList?: { enabled: boolean };
     /** Operator-injected read signing configuration; absent keeps pagination closed. */
     classification?: ClassificationOptions;
     /** PW-A write authority; absent keeps prepare/status/confirm closed. */
@@ -261,6 +264,7 @@ export function createApp(deps: AppDeps): Hono {
   app.route("/", scopedProjectionEventsRoute(deps));
   app.route("/", scopedSignalRevealRoute(deps));
   app.route("/", mcpSignalSearchRoute(deps));
+  app.route("/", mcpDocumentListRoute(deps));
   app.route("/", scopedClassificationRoute(deps));
   app.route("/", graphRoute(deps));
   app.route("/", geoLotsRoute());

@@ -78,7 +78,7 @@ export function captureInvocationContext(seeds: InvocationSeeds): InvocationCont
 /**
  * Per-call caller identity for tools without delegated egress (public tools
  * and stubs). Always empty: only `resolveExchangedCallContext` may supply
- * an exchanged token, and only for `search_signals`.
+ * an exchanged token, and only for `search_signals` and `list_documents`.
  */
 export function authorizedCallContext(_ctx: InvocationContext): DataSourceCallContext {
   return {};

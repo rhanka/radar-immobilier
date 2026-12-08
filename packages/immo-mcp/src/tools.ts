@@ -15,6 +15,7 @@ import {
 } from "./invocation-context.js";
 import { ALL_TOOL_DEFINITIONS, IMMO_READ_ANNOTATIONS } from "./tool-definitions.js";
 import { RadarSignalReadError } from "./signal-read-error.js";
+import { RadarDocumentReadError } from "./document-read-error.js";
 import { TOOL_HANDLERS, type ToolTextResult } from "./tool-handlers.js";
 import { installNormalizedListHandler } from "./zod4-list-handler.js";
 import { isSignalWrite, SIGNAL_WRITE_ANNOTATIONS, SIGNAL_TOOL_DEFINITIONS } from "./signal-contract.js";
@@ -73,7 +74,7 @@ export async function invokeTool(name: string, args: Record<string, unknown>, sn
           return outcome;
         } catch (err) {
           auditSignalResult(snapshot, signalAttempt(name, args), "failed");
-          if (err instanceof RadarSignalReadError) {
+          if (err instanceof RadarSignalReadError || err instanceof RadarDocumentReadError) {
             const payload = {
               ...err.toPublicPayload(def.name, correlationId),
               source: snapshot.data.mode === "http" ? "live" : "fixture",
