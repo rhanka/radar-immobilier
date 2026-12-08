@@ -9,6 +9,8 @@ import { listMcpDocuments } from "../services/facets/mcp-document-list.js";
 import { McpWorkspaceId } from "./mcp-signal-search.js";
 
 export const MCP_DOCUMENT_LIST_PATH = "/api/v1/mcp/facets/documents";
+/** Delegated scope this facade requires; missing or different scope refuses. */
+export const MCP_DOCUMENT_LIST_SCOPE = "immo:documents:read";
 const city = z.string().min(1).max(128).regex(/^[a-z0-9]+(?:-+[a-z0-9]+)*$/);
 
 export const McpDocumentListInput = z.object({
@@ -68,12 +70,21 @@ export function mcpDocumentListRoute(deps: {
   const app = new Hono();
   app.get(MCP_DOCUMENT_LIST_PATH, async (c) => {
     const session = c.get("session" as never) as
-      | { sub?: string; scopes?: readonly string[] }
+      | { sub?: string; via?: string; scopes?: readonly string[] }
       | undefined;
     if (!deps.auth?.enabled || !session?.sub) {
       return c.json({ error: "unauthenticated" }, 401);
     }
-    if (Array.isArray(session.scopes) && !session.scopes.includes("immo:documents:read")) {
+    // Deny by default: this facade only accepts the delegated exchanged
+    // presentation whose single scope the strict receiver verified. A
+    // cookie session, a plain bearer, or a session without scopes is
+    // refused; the profile allows exactly this scope and no other.
+    if (
+      session.via !== "exchanged" ||
+      !Array.isArray(session.scopes) ||
+      session.scopes.length !== 1 ||
+      session.scopes[0] !== MCP_DOCUMENT_LIST_SCOPE
+    ) {
       return c.json({ error: "insufficient_scope" }, 403);
     }
     if (!deps.mcpDocumentList?.enabled || !deps.db) {

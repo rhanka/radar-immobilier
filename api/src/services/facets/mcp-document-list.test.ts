@@ -6,6 +6,7 @@ import {
   docTypeFromS3Key,
   encodeDocumentCursor,
   projectDocumentRow,
+  workspaceEntitlesAllCities,
 } from "./mcp-document-list.js";
 
 vi.mock("./mcp-signal-workspace.js", () => ({
@@ -22,6 +23,15 @@ describe("MCP document cursor codec", () => {
     "rejects an invalid cursor %s", (raw) => {
       expect(() => decodeDocumentCursor(raw)).toThrow("invalid_cursor");
     });
+});
+
+describe("workspace city entitlement", () => {
+  it("entitles every city only for the all-municipalities scope", () => {
+    expect(workspaceEntitlesAllCities("all-municipalities")).toBe(true);
+    expect(workspaceEntitlesAllCities("restricted")).toBe(false);
+    expect(workspaceEntitlesAllCities("")).toBe(false);
+    expect(workspaceEntitlesAllCities(undefined)).toBe(false);
+  });
 });
 
 describe("MCP document projection", () => {

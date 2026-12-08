@@ -1,10 +1,19 @@
 import { randomUUID } from "node:crypto";
+import { Hono } from "hono";
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK, type JWTVerifyGetKey } from "jose";
 import { expect, it } from "vitest";
-import { createApp } from "../../src/app.js";
-import { MCP_DOCUMENT_LIST_PATH } from "../../src/routes/mcp-document-list.js";
+import {
+  strictReceiverTestAuth,
+  strictReceiverTestConfig,
+} from "../../src/artifacts/strict-receiver.js";
+import { protect } from "../../src/routes/auth.js";
+import {
+  MCP_DOCUMENT_LIST_PATH,
+  mcpDocumentListRoute,
+} from "../../src/routes/mcp-document-list.js";
+import { signSession } from "../../src/services/auth/session.js";
 import { describeDb, workspaceFixture, type WorkspaceFixture } from "../../src/services/facets/workspace-archive-fixture.js";
 import type { ObjectStore } from "../../src/storage/object-store.js";
-import { baseAuth, baseCookie } from "./base-api-fixture.js";
 
 async function seedDocument(f: WorkspaceFixture, city: string, fetchedAt: string) {
   const suffix = randomUUID().replaceAll("-", "").slice(0, 8);
@@ -25,56 +34,150 @@ async function seedDocument(f: WorkspaceFixture, city: string, fetchedAt: string
   return { id: doc.rows[0].id, s3Key };
 }
 
-function documentFixture(f: WorkspaceFixture, enabled = true) {
-  const app = createApp({
-    checkDb: async () => ({ ok: true }),
-    checkObjectStore: async () => ({ ok: true }),
-    store: {} as ObjectStore,
-    db: f.db,
-    auth: baseAuth,
-    ...(enabled ? { mcpDocumentList: { enabled: true } } : {}),
-  });
-  const request = async (url: string, sub = f.contributor.sub, init: RequestInit = {}) => {
-    const headers = new Headers(init.headers);
-    if (!headers.has("authorization")) headers.set("cookie", await baseCookie(sub));
-    return app.request(url, { ...init, headers });
+type Exchanged = { presented: string; getKey: JWTVerifyGetKey };
+
+async function signExchanged(
+  auth: ReturnType<typeof strictReceiverTestAuth>,
+  sub: string,
+  scope: string,
+): Promise<Exchanged> {
+  const { publicKey, privateKey } = await generateKeyPair("EdDSA", { crv: "Ed25519" });
+  const pubJwk: JWK = await exportJWK(publicKey);
+  pubJwk.kid = "doc-1";
+  pubJwk.alg = "EdDSA";
+  const presented = await new SignJWT({
+    scope,
+    client_id: auth.strict!.workloadClientId,
+    act: { sub: auth.strict!.workloadSub },
+  })
+    .setProtectedHeader({ alg: "EdDSA", kid: "doc-1", typ: "at+jwt" })
+    .setIssuer(auth.strict!.issuer)
+    .setAudience(auth.strict!.apiAudience)
+    .setSubject(sub)
+    .setIssuedAt()
+    .setExpirationTime("5m")
+    .sign(privateKey);
+  return { presented, getKey: createLocalJWKSet({ keys: [pubJwk] }) };
+}
+
+async function signPlainBearer(
+  auth: ReturnType<typeof strictReceiverTestAuth>,
+  sub: string,
+): Promise<Exchanged> {
+  const { publicKey, privateKey } = await generateKeyPair("EdDSA", { crv: "Ed25519" });
+  const pubJwk: JWK = await exportJWK(publicKey);
+  pubJwk.kid = "doc-1";
+  pubJwk.alg = "EdDSA";
+  const presented = await new SignJWT({ scope: "immo:search" })
+    .setProtectedHeader({ alg: "EdDSA", kid: "doc-1", typ: "at+jwt" })
+    .setIssuer(auth.issuer)
+    .setAudience(auth.strict!.apiAudience)
+    .setSubject(sub)
+    .setIssuedAt()
+    .setExpirationTime("5m")
+    .sign(privateKey);
+  return { presented, getKey: createLocalJWKSet({ keys: [pubJwk] }) };
+}
+
+function documentFixture(f: WorkspaceFixture, armed: boolean, enabled = true) {
+  const auth = strictReceiverTestAuth(
+    strictReceiverTestConfig({ enabled: armed }),
+  );
+  const secured = (bearerGetKey?: JWTVerifyGetKey) => {
+    const app = new Hono();
+    app.use("*", protect(auth, { db: f.db, ...(bearerGetKey ? { bearerGetKey } : {}) }));
+    app.route("/", mcpDocumentListRoute({
+      db: f.db,
+      store: {} as ObjectStore,
+      auth,
+      ...(enabled ? { mcpDocumentList: { enabled: true } } : {}),
+    }));
+    return app;
   };
-  const list = (query = "", sub = f.contributor.sub) =>
-    request(`${MCP_DOCUMENT_LIST_PATH}?${query.replace(/^\?/, "")}`, sub);
-  return { app, request, list };
+  const request = async (
+    url: string, token: Exchanged, init: RequestInit = {},
+  ) => {
+    const headers = new Headers(init.headers);
+    headers.set("authorization", `Bearer ${token.presented}`);
+    return secured(token.getKey).request(url, { ...init, headers });
+  };
+  const delegated = async (sub: string, scope = "immo:documents:read") =>
+    signExchanged(auth, sub, scope);
+  const list = (query: string, token: Exchanged) =>
+    request(`${MCP_DOCUMENT_LIST_PATH}?${query.replace(/^\?/, "")}`, token);
+  const cookie = async (sub: string) =>
+    `radar_session=${await signSession({ sub }, { sessionSecret: auth.sessionSecret, ttlSeconds: 3600 })}`;
+  return { app: secured(), auth, secured, request, delegated, list, cookie };
 }
 
 describeDb("MCP document list facade", () => {
-  it("returns 503 when the capability is disabled", async () => {
+  it("returns 503 when the capability is disabled, after the scope gate", async () => {
     const f = await workspaceFixture();
-    const { list } = documentFixture(f, false);
-    const res = await list("city=synthetic-city");
+    const fx = documentFixture(f, true, false);
+    const token = await fx.delegated(f.contributor.sub);
+    const res = await fx.list("city=synthetic-city", token);
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "capability_unavailable" });
   });
 
   it("returns 401 without a session and 400 on a bad query", async () => {
     const f = await workspaceFixture();
-    const { app, list } = documentFixture(f);
-    const noCookie = await app.request(`${MCP_DOCUMENT_LIST_PATH}?city=synthetic-city`);
-    expect(noCookie.status).toBe(401);
-    expect(await noCookie.json()).toEqual({ error: "unauthenticated" });
-    const bad = await list("city=synthetic-city&limit=0");
+    const fx = documentFixture(f, true);
+    const token = await fx.delegated(f.contributor.sub);
+    const noIdentity = await fx.app.request(`${MCP_DOCUMENT_LIST_PATH}?city=synthetic-city`);
+    expect(noIdentity.status).toBe(401);
+    const bad = await fx.list("city=synthetic-city&limit=0", token);
     expect(bad.status).toBe(400);
     expect(await bad.json()).toEqual({ error: "invalid_document_list" });
-    const badCursor = await list("city=synthetic-city&cursor=not-a-cursor");
+    const badCursor = await fx.list("city=synthetic-city&cursor=not-a-cursor", token);
     expect(badCursor.status).toBe(400);
     expect(await badCursor.json()).toEqual({ error: "invalid_cursor" });
   });
 
-  it("enforces workspace isolation and city filtering without PII columns", async () => {
+  it("refuses a cookie session: the delegated scope is missing", async () => {
+    const f = await workspaceFixture();
+    await seedDocument(f, "synthetic-city", "2026-04-14T10:00:00Z");
+    const fx = documentFixture(f, true);
+    const res = await fx.app.request(
+      `${MCP_DOCUMENT_LIST_PATH}?city=synthetic-city`,
+      { headers: { cookie: await fx.cookie(f.contributor.sub) } },
+    );
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "insufficient_scope" });
+  });
+
+  it("refuses the signals scope on the documents path (strict receiver armed)", async () => {
+    const f = await workspaceFixture();
+    const fx = documentFixture(f, true);
+    const token = await fx.delegated(f.contributor.sub, "immo:search");
+    const res = await fx.list("city=synthetic-city", token);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "delegated_scope_refused" });
+  });
+
+  it("refuses a plain bearer: armed 401, disarmed 403 at the scope gate", async () => {
+    const f = await workspaceFixture();
+    const armed = documentFixture(f, true);
+    const armedToken = await signPlainBearer(armed.auth, f.contributor.sub);
+    const armedRes = await armed.list("city=synthetic-city", armedToken);
+    expect(armedRes.status).toBe(401);
+
+    const disarmed = documentFixture(f, false);
+    const disarmedToken = await signPlainBearer(disarmed.auth, f.contributor.sub);
+    const disarmedRes = await disarmed.list("city=synthetic-city", disarmedToken);
+    expect(disarmedRes.status).toBe(403);
+    expect(await disarmedRes.json()).toEqual({ error: "insufficient_scope" });
+  });
+
+  it("serves the delegated flow with the documents scope, receiver armed", async () => {
     const f = await workspaceFixture();
     await seedDocument(f, "synthetic-city", "2026-04-14T10:00:00Z");
     await seedDocument(f, "synthetic-city", "2026-05-12T10:00:00Z");
     await seedDocument(f, "other-city", "2026-06-01T10:00:00Z");
-    const { list } = documentFixture(f);
+    const fx = documentFixture(f, true);
+    const token = await fx.delegated(f.contributor.sub);
 
-    const res = await list("city=synthetic-city");
+    const res = await fx.list("city=synthetic-city", token);
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.workspaceId).toBe(f.workspaceId);
@@ -94,10 +197,70 @@ describeDb("MCP document list facade", () => {
     });
     const raw = JSON.stringify(body);
     expect(raw).not.toMatch(/s3Key|s3_key|sha256|extracted|secret|must-not-leak|catalogue/);
+  });
 
-    const outsider = await list(`city=synthetic-city&workspaceId=${f.workspaceId}`, f.outsider.sub);
-    expect(outsider.status).toBe(403);
-    expect(await outsider.json()).toEqual({ error: "workspace_not_authorized" });
+  it("serves the delegated flow with the documents scope, receiver disarmed", async () => {
+    const f = await workspaceFixture();
+    await seedDocument(f, "synthetic-city", "2026-04-14T10:00:00Z");
+    const fx = documentFixture(f, false);
+    const token = await fx.delegated(f.contributor.sub);
+    const res = await fx.list("city=synthetic-city", token);
+    expect(res.status).toBe(200);
+    expect((await res.json()).documents).toHaveLength(1);
+  });
+
+  it("shares the all-municipalities catalogue across workspace members", async () => {
+    const f = await workspaceFixture();
+    await seedDocument(f, "synthetic-city", "2026-04-14T10:00:00Z");
+    await seedDocument(f, "other-city", "2026-06-01T10:00:00Z");
+    const fx = documentFixture(f, true);
+    const token = await fx.delegated(f.contributor.sub);
+
+    // Workspaces are all-municipalities: every city is entitled, and an
+    // unfiltered listing spans them by design.
+    const res = await fx.list("", token);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.citySlug).toBeNull();
+    expect(new Set(body.documents.map((d: { city: string }) => d.city)))
+      .toEqual(new Set(["synthetic-city", "other-city"]));
+
+    // An explicit foreign workspace is still refused, city included.
+    const outsider = await fx.delegated(f.outsider.sub);
+    const cross = await fx.list(
+      `city=synthetic-city&workspaceId=${f.workspaceId}`, outsider,
+    );
+    expect(cross.status).toBe(403);
+    expect(await cross.json()).toEqual({ error: "workspace_not_authorized" });
+  });
+
+  it("refuses a city outside the workspace entitlement", async () => {
+    const f = await workspaceFixture();
+    await seedDocument(f, "synthetic-city", "2026-04-14T10:00:00Z");
+    await f.pool.query(
+      "UPDATE workspaces SET scope='restricted' WHERE id=$1", [f.workspaceId],
+    );
+    const fx = documentFixture(f, true);
+    const token = await fx.delegated(f.contributor.sub);
+    const res = await fx.list("city=synthetic-city", token);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "city_outside_workspace" });
+    const unfiltered = await fx.list("", token);
+    expect(unfiltered.status).toBe(403);
+  });
+
+  it("refuses a forged cursor that points outside the entitled set", async () => {
+    const f = await workspaceFixture();
+    await seedDocument(f, "synthetic-city", "2026-04-14T10:00:00Z");
+    const fx = documentFixture(f, true);
+    const token = await fx.delegated(f.contributor.sub);
+    const forged = Buffer.from(JSON.stringify({
+      fetchedAt: "2026-04-14T10:00:00.000Z",
+      id: randomUUID(),
+    }), "utf8").toString("base64url");
+    const res = await fx.list(`city=synthetic-city&cursor=${forged}`, token);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "invalid_cursor" });
   });
 
   it("paginates with a keyset cursor and requires no city filter", async () => {
@@ -105,27 +268,47 @@ describeDb("MCP document list facade", () => {
     await seedDocument(f, "synthetic-city", "2026-04-01T10:00:00Z");
     await seedDocument(f, "synthetic-city", "2026-04-02T10:00:00Z");
     await seedDocument(f, "synthetic-city", "2026-04-03T10:00:00Z");
-    const { list } = documentFixture(f);
+    const fx = documentFixture(f, true);
+    const token = await fx.delegated(f.contributor.sub);
 
-    const page1 = await list("city=synthetic-city&limit=2");
+    const page1 = await fx.list("city=synthetic-city&limit=2", token);
     expect(page1.status).toBe(200);
     const body1 = await page1.json();
     expect(body1.documents).toHaveLength(2);
     expect(body1.nextCursor).toEqual(expect.any(String));
     expect(body1.documents[0].publishedAt).toBe("2026-04-03");
 
-    const page2 = await list(`city=synthetic-city&limit=2&cursor=${encodeURIComponent(body1.nextCursor)}`);
+    const page2 = await fx.list(
+      `city=synthetic-city&limit=2&cursor=${encodeURIComponent(body1.nextCursor)}`, token,
+    );
     expect(page2.status).toBe(200);
     const body2 = await page2.json();
     expect(body2.documents).toHaveLength(1);
     expect(body2.documents[0].publishedAt).toBe("2026-04-01");
     expect(body2.nextCursor).toBeNull();
     expect(body2.documents[0].id).not.toBe(body1.documents[0].id);
+  });
 
-    const all = await list("");
-    expect(all.status).toBe(200);
-    const allBody = await all.json();
-    expect(allBody.citySlug).toBeNull();
-    expect(allBody.documents.length).toBeGreaterThanOrEqual(3);
+  it("refuses the next page after membership revocation", async () => {
+    const f = await workspaceFixture();
+    await seedDocument(f, "synthetic-city", "2026-04-01T10:00:00Z");
+    await seedDocument(f, "synthetic-city", "2026-04-02T10:00:00Z");
+    await seedDocument(f, "synthetic-city", "2026-04-03T10:00:00Z");
+    const fx = documentFixture(f, true);
+    const token = await fx.delegated(f.contributor.sub);
+
+    const page1 = await fx.list("city=synthetic-city&limit=2", token);
+    expect(page1.status).toBe(200);
+    const body1 = await page1.json();
+    expect(body1.nextCursor).toEqual(expect.any(String));
+
+    await f.pool.query(
+      "UPDATE workspace_memberships SET status='revoked', revoked_at=now() WHERE workspace_id=$1 AND account_id=(SELECT id FROM account_users WHERE sub=$2)",
+      [f.workspaceId, f.contributor.sub],
+    );
+    const page2 = await fx.list(
+      `city=synthetic-city&limit=2&cursor=${encodeURIComponent(body1.nextCursor)}`, token,
+    );
+    expect(page2.status).toBe(403);
   });
 });

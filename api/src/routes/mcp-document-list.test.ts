@@ -1,7 +1,11 @@
+import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
+import type { ObjectStore } from "../storage/object-store.js";
 import {
   decodeMcpDocumentList,
+  MCP_DOCUMENT_LIST_PATH,
   McpDocumentListResponse,
+  mcpDocumentListRoute,
 } from "./mcp-document-list.js";
 
 const workspace = "12345678-1234-4234-9234-123456789abc";
@@ -49,5 +53,50 @@ describe("reserved MCP document list GET contract", () => {
       }],
     };
     expect(McpDocumentListResponse.safeParse(result).success).toBe(false);
+  });
+});
+
+describe("MCP document list scope gate (deny by default)", () => {
+  function routeApp(session: unknown, overrides: { auth?: { enabled: boolean } } = {}) {
+    const app = new Hono();
+    app.use("*", (c, next) => {
+      c.set("session" as never, session as never);
+      return next();
+    });
+    app.route("/", mcpDocumentListRoute({
+      store: {} as ObjectStore,
+      auth: overrides.auth ?? { enabled: true },
+      mcpDocumentList: { enabled: true },
+    }));
+    return app;
+  }
+  const get = (app: Hono) => app.request(`${MCP_DOCUMENT_LIST_PATH}?city=sutton`);
+
+  it("returns 401 without a verified subject", async () => {
+    const res = await get(routeApp(undefined));
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "unauthenticated" });
+    const disabled = await get(routeApp({ sub: "u" }, { auth: { enabled: false } }));
+    expect(disabled.status).toBe(401);
+  });
+
+  it.each([
+    [{ sub: "u" }, "cookie session without via or scopes"],
+    [{ sub: "u", via: "bearer" }, "plain bearer without exchanged proof"],
+    [{ sub: "u", via: "exchanged" }, "exchanged session without scopes"],
+    [{ sub: "u", via: "exchanged", scopes: [] }, "exchanged session with empty scopes"],
+    [{ sub: "u", via: "exchanged", scopes: ["immo:search"] }, "exchanged session with the signals scope"],
+    [{ sub: "u", via: "exchanged", scopes: ["immo:documents:read", "extra"] }, "extra scope beside the documents scope is refused by strict verification upstream"],
+  ])("returns 403 insufficient_scope for %s", async (session, _label) => {
+    const res = await get(routeApp(session));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "insufficient_scope" });
+  });
+
+  it("lets the verified delegated scope through to the service gate", async () => {
+    // No db is wired: passing the scope gate lands on the capability check.
+    const res = await get(routeApp({ sub: "u", via: "exchanged", scopes: ["immo:documents:read"] }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "capability_unavailable" });
   });
 });
