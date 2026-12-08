@@ -42,6 +42,18 @@ describe("healthRoute", () => {
     expect((await res.json()).sha).toBe("def5678");
   });
 
+  it("GET /health reports the MCP signal-search capability the facade serves (prod CD live gate)", async () => {
+    const served = async (deps: Parameters<typeof healthRoute>[0]) =>
+      (await (await healthRoute(deps).request("/health")).json()).capabilities;
+    // Closed by default, closed without a database, open only with both.
+    expect(await served({ checkDb: ok, checkObjectStore: ok })).toEqual({ mcpSignalSearch: false });
+    expect(await served({ checkDb: ok, checkObjectStore: ok, mcpSignalSearch: { enabled: true } })).toEqual({ mcpSignalSearch: false });
+    expect(await served({ checkDb: ok, checkObjectStore: ok, db: {}, mcpSignalSearch: { enabled: false } })).toEqual({ mcpSignalSearch: false });
+    expect(await served({ checkDb: ok, checkObjectStore: ok, db: {}, mcpSignalSearch: { enabled: true } })).toEqual({ mcpSignalSearch: true });
+    // Still reported while a dependency is down: the gate reads it regardless of the status.
+    expect(await served({ checkDb: fail, checkObjectStore: ok, db: {}, mcpSignalSearch: { enabled: true } })).toEqual({ mcpSignalSearch: true });
+  });
+
   it("GET /health returns 503 when a dependency is down (readiness signal)", async () => {
     const app = healthRoute({ checkDb: fail, checkObjectStore: ok });
     const res = await app.request("/health");
