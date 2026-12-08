@@ -20,7 +20,8 @@ test("metadata: period relevance filters exclusions and city keep exact counts a
   // reclassified seeded signals, so never assume seed.signals.length.
   // Read the actual total from the UI and assert relative changes only.
   const totalAnchor = page.getByText(/\d+ signaux? · \d+ ville/).first();
-  await expect(totalAnchor).toBeVisible();
+  // First paint waits for the rail data (loading state first); later steps keep the short timeout.
+  await expect(totalAnchor).toBeVisible({ timeout: 15000 });
   const baseline = parseTotal((await totalAnchor.textContent()) ?? "");
   // Guard: an empty or multi-city baseline would make the relative checks vacuous.
   expect(baseline.signals).toBeGreaterThan(0);
