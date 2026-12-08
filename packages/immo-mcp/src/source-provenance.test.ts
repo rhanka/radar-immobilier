@@ -183,4 +183,17 @@ describe("source provenance contract (#1063)", () => {
     await expect(data.searchLots({ city: "longueuil", limit: 1 })).rejects.toThrow(/^not_wired:/);
     await expect(data.listDocuments({ limit: 1 })).rejects.toThrow(/^not_wired:/);
   });
+
+  it("should never leak the internal base URL in unwired errors (I1)", async () => {
+    const data = new HttpDataSource({
+      baseUrl: "https://api.test.local",
+      fetchImpl: liveFetch as typeof fetch,
+    });
+    const err = await data.listDocuments({ limit: 1 }).catch((e: Error) => e);
+    expect(err.message).toMatch(/^not_wired:/);
+    expect(err.message).not.toContain("base=");
+    expect(err.message).not.toContain("https://api.test.local");
+    expect(err.message).toContain("get_pv_pdf");
+    expect(err.message).toContain("query_zoning_events");
+  });
 });
