@@ -7,6 +7,8 @@ import type {
 } from "$lib/maps/geo-zones-client.js";
 import {
   aggregateReglements,
+  applyDemoReglementPdfUrls,
+  DEMO_REGLEMENT_PDFS,
   enrichGeoZonesWithSignalReglements,
   isReglementAvisOnly,
   normalizeReglementKey,
@@ -59,6 +61,50 @@ function zone(code: string, grillePdfUrl?: string): GeoZoneFeature {
     },
   };
 }
+
+describe("applyDemoReglementPdfUrls (§7.1 démo link-only)", () => {
+  it("aggregateReglements pose reglementPdfUrl=null par défaut", () => {
+    const [entry] = aggregateReglements([node("s1", { reglement_number: "2019-342" })]);
+    expect(entry!.reglementPdfUrl).toBeNull();
+  });
+
+  it("attache le PDF municipal à une entrée EXISTANTE sans toucher le compte (Ste-Martine 2019-342)", () => {
+    const base = aggregateReglements([node("s1", { reglement_number: "2019-342" })]);
+    const out = applyDemoReglementPdfUrls(base, "sainte-martine");
+    const reg = out.find((r) => r.key === normalizeReglementKey("2019-342"));
+    expect(reg?.reglementPdfUrl).toBe(DEMO_REGLEMENT_PDFS["sainte-martine"]![0]!.pdfUrl);
+    expect(reg?.signalCount).toBe(1); // inchangé
+    expect(out).toHaveLength(1); // pas d'entrée en double
+  });
+
+  it("MATÉRIALISE une entrée firm quand le numéro n'est cité par aucun signal (Calixa-Lavallée 275)", () => {
+    const out = applyDemoReglementPdfUrls([], "calixa-lavallee");
+    expect(out).toHaveLength(1);
+    const reg = out[0]!;
+    expect(reg.number).toBe("275");
+    expect(reg.regulatoryStatus).toBe("firm");
+    expect(reg.signalCount).toBe(0);
+    expect(reg.evidenceNodeId).toBeNull();
+    expect(reg.reglementPdfUrl).toBe(DEMO_REGLEMENT_PDFS["calixa-lavallee"]![0]!.pdfUrl);
+  });
+
+  it("les 4 villes démo sont câblées (numéro + URL https)", () => {
+    for (const slug of ["sainte-martine", "calixa-lavallee", "richelieu", "saint-remi"]) {
+      const demos = DEMO_REGLEMENT_PDFS[slug];
+      expect(demos, slug).toBeDefined();
+      for (const d of demos!) {
+        expect(d.numero.length, slug).toBeGreaterThan(0);
+        expect(d.pdfUrl.startsWith("https://"), slug).toBe(true);
+      }
+    }
+  });
+
+  it("ville hors carte démo → référence INCHANGÉE (non destructif)", () => {
+    const base = aggregateReglements([node("s1", { reglement_number: "2019-342" })]);
+    expect(applyDemoReglementPdfUrls(base, "gotham")).toBe(base);
+    expect(applyDemoReglementPdfUrls(base, null)).toBe(base);
+  });
+});
 
 describe("readReglementNumbers", () => {
   it("lit un numéro scalaire (reglement_number)", () => {
@@ -473,5 +519,94 @@ describe("reglementSourceViewerTitle — §3.1 : distinguer le PV source du PDF 
     expect(title).not.toBe(`Règlement ${entry.number}`);
     // Traçabilité : le numéro de règlement reste visible dans le titre.
     expect(title).toContain("2021-45");
+  });
+});
+
+describe("6D secondary parity — archive transitions keep distinct populations", () => {
+  it("removing the last signal for an ordinary regulation removes its panel entry", () => {
+    const zones = [zone("H-431", "https://ville.qc.ca/grille-h431.pdf")];
+    const before = aggregateReglements(
+      [node("a", { reglement_number: "2021-45", zone_ref: "H-431" })],
+      zones,
+    );
+    expect(before.map((entry) => entry.number)).toEqual(["2021-45"]);
+    // Last citing signal archived: no geographic-only entry is fabricated.
+    expect(aggregateReglements([], zones)).toEqual([]);
+  });
+
+  it("removing the last signal for a demo regulation keeps a zero-signal demo entry", () => {
+    const before = aggregateReglements([node("s1", { reglement_number: "275" })]);
+    expect(before).toHaveLength(1);
+    // All citing signals archived: the independent demo entry survives with
+    // zero signals, empty ids, no signal evidence and its demo PDF.
+    const [demo] = applyDemoReglementPdfUrls([], "calixa-lavallee");
+    expect(demo).toMatchObject({
+      number: "275",
+      signalCount: 0,
+      signalNodeIds: [],
+      evidenceNodeId: null,
+      regulatoryStatus: "firm",
+      reglementPdfUrl: DEMO_REGLEMENT_PDFS["calixa-lavallee"]![0]!.pdfUrl,
+    });
+    expect(demo!.zoneCodes).toEqual([]);
+    expect(demo!.grillePdfUrls).toEqual([]);
+  });
+
+  it("surviving entries keep their counts, order and zones after a co-signal archive", () => {
+    const zones = [zone("H-431", "https://ville.qc.ca/grille-h431.pdf")];
+    const full = [
+      node("a", { reglement_number: "2021-45", zone_ref: "H-431" }),
+      node("b", { reglement_number: "2021-45", zone_ref: "H-102" }),
+      node("c", { reglement_number: "A-1" }),
+    ];
+    expect(aggregateReglements(full, zones).map((entry) => entry.number)).toEqual([
+      "2021-45",
+      "A-1",
+    ]);
+    const after = aggregateReglements([full[1]!, full[2]!], zones);
+    expect(after.map((entry) => [entry.number, entry.signalCount])).toEqual([
+      ["2021-45", 1],
+      ["A-1", 1],
+    ]);
+    expect(after[0]!.signalNodeIds).toEqual(["b"]);
+  });
+
+  it("a signal outside the active vivier still enriches its zone", () => {
+    // Early-stage signals leave the panel but still feed zone enrichment,
+    // which reads pre-vivier authorized nodes.
+    const response = zonesResponse([zone("H-315")]);
+    const enriched = enrichGeoZonesWithSignalReglements(response, [
+      servedNode(
+        "early",
+        {
+          zone_ref: "H-315",
+          reglement_number: "756",
+          sourceUrl: "https://ville.delson.qc.ca/pv.pdf",
+        },
+        "avis_motion",
+        "anticipation",
+      ),
+    ]);
+    expect(enriched!.featureCollection.features[0]!.properties.reglementNumero).toBe("756");
+  });
+
+  it("geographic grids stay reachable through zones when the panel entry is gone", () => {
+    const zones = [zone("H-431", "https://ville.qc.ca/grille-h431.pdf")];
+    expect(aggregateReglements([], zones)).toEqual([]);
+    // The grid PDF remains served by the geographic layer itself.
+    expect(zones[0]!.properties.grillePdfUrl).toBe("https://ville.qc.ca/grille-h431.pdf");
+  });
+
+  it("reveal reproduces the baseline population exactly", () => {
+    const zones = [zone("H-431", "https://ville.qc.ca/grille-h431.pdf")];
+    const nodes = [
+      node("b", { reglement_number: "2021-45", zone_ref: "H-102" }),
+      node("a", { reglement_number: "2021-45", zone_ref: "H-431" }),
+    ];
+    const baseline = aggregateReglements(nodes, zones);
+    const revealed = aggregateReglements([...nodes], zones);
+    expect(revealed).toEqual(baseline);
+    expect(revealed.map((entry) => entry.signalNodeIds)).toEqual([["b", "a"]]);
+    expect(revealed).toHaveLength(1);
   });
 });
