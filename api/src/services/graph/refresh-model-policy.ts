@@ -48,7 +48,7 @@ export interface RefreshModelPolicyOptions {
 export interface RefreshDocumentModels {
   readonly policy: string;
   readonly maximumAttempts: number;
-  forDocument(docSha: string, record: (receipt: RefreshModelReceipt) => Promise<void>): TextJsonGenerationClient;
+  forDocument(docSha: string, record: (receipt: RefreshModelReceipt) => Promise<void>, signal?: AbortSignal): TextJsonGenerationClient;
   verify(input: RefreshProfileChunk, maxOutputTokens: number,
     record: (receipt: RefreshModelReceipt) => Promise<void>,
     citySlug?: string): Promise<RefreshProfileChunk>;
@@ -74,23 +74,45 @@ export interface RefreshDocumentModels {
 /** Consecutive documents refused on quota before a seat is declared exhausted. */
 export const REFRESH_QUOTA_THRESHOLD = 3;
 
+const AVAILABILITY_REASON_PATTERN = /quota|rate.limit|no_active_account|no-active-account|usage_limit|cooldown|reauth|reenroll|re-enroll|fallback-no-route|fallback-quota-exhausted/i;
+
 /** Inspect only for classification; never emit upstream messages or response bodies. */
-export function refreshFallbackReason(error: unknown): RefreshFallbackReason {
-  const record = error && typeof error === "object" ? error as Record<string, unknown> : {};
-  const tokens = [record["code"], record["reason"], record["message"]].filter((v) => typeof v === "string").join(" ");
+export function refreshFallbackReason(error: unknown, seen = new Set<unknown>()): RefreshFallbackReason {
+  if (!error || typeof error !== "object" || seen.has(error)) return "transport";
+  seen.add(error);
+  const record = error as Record<string, unknown>;
+  const diagnostic = record["diagnostic"] && typeof record["diagnostic"] === "object"
+    ? record["diagnostic"] as Record<string, unknown> : {};
+  const tokens = [record["code"], record["reason"], record["message"], diagnostic["code"], diagnostic["reason"]]
+    .filter((v) => typeof v === "string").join(" ");
   if (record["statusCode"] === 429 || record["status"] === 429
-    || /quota|rate.limit|no_active_account|no-active-account|usage_limit/i.test(tokens)) return "quota";
+    || record["code"] === "no-route"
+    || AVAILABILITY_REASON_PATTERN.test(tokens)) return "quota";
   if (record["name"] === "TimeoutError" || record["name"] === "AbortError") return "timeout";
   if (record["code"] === "REFRESH_EMPTY_OUTPUT") return "empty-output";
-  if (record["cause"]) return refreshFallbackReason(record["cause"]);
+  if (record["cause"]) return refreshFallbackReason(record["cause"], seen);
   return "transport";
 }
 
 /** True when the mesh found no eligible account at all, on the error or its cause chain. */
-export function isRefreshNoRoute(error: unknown): boolean {
-  const record = error && typeof error === "object" ? error as Record<string, unknown> : {};
+export function isRefreshNoRoute(error: unknown, seen = new Set<unknown>()): boolean {
+  if (!error || typeof error !== "object" || seen.has(error)) return false;
+  seen.add(error);
+  const record = error as Record<string, unknown>;
   if (record["code"] === "no-route") return true;
-  return record["cause"] ? isRefreshNoRoute(record["cause"]) : false;
+  return record["cause"] ? isRefreshNoRoute(record["cause"], seen) : false;
+}
+
+/**
+ * True when the failure is a model-side unavailability or empty-output failure
+ * (quota, rate limit, RoutePlanError no-route / cooldown, reauth-required,
+ * fallback halt, empty model output) rather than a defect of the document
+ * itself. These refusals must never count toward document abandonment.
+ */
+export function isRefreshModelUnavailable(error: unknown): boolean {
+  if (isRefreshNoRoute(error)) return true;
+  const reason = refreshFallbackReason(error);
+  return reason === "quota" || reason === "empty-output";
 }
 
 /** One instance per cycle. A fallback sticks to its document after any model switch. */
@@ -191,7 +213,8 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
       documents.set(docSha, { ...(reason ? { reason } : {}), counted: reason !== undefined,
         terminal: extractionReceipts.some((receipt) => receipt.terminalFailure), attempts: receipts.length, primaryQualityCalls });
     },
-    forDocument(docSha, record) {
+    forDocument(docSha, record, signal) {
+      const requestSignal = AbortSignal.any([...(options.signal ? [options.signal] : []), ...(signal ? [signal] : [])]);
       let document = documents.get(docSha);
       if (!document) {
         document = { counted: false, attempts: 0, primaryQualityCalls: 0,
@@ -205,16 +228,17 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
         provider: options.primary.provider,
         model: options.primary.model,
         async generateJson(input) {
-          options.signal?.throwIfAborted();
+          requestSignal.throwIfAborted();
           if (selected.terminal) throw Object.assign(new Error("Refresh document has a terminal receipt"),
             { code: "REFRESH_TERMINAL_STATE" });
           const { outputPath, ...generationInput } = input;
           const attempt = async (model: RefreshModel, transition: RefreshModelTransition,
             fallbackReason?: RefreshFallbackReason) => {
+            requestSignal.throwIfAborted();
             const attemptNumber = ++selected.attempts;
             const controller = new AbortController();
-            const abort = () => controller.abort(options.signal?.reason);
-            options.signal?.addEventListener("abort", abort, { once: true });
+            const abort = () => controller.abort(requestSignal.reason);
+            requestSignal.addEventListener("abort", abort, { once: true });
             const timeout = setTimeout(() => controller.abort(new DOMException("Refresh model timeout", "TimeoutError")),
               options.timeoutMs);
             let qualityRefused = false;
@@ -253,18 +277,25 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
                 throw Object.assign(new Error("Refresh output incomplete"), { code: "REFRESH_EMPTY_OUTPUT" });
               }
             } catch (error) {
+              if (error && typeof error === "object" && "code" in error && error.code === "REFRESH_RUN_BUDGET") {
+                terminalFailure = true;
+              }
               if (responseValidated && !controller.signal.aborted) terminalFailure = true;
               failed = true; failure = error;
             }
             finally {
               clearTimeout(timeout);
-              options.signal?.removeEventListener("abort", abort);
+              requestSignal.removeEventListener("abort", abort);
               controller.signal.removeEventListener("abort", rejectDeadline);
             }
             const reason = controller.signal.aborted ? "timeout" : refreshFallbackReason(failure);
+            // A muse route never receives the configured effort (the provider
+            // default applies): receipts name it instead of the configured one.
+            const receiptModel: RefreshModel = model.provider === "muse"
+              ? { ...model, effort: "provider-default" } : model;
             // Persistence errors are deliberately outside the transport catch.
             const modelUsed = result ? result.provider === model.provider && result.model === model.model
-              ? { ...model, model: result.model } : null : model;
+              ? { ...receiptModel, model: result.model } : null : receiptModel;
             await record({ modelUsed, status: qualityRefused ? "quality-refused" : failed ? "failed" : "completed",
               attempt: attemptNumber, transition,
               ...(!failed && (transition === "fallback" || !options.verification)
@@ -272,7 +303,7 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
               ...(terminalFailure ? { terminalFailure: true as const } : {}),
               ...(fallbackReason ? { fallbackReason } : {}),
               ...(failed && !qualityRefused ? { failureReason: reason } : {}), latencyMs: Date.now() - startedAt });
-            options.signal?.throwIfAborted();
+            requestSignal.throwIfAborted();
             return { failed, failure, qualityRefused, terminalFailure, reason, result, text };
           };
           const finish = async (attempted: Awaited<ReturnType<typeof attempt>>) => {
@@ -301,8 +332,9 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
           }
           const fallback = await attempt(options.fallback, "fallback", selected.reason);
           if (fallback.failed) {
-            consecutiveFallbackQuota = fallback.reason === "quota" ? consecutiveFallbackQuota + 1 : 0;
-            consecutiveFallbackNoRoute = isRefreshNoRoute(fallback.failure) ? consecutiveFallbackNoRoute + 1 : 0;
+            const noRoute = isRefreshNoRoute(fallback.failure);
+            consecutiveFallbackNoRoute = noRoute ? consecutiveFallbackNoRoute + 1 : 0;
+            consecutiveFallbackQuota = !noRoute && fallback.reason === "quota" ? consecutiveFallbackQuota + 1 : 0;
             throw fallback.failure;
           }
           consecutiveFallbackQuota = 0;
