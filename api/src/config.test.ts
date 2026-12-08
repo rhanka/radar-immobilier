@@ -257,6 +257,21 @@ describe("loadConfig", () => {
       expect(strict.environment).toBe("preprod");
     });
 
+    it("a signals-qualified receipt does not qualify documents; only its own receipt does", () => {
+      expect(resolveAuthConfig(loadConfig({ ...STRICT_BASE })).strict!.documentsQualified).toBe(false);
+      expect(resolveAuthConfig(loadConfig({
+        ...STRICT_BASE, STRICT_RECEIVER_RECEIPT_DOCUMENTS_ROUTE_PROFILE: "other",
+      })).strict!.documentsQualified).toBe(false);
+      expect(resolveAuthConfig(loadConfig({
+        ...STRICT_BASE, STRICT_RECEIVER_RECEIPT_DOCUMENTS_ROUTE_PROFILE: "mcp-document-list.get.v1",
+      })).strict!.documentsQualified).toBe(true);
+      // Unarmed: the documents receipt alone never qualifies anything.
+      expect(resolveAuthConfig(loadConfig({
+        ...STRICT_BASE, STRICT_RECEIVER_ARMED: "0",
+        STRICT_RECEIVER_RECEIPT_DOCUMENTS_ROUTE_PROFILE: "mcp-document-list.get.v1",
+      })).strict!.documentsQualified).toBe(false);
+    });
+
     it("fails closed on a receipt bound to another environment, issuer, audience or workload", () => {
       for (const override of [
         { STRICT_RECEIVER_RECEIPT_ENVIRONMENT: "prod" },
