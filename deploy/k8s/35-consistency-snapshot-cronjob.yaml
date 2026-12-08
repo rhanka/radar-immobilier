@@ -3,9 +3,12 @@
 # Matérialise chaque nuit le snapshot batch PG `consistency_snapshots` utilisé par
 # la section Sources → « Cohérence E2E » (E0 PV→signaux + E1 signaux→zones).
 #
-# Cadence : 04:45 UTC, APRÈS `radar-refresh-projection` (04:30 UTC) car E0 lit
-# `graph_nodes` projetés en PG. Le job reste SUSPENDU tant que les refreshs
-# nightly 34-* sont suspendus (FinOps 2026-07-01) : réactiver ensemble.
+# Schedule: 04:45 UTC. This snapshot remains suspended independently of
+# radar-refresh-pv (prod 05:00 UTC, preprod 06:00 UTC), which now owns
+# acquisition and projection. With activeDeadlineSeconds 900 the snapshot ends
+# by 05:00 when it starts on time, but startingDeadlineSeconds 600 lets it start
+# up to 04:55 and overlap the 05:00 prod pass. Reassess snapshot timing before
+# activation: E0 reads projected graph_nodes.
 #
 # Dépendance honnête : E1 lit exclusivement la sortie du mapper #74
 # (`run-geo-mapper.ts` → `geo_resolutions`/`geo_unresolved`). Ce mapper n'est PAS
@@ -33,7 +36,11 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 1
-      ttlSecondsAfterFinished: 3600
+      ttlSecondsAfterFinished: 21600
+      # 21600 s (6 h, plancher commun des CronJobs) : le dernier pod en
+      # échec reste lisible après BackoffLimitExceeded (backoffLimit: 1
+      # conservé pour absorber un aléa transitoire, pas de podFailurePolicy
+      # FailJob qui supprimerait cette relance).
       activeDeadlineSeconds: 900
       template:
         metadata:
@@ -46,9 +53,22 @@ spec:
         spec:
           restartPolicy: Never
           serviceAccountName: radar-app
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            fsGroup: 1001
+            seccompProfile:
+              type: RuntimeDefault
           containers:
             - name: consistency-snapshot
-              image: rg.fr-par.scw.cloud/radar-immobilier/radar-api:latest
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: false
+                capabilities:
+                  drop:
+                    - ALL
+              image: ghcr.io/rhanka/radar-api:latest
               imagePullPolicy: Always
               workingDir: /workspace/api
               command: ["node", "dist/services/consistency/run-consistency-snapshot.js"]
