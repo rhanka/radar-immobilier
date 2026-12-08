@@ -3,6 +3,7 @@ import {
   DEFAULT_SESSION_IDLE_TIMEOUT_MS,
   DEFAULT_SESSION_MAX_LIFETIME_MS,
   createImmoHttpApp,
+  rsGuardRefusalLog,
   type ImmoHttpConfig,
 } from "./server-http.js";
 
@@ -103,6 +104,31 @@ describe("401 golden on 0.1.0", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("logs 403 insufficient_scope through the same refusal audit (no bearer material)", () => {
+    // No 403 is reachable through the RS guard under the pinned
+    // @sentropic/mcp-auth 0.2.1 + @sentropic/oauth-verify 0.1.0 (a valid
+    // token missing the required scope yields 401 invalid_token there), so
+    // the 403 branch of the middleware is covered at the unit that owns it.
+    const challenge =
+      'Bearer error="insufficient_scope", error_description="Missing required scope: immo:read.", ' +
+      `scope="immo:read", resource_metadata="${CANONICAL_METADATA_URL}"`;
+    expect(rsGuardRefusalLog(403, challenge)).toBe(
+      `${JSON.stringify({ kind: "immo-mcp.rs-guard", status: 403, error: "insufficient_scope" })}\n`,
+    );
+  });
+
+  it("logs 401 invalid_token and stays silent off the refusal branch", () => {
+    expect(rsGuardRefusalLog(401, MISSING_AUTH_CHALLENGE)).toBe(
+      `${JSON.stringify({ kind: "immo-mcp.rs-guard", status: 401, error: "invalid_token" })}\n`,
+    );
+    expect(rsGuardRefusalLog(403, "Bearer")).toBe(
+      `${JSON.stringify({ kind: "immo-mcp.rs-guard", status: 403, error: "unknown" })}\n`,
+    );
+    expect(rsGuardRefusalLog(200, MISSING_AUTH_CHALLENGE)).toBeNull();
+    expect(rsGuardRefusalLog(404, MISSING_AUTH_CHALLENGE)).toBeNull();
+    expect(rsGuardRefusalLog(503, MISSING_AUTH_CHALLENGE)).toBeNull();
   });
 
   it("keeps the POST, GET and DELETE 401 responses identical", async () => {

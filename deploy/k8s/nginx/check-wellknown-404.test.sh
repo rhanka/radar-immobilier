@@ -50,5 +50,19 @@ else
   bad "proxy refusal ($(cat "$TMP/proxy.txt"))"
 fi
 
+# 4. A conf with the rule but a non-404 body fails.
+{
+  printf 'server {\n'
+  printf '  location ~ ^/\\.well-known/(oauth-|openid-configuration) {\n    return 200;\n  }\n'
+  printf '}\n'
+} > "$TMP/noreturn.conf"
+if bash "$SCRIPT" "$TMP/noreturn.conf" >"$TMP/noreturn.txt" 2>&1; then
+  bad "well-known rule without return 404 accepted"
+elif grep -Fq "does not return 404" "$TMP/noreturn.txt"; then
+  ok "well-known rule without return 404 refused"
+else
+  bad "return-404 refusal ($(cat "$TMP/noreturn.txt"))"
+fi
+
 echo "check-wellknown-404.test.sh: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]
