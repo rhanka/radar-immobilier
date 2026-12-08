@@ -1,19 +1,19 @@
 # radar-immobilier on Kubernetes — deployed as a *sentropic app*
 
 This directory holds the **tenant-owned** manifests that deploy
-`radar-immobilier` on the shared Scaleway **poc-k8s** cluster *as a sentropic
-app*: a tenant/workspace under the sentropic platform, with **human auth
+`radar-immobilier` on the shared OVH MKS cluster managed by **poc-k8s** *as a
+sentropic app*: a tenant/workspace under the sentropic platform, with **human auth
 delegated to the shared sentropic Identity Provider** and the **code managed in
 a named sentropic workspace**.
 
-> **PREPARED, NOT APPLIED.** Everything here is authored and validated offline.
-> Nothing in this branch touches a live cluster. Applying to a real cluster is a
-> deliberate human action with cluster credentials — see
+> **SOURCE CHANGES DO NOT DEPLOY THEMSELVES.** These manifests describe active
+> environments, but editing or validating them does not mutate a cluster.
+> Applying a change is a deliberate human or controlled CI action — see
 > [Manual deploy (human, with cluster creds)](#manual-deploy-human-with-cluster-creds).
 
 The pattern mirrors the **sentropic** tenant layout
 (`~/src/sentropic/deploy/k8s/`): one Namespace per app, a namespace-scoped
-ServiceAccount with an SCW registry pull secret, api + ui + datastore workloads
+ServiceAccount, api + ui + datastore workloads
 behind a public Traefik Ingress with cert-manager TLS, and OIDC auth delegation
 to `auth.sent-tech.ca`. The base radar workloads were brought in from draft
 **PR #8** (`feat/k8s-tenant-radar-and-infra`,
@@ -25,7 +25,7 @@ and extended with the sentropic-app integration.
 | Aspect | How radar does it | Source mirrored |
 | --- | --- | --- |
 | **Tenant / workspace** | dedicated `radar-immobilier` Namespace; every resource carries `app.kubernetes.io/part-of: sentropic` and `sentropic.dev/workspace: radar-immobilier` | sentropic per-tenant namespace + `app.kubernetes.io/*` labels (`10-rbac.yaml`, `30-api.yaml`) |
-| **Registry pull** | `radar-app` ServiceAccount with `imagePullSecrets: [radar-registry-pull]` | sentropic `sentropic-app` SA + `sentropic-registry` (`10-rbac.yaml`) |
+| **Registry pull** | `radar-api` and `radar-ui` use public GHCR packages; `radar-obscura` uses the upstream public Docker Hub image pinned by digest. No workload requires a registry pull Secret. | `10-rbac.yaml` |
 | **Auth** | OIDC **relying party** to the shared sentropic IdP (`auth.sent-tech.ca`) | sentropic `35-auth-idp.yaml`, `60-ingress.yaml`, and the RP recipe `apps/auth-idp/RP_SESSION_GLUE.md` |
 | **Public ingress / TLS** | Traefik Ingress on `immo.sent-tech.ca`, cert-manager `letsencrypt-prod` (DNS-01) | sentropic `60-ingress.yaml` |
 | **UI delivery** | nginx-served Svelte SPA that proxies `/api` → api (same-origin) | sentropic `40-ui.yaml` (nginx fans out `/api`) |
@@ -35,18 +35,30 @@ and extended with the sentropic-app integration.
 | File | Purpose |
 | --- | --- |
 | `00-namespace.yaml` | tenant Namespace + workspace/part-of labels (operator owns the live copy + RQ/LimitRange/NetPol) |
-| `10-rbac.yaml` | `radar-app` ServiceAccount + registry pull secret reference |
+| `10-rbac.yaml` | `radar-app` ServiceAccount; public GHCR and Docker Hub images require no pull secret |
 | `20-postgres-postgis.yaml` | Postgres 16 + PostGIS StatefulSet + headless Service + 5Gi PVC |
-| `25-minio.yaml` | in-cluster MinIO (S3) StatefulSet + Service for raw-document storage |
 | `30-api.yaml` | radar API (Hono) Deployment + Service + non-secret ConfigMap (incl. OIDC RP env) |
-| `35-obscura.yaml` | headless-browser CDP service for scraping |
+| `35-obscura.yaml` | headless-browser CDP service for scraping — upstream public `docker.io/h4ckf0r0day/obscura:0.1.5@sha256:…` (nothing built in-house, no registry credential), dormant `replicas: 0` |
 | `40-maildev.yaml` | SMTP sink (POC) |
 | `50-ui.yaml` | Svelte SPA via nginx + `/api` proxy (ConfigMap holds the nginx conf) |
 | `60-ingress.yaml` | public Traefik Ingress for `immo.sent-tech.ca` + cert-manager TLS |
 | `70-networkpolicy.yaml` | tenant-side additive NetworkPolicy: Traefik → `radar-ui`:8080 (see "Ingress reaches the UI pod, not the api") |
 | `80-auth.yaml` | declarative record of the sentropic OIDC delegation (`radar-sentropic-auth` ConfigMap) |
+
+### Object-storage post-cutover state
+
+The preproduction and production migration Jobs are retired after accepted
+parity receipts. Their launch targets remain as fail-closed compatibility
+stubs, and the environment overlays no longer package migration tools. The
+checkpoint PVCs remain for evidence custody; the final-status targets verify
+OVH bindings, MinIO absence, rollout health, and the retained TEM exception.
+
+Migration implementations remain in `deploy/ci/` only for hermetic regression
+tests and historical receipt validation. They are not rendered into a deployed
+environment. Restoring any retired Job manifest is rejected by the
+object-storage binding gate.
 | `kustomization.yaml` | bundles the resources; stamps the `sentropic` part-of + workspace labels |
-| `secrets.example.yaml` | **EXAMPLE only**, no real values — DB / S3 / LLM / OIDC client-secret / registry pull |
+| `secrets.example.yaml` | **EXAMPLE only**, no real values — DB / S3 / LLM / OIDC client-secret / TEM credentials |
 
 ## Auth delegation — radar as an OIDC relying party
 
@@ -180,6 +192,113 @@ make k8s-validate K8S_VALIDATE_WITH_CLUSTER=1 KUBECONFIG=<path> ENV=<env>
 > `kubeconform` lands later, wire `kustomize build deploy/k8s | kubeconform`
 > into `k8s-validate` for full schema validation.
 
+## Manual Job object-storage prerequisites
+
+The manual graph and scrape Jobs require complete provider-neutral bindings;
+they do not contain endpoint, region, bucket, path-style, or credential values.
+
+| Store | Required `radar-api` ConfigMap keys | Required Secret |
+| --- | --- | --- |
+| Graph | `GRAPH_S3_ENDPOINT`, `GRAPH_S3_REGION`, `GRAPH_S3_BUCKET`, `GRAPH_S3_FORCE_PATH_STYLE` | `radar-graph-s3-credentials`: `GRAPH_S3_ACCESS_KEY`, `GRAPH_S3_SECRET_KEY` |
+| Scrape | `SCRAPE_S3_ENDPOINT`, `SCRAPE_S3_REGION`, `SCRAPE_S3_BUCKET`, `SCRAPE_S3_FORCE_PATH_STYLE` | `radar-scrape-s3-credentials`: `SCRAPE_S3_ACCESS_KEY`, `SCRAPE_S3_SECRET_KEY` |
+
+These non-optional bindings apply to prod; preprod Jobs and refresh use the same `radar-api` coordinate keys with `radar-docs-s3-credentials` (`DOCS_S3_ACCESS_KEY` / `DOCS_S3_SECRET_KEY`).
+
+## RAW/DOCS object-storage migration proof tool
+
+`deploy/ci/migrate-object-storage.sh` is a bounded, non-destructive RAW/DOCS
+inventory and copy tool. It does not support GRAPH, Geo, TEM, deletion, bucket
+provisioning, IAM changes, writer fencing, deployment, or rollback. Its output
+is offline/operator evidence, not runtime acceptance.
+
+The source and destination credentials are separate process inputs and are
+never written to reports:
+
+```text
+MIGRATION_SOURCE_ACCESS_KEY_ID
+MIGRATION_SOURCE_SECRET_ACCESS_KEY
+MIGRATION_DESTINATION_ACCESS_KEY_ID
+MIGRATION_DESTINATION_SECRET_ACCESS_KEY
+```
+
+Every invocation supplies complete endpoint, region, bucket, and path-style
+coordinates for both sides, at least one classified `prefix/`, and a fresh
+report directory. `head-bucket` proves that each supplied identity can address
+the exact target. Reports contain only a SHA-256 fingerprint of each access-key
+ID. `copy` is a dry run unless `--execute-copy` is present; there is no delete
+operation.
+
+```text
+deploy/ci/migrate-object-storage.sh <inventory|copy|verify|delta>
+  --environment <preprod|prod> --plane <RAW|DOCS>
+  --source-endpoint URL --source-region REGION --source-bucket BUCKET
+  --source-path-style <true|false>
+  --destination-endpoint URL --destination-region REGION
+  --destination-bucket BUCKET --destination-path-style <true|false>
+  --prefix PREFIX/ [--prefix PREFIX/ ...] --report-dir DIR
+  [--exclude-prefix PREFIX/ ...] [--expected-manifest FILE]
+  [--execute-copy] [--fence-record FILE]
+  [--reconcile-owned --ledger FILE]
+  [--conditional-write-proof FILE]
+  [--checkpoint-dir DIR] [--page-size N] [--time-budget-seconds N] [--resume]
+  [--inventory-proof FILE]
+  [--concurrency N] [--retries N] [--max-failures N]
+  [--max-object-bytes N]
+```
+
+Included prefixes may not overlap each other or any repeated explicit
+exclusion. Every source key is streamed and classified as included, excluded,
+or unclassified; any unclassified key blocks proof. Manifests record byte size,
+streamed SHA-256, content headers, user metadata, tags, diagnostic ETag, and
+VersionId. ETags are never treated as content hashes. Defaults are concurrency
+4, three attempts per operation, 20 object failures, and a 5 GB per-object
+temporary-file ceiling; the bounded overrides are recorded in `summary.json`.
+Every executed copy also requires a capability proof, no older and valid for no
+more than 48 hours, bound to the exact destination and migration identity. The
+operator must validate and retain its external probe transcript; tool receipts
+keep `providerEnforcementValidated:false`.
+For a large inventory, use `--checkpoint-dir` with a fresh `--report-dir` on
+each attempt; add `--resume` after the first. Complete the separate provisional
+and fenced chains before any write. `copy --execute-copy` then requires
+`--inventory-proof <checkpoint>/final-inventory.json` plus the same non-empty
+`--fence-record`; it never treats `fenceValidated:false` as external approval.
+
+DOCS `copy`, `verify`, and `delta` require `--expected-manifest`. The versioned
+JSON document has top-level `sources[]` and `objects[]`; every object holds the
+approved content fields above plus `sources[]` with exact physical coordinate
+provenance. Multi-source entries require `observedAt`, `manifestSha256`, and
+`fenceSha256` for every physical source. The tool hashes this input, refuses
+source overlap with different bytes or metadata, and permits destination extras
+only when they are objects in the approved union. It never selects which source
+is authoritative and never claims the supplied fence was validated.
+
+Missing objects are uploaded from bounded temporary files with
+`If-None-Match: *`, then completely re-read and entered in
+`copy-ledger.jsonl`. A normal conflict is never overwritten. The exceptional
+`--reconcile-owned` mode additionally requires a non-empty fence record, the
+original immutable ledger, enabled destination versioning, exact current
+destination equality with that ledger, and a readable non-null prior VersionId.
+It re-reads the prior version's body and metadata before an `If-Match` write,
+then records distinct recoverable prior/new versions and hashes. Any foreign or
+independently modified object fails closed.
+
+Only `delta` can set `cutoverReady: true`, and only for complete hash/metadata
+parity with zero errors plus a non-empty fence artifact digest. The receipt
+also records `fenceValidated: false`: the conductor must separately validate
+writer fencing, freshness across every physical source, application bindings,
+real reads/writes, paired DB/object recovery, and the preprod-before-production
+cutover. Source retention and any later deletion remain separately approved
+operator actions.
+
+## Production refresh CronJobs
+
+- Arm the CD step with `gh variable set REFRESH_CRONJOB_PROD_ENABLED --body true`.
+- It first applies on the next `v*` tag. `radar-refresh-pv` starts at `0 5,11,17,23 * * *` UTC in prod and `0 0,6,12,18 * * *` UTC in preprod, one hour later and still on the hour (incident 2026-10-09: the same minute on the same node blocked both RWO keyring attachments). Start a release outside the refresh windows (prod 05:00, 11:00, 17:00, 23:00 UTC; preprod 00:00, 06:00, 12:00, 18:00 UTC; 1 h 30–2 h each), so the release backup is not competing with a starting pass.
+- Disarm future applies by setting the variable to `false`; suspend already-deployed CronJobs with `suspend: true`.
+- `radar-refresh-pv` acquires, extracts, publishes `graph/<city>/latest.json` and projects it into Postgres. `radar-refresh-pending-watchdog` (every 5 min, ServiceAccount `radar-refresh-watchdog`, owner-applied RBAC) requests the deletion of a refresh pod still `Pending` 15 min after its creation (uid + resourceVersion preconditions), so the pass fails and releases its requests instead of holding them until the 5 h 30 Job deadline.
+- Capitalized `Signal` materialization remains owned by graphify v2.3 plus publication of `graph/<city>/latest.json`; these CronJobs do not replace it.
+- The daily prod → preprod restore (`.github/workflows/bascule-preprod.yml`, cron `0 4 * * *` UTC, `MODE=restore` from the latest complete backup at most 24 h old, normally the backup of the day; armed by `BASCULE_SCHEDULE_ENABLED`) quiesces the preprod `radar-refresh-pv` and `radar-refresh-pending-watchdog` CronJobs during the restore: a preprod refresh Job still running from 00:00 is deleted, and the un-quiesce patches the recorded `suspend` values back (a failed patch fails the un-quiesce step). The guard `refresh-cronjobs/bascule-window.awk` (run by `verify-renders`) keeps the restore slot after the daily backup and off every rendered refresh start. Slot rationale: `deploy/ci/bascule-preprod/README.md` "Daily schedule (04:00 UTC)".
+
 ## Manual deploy (human, with cluster creds)
 
 `make deploy-k8s` is **prepare-only by default**: it validates and prints the
@@ -197,8 +316,11 @@ trigger, not the agent's:
 #    sentropic tenant convention — see ~/src/sentropic/deploy/k8s/README.md).
 kubectl -n radar-immobilier apply -f <private-secrets.yaml>
 
-# 2. Build + push the api / obscura / ui images to the SCW registry (CI does
-#    this on the live path; image build targets live in the Makefile).
+# 2. Build + push api / ui / grounding to public GHCR (CI does this on the live
+#    path via .github/workflows/build-push-images.yml; api/ui build targets also
+#    live in the Makefile). `radar-obscura` is NOT built: 35-obscura.yaml runs
+#    the upstream public Docker Hub image (tag + digest pinned) — no registry
+#    credential is needed for it.
 
 # 3. Validate, then apply — explicit opt-in:
 KUBECONFIG=<path> make deploy-k8s K8S_DEPLOY_CONFIRM=1 ENV=poc

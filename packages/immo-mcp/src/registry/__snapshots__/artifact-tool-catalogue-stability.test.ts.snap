@@ -1,0 +1,3496 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`artifact tool catalogue stability > should snapshot the immo-artifacts.cas.v2 catalogue 1`] = `
+[
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Create a Radar page and return its binding. Fetch \`authoringGuide\` from artifacts_ensure (or artifacts_get for an existing page) and follow it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "bindingName": {
+          "minLength": 1,
+          "type": "string",
+        },
+        "description": {
+          "description": "Short artifact description.",
+          "maxLength": 2000,
+          "type": "string",
+        },
+        "icon": {
+          "description": "One short lowercase word.",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {},
+          "required": [],
+          "type": "object",
+        },
+        "title": {
+          "description": "Artifact display title.",
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "bindingName",
+        "idempotencyKey",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_ensure",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Publish a full page bundle on an existing binding. Fetch \`authoringGuide\` from artifacts_ensure (or artifacts_get for an existing page) and follow it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "not": {
+            "required": [
+              "edits",
+            ],
+          },
+          "required": [
+            "files",
+          ],
+        },
+        {
+          "not": {
+            "required": [
+              "files",
+            ],
+          },
+          "required": [
+            "edits",
+          ],
+        },
+      ],
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "description": {
+          "description": "Short artifact description.",
+          "maxLength": 2000,
+          "type": "string",
+        },
+        "edits": {
+          "description": "Small old/new edits applied to the current release text files; required unless files is supplied.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "newStr": {
+                "type": "string",
+              },
+              "oldStr": {
+                "minLength": 1,
+                "type": "string",
+              },
+              "path": {
+                "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                "minLength": 1,
+                "type": "string",
+              },
+            },
+            "required": [
+              "path",
+              "oldStr",
+              "newStr",
+            ],
+            "type": "object",
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "type": "array",
+        },
+        "expectedCurrentReleaseId": {
+          "description": "Concurrency guard: the currentReleaseId last observed with artifacts_get or artifacts_list (null only for a first publication after a read that returned currentReleaseId null). A missing or stale value is refused with precondition_required.",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "files": {
+          "description": "Full file set; required unless edits is supplied.",
+          "items": {
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "not": {
+                  "required": [
+                    "bytes",
+                  ],
+                },
+                "required": [
+                  "text",
+                ],
+              },
+              {
+                "not": {
+                  "required": [
+                    "text",
+                  ],
+                },
+                "required": [
+                  "bytes",
+                ],
+              },
+            ],
+            "properties": {
+              "bytes": {
+                "items": {
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "type": "array",
+              },
+              "mimeType": {
+                "minLength": 1,
+                "type": "string",
+              },
+              "path": {
+                "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                "minLength": 1,
+                "type": "string",
+              },
+              "text": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "path",
+              "mimeType",
+            ],
+            "type": "object",
+          },
+          "minItems": 1,
+          "type": "array",
+        },
+        "icon": {
+          "description": "One short lowercase word.",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "profile": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null",
+            ],
+          },
+          "type": "object",
+        },
+        "title": {
+          "description": "Artifact display title.",
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "idempotencyKey",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_publish",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Open an upload session and return the signed PUT URL for one file.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "maxSize": {
+          "minimum": 1,
+          "type": "integer",
+        },
+        "mimeType": {
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "mimeType",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_create_upload",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Verify staged bytes and pin one uploaded file to its manifest path.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "digest": {
+          "minLength": 1,
+          "type": "string",
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "mimeType": {
+          "minLength": 1,
+          "type": "string",
+        },
+        "path": {
+          "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "profile": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null",
+            ],
+          },
+          "type": "object",
+        },
+        "size": {
+          "minimum": 0,
+          "type": "integer",
+        },
+        "uploadId": {
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "uploadId",
+        "path",
+        "mimeType",
+        "digest",
+        "size",
+        "idempotencyKey",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_commit_upload",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "List visible Radar pages. Returns bindingName, content URLs, lifecycle and publication timestamps. Ordered by updatedAt descending, nulls last, then createdAt descending; artifactId ascending breaks ties, before offset/limit pagination.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "minimum": 1,
+          "type": "integer",
+        },
+        "offset": {
+          "minimum": 0,
+          "type": "integer",
+        },
+      },
+      "required": [],
+      "type": "object",
+    },
+    "name": "artifacts_list",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Read a Radar page's metadata and permissions. Fetch \`authoringGuide\` from artifacts_ensure (or artifacts_get for an existing page) and follow it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_get",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Read a Radar page's retained source files for editing. Fetch \`authoringGuide\` from artifacts_ensure (or artifacts_get for an existing page) and follow it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "paths": {
+          "items": {
+            "minLength": 1,
+            "type": "string",
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "type": "array",
+        },
+        "releaseId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_get_source",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Grant or revoke named read access on a Radar page.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "grant",
+              ],
+            },
+          },
+          "required": [
+            "grant",
+          ],
+        },
+        {
+          "not": {
+            "required": [
+              "grant",
+            ],
+          },
+          "properties": {
+            "action": {
+              "enum": [
+                "revoke",
+              ],
+            },
+          },
+        },
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "grant",
+            "revoke",
+          ],
+          "type": "string",
+        },
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "grant": {
+          "enum": [
+            "read",
+          ],
+          "type": "string",
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "principalId": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "action",
+        "principalId",
+        "idempotencyKey",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_set_access",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Delete a Radar page after owner confirmation in the IMMO application.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "confirmationRef": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string",
+        },
+        "expectedCurrentReleaseId": {
+          "description": "Concurrency guard: the currentReleaseId last observed with artifacts_get or artifacts_list (null only for a first publication after a read that returned currentReleaseId null). A missing or stale value is refused with precondition_required.",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "idempotencyKey",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_delete",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Find approved IMMO accounts by name or email; answers carry opaque userRef values.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "minimum": 1,
+          "type": "integer",
+        },
+        "query": {
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "query",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_lookup_people",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "List the access mode and per-principal grants of a Radar page.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_list_access",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Publish one atomic release from inline files plus staged uploads.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "files",
+          ],
+        },
+        {
+          "required": [
+            "assets",
+          ],
+        },
+      ],
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "assets": {
+          "description": "Assets whose bytes already left the model: an uploadId staged via artifacts_create_upload/artifacts_commit_upload, or a sha256 digest of an already-pinned blob in the same scope. The release budget applies to the union of files and assets; duplicate paths are refused.",
+          "items": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "uploadId": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "path",
+                  "uploadId",
+                ],
+                "type": "object",
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "digest": {
+                    "pattern": "^sha256:[0-9a-f]{64}$",
+                    "type": "string",
+                  },
+                  "mimeType": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "path": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "size": {
+                    "minimum": 1,
+                    "type": "integer",
+                  },
+                },
+                "required": [
+                  "path",
+                  "digest",
+                  "size",
+                  "mimeType",
+                ],
+                "type": "object",
+              },
+            ],
+          },
+          "minItems": 1,
+          "type": "array",
+        },
+        "description": {
+          "description": "Short artifact description.",
+          "maxLength": 2000,
+          "type": "string",
+        },
+        "expectedCurrentReleaseId": {
+          "description": "Compare the current release atomically; null requires an unpublished artifact.",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "files": {
+          "description": "Inline files (bytes travel through the model, inline budget); at least one of files/assets is required.",
+          "items": {
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "not": {
+                  "required": [
+                    "bytes",
+                  ],
+                },
+                "required": [
+                  "text",
+                ],
+              },
+              {
+                "not": {
+                  "required": [
+                    "text",
+                  ],
+                },
+                "required": [
+                  "bytes",
+                ],
+              },
+            ],
+            "properties": {
+              "bytes": {
+                "items": {
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "type": "array",
+              },
+              "mimeType": {
+                "minLength": 1,
+                "type": "string",
+              },
+              "path": {
+                "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                "minLength": 1,
+                "type": "string",
+              },
+              "text": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "path",
+              "mimeType",
+            ],
+            "type": "object",
+          },
+          "minItems": 1,
+          "type": "array",
+        },
+        "icon": {
+          "description": "One short lowercase word.",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "profile": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null",
+            ],
+          },
+          "type": "object",
+        },
+        "title": {
+          "description": "Artifact display title.",
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "idempotencyKey",
+        "expectedCurrentReleaseId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_publish_bundle",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Withdraw the caller's own persistent opening consent for a Radar page.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "scope": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "idempotencyKey",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_revoke_reader_consent",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Mint a browser upload page so a human uploads large files without model bytes.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "maxFiles": {
+          "maximum": 255,
+          "minimum": 1,
+          "type": "integer",
+        },
+      },
+      "required": [
+        "artifactId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_create_upload_page",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "List staged and released asset files of a Radar page.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "cursor": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string",
+        },
+        "limit": {
+          "maximum": 255,
+          "minimum": 1,
+          "type": "integer",
+        },
+        "pageSessionId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "releaseId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "state": {
+          "enum": [
+            "staged",
+            "released",
+            "all",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_list_assets",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Publish one atomic release from inline files plus copy, carry or keep assets. Fetch \`authoringGuide\` from artifacts_ensure (or artifacts_get for an existing page) and follow it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "files",
+          ],
+        },
+        {
+          "required": [
+            "assets",
+          ],
+        },
+      ],
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "assets": {
+          "description": "Assets whose bytes already left the model: a staged uploadId, a CAS digest, a copy from the same scope, or a carry from a release of this artifact. Set keepUnmodifiedPaths to carry every other path of the expected release.",
+          "items": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "uploadId": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "path",
+                  "uploadId",
+                ],
+                "type": "object",
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "digest": {
+                    "pattern": "^sha256:[0-9a-f]{64}$",
+                    "type": "string",
+                  },
+                  "mimeType": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "path": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "size": {
+                    "minimum": 1,
+                    "type": "integer",
+                  },
+                },
+                "required": [
+                  "path",
+                  "digest",
+                  "size",
+                  "mimeType",
+                ],
+                "type": "object",
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "sourceArtifactId": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                    "type": "string",
+                  },
+                  "sourcePath": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "sourceReleaseId": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "path",
+                  "sourceArtifactId",
+                ],
+                "type": "object",
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "carryFromReleaseId": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                    "type": "string",
+                  },
+                  "path": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "sourcePath": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "path",
+                  "carryFromReleaseId",
+                ],
+                "type": "object",
+              },
+            ],
+          },
+          "minItems": 1,
+          "type": "array",
+        },
+        "description": {
+          "description": "Short artifact description.",
+          "maxLength": 2000,
+          "type": "string",
+        },
+        "expectedCurrentReleaseId": {
+          "description": "Compare the current release atomically; null requires an unpublished artifact.",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "files": {
+          "description": "Inline files (bytes travel through the model, inline budget); at least one of files/assets is required.",
+          "items": {
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "not": {
+                  "required": [
+                    "bytes",
+                  ],
+                },
+                "required": [
+                  "text",
+                ],
+              },
+              {
+                "not": {
+                  "required": [
+                    "text",
+                  ],
+                },
+                "required": [
+                  "bytes",
+                ],
+              },
+            ],
+            "properties": {
+              "bytes": {
+                "items": {
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "type": "array",
+              },
+              "mimeType": {
+                "minLength": 1,
+                "type": "string",
+              },
+              "path": {
+                "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                "minLength": 1,
+                "type": "string",
+              },
+              "text": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "path",
+              "mimeType",
+            ],
+            "type": "object",
+          },
+          "minItems": 1,
+          "type": "array",
+        },
+        "icon": {
+          "description": "One short lowercase word.",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "keepUnmodifiedPaths": {
+          "type": "boolean",
+        },
+        "profile": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null",
+            ],
+          },
+          "type": "object",
+        },
+        "title": {
+          "description": "Artifact display title.",
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "idempotencyKey",
+        "expectedCurrentReleaseId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_publish_bundle_v2",
+  },
+]
+`;
+
+exports[`artifact tool catalogue stability > should snapshot the immo-artifacts.p0b.v1 catalogue 1`] = `
+[
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Create a Radar page and return its binding. Fetch \`authoringGuide\` from artifacts_ensure (or artifacts_get for an existing page) and follow it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "bindingName": {
+          "minLength": 1,
+          "type": "string",
+        },
+        "description": {
+          "description": "Short artifact description.",
+          "maxLength": 2000,
+          "type": "string",
+        },
+        "icon": {
+          "description": "One short lowercase word.",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {},
+          "required": [],
+          "type": "object",
+        },
+        "title": {
+          "description": "Artifact display title.",
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "bindingName",
+        "idempotencyKey",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_ensure",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Publish a full page bundle on an existing binding. Fetch \`authoringGuide\` from artifacts_ensure (or artifacts_get for an existing page) and follow it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "not": {
+            "required": [
+              "edits",
+            ],
+          },
+          "required": [
+            "files",
+          ],
+        },
+        {
+          "not": {
+            "required": [
+              "files",
+            ],
+          },
+          "required": [
+            "edits",
+          ],
+        },
+      ],
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "description": {
+          "description": "Short artifact description.",
+          "maxLength": 2000,
+          "type": "string",
+        },
+        "edits": {
+          "description": "Small old/new edits applied to the current release text files; required unless files is supplied.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "newStr": {
+                "type": "string",
+              },
+              "oldStr": {
+                "minLength": 1,
+                "type": "string",
+              },
+              "path": {
+                "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                "minLength": 1,
+                "type": "string",
+              },
+            },
+            "required": [
+              "path",
+              "oldStr",
+              "newStr",
+            ],
+            "type": "object",
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "type": "array",
+        },
+        "expectedCurrentReleaseId": {
+          "description": "Concurrency guard: the currentReleaseId last observed with artifacts_get or artifacts_list (null only for a first publication after a read that returned currentReleaseId null). A missing or stale value is refused with precondition_required.",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "files": {
+          "description": "Full file set; required unless edits is supplied.",
+          "items": {
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "not": {
+                  "required": [
+                    "bytes",
+                  ],
+                },
+                "required": [
+                  "text",
+                ],
+              },
+              {
+                "not": {
+                  "required": [
+                    "text",
+                  ],
+                },
+                "required": [
+                  "bytes",
+                ],
+              },
+            ],
+            "properties": {
+              "bytes": {
+                "items": {
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "type": "array",
+              },
+              "mimeType": {
+                "minLength": 1,
+                "type": "string",
+              },
+              "path": {
+                "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                "minLength": 1,
+                "type": "string",
+              },
+              "text": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "path",
+              "mimeType",
+            ],
+            "type": "object",
+          },
+          "minItems": 1,
+          "type": "array",
+        },
+        "icon": {
+          "description": "One short lowercase word.",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "profile": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null",
+            ],
+          },
+          "type": "object",
+        },
+        "title": {
+          "description": "Artifact display title.",
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "idempotencyKey",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_publish",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Open an upload session and return the signed PUT URL for one file.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "maxSize": {
+          "minimum": 1,
+          "type": "integer",
+        },
+        "mimeType": {
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "mimeType",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_create_upload",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Verify staged bytes and pin one uploaded file to its manifest path.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "digest": {
+          "minLength": 1,
+          "type": "string",
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "mimeType": {
+          "minLength": 1,
+          "type": "string",
+        },
+        "path": {
+          "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "profile": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null",
+            ],
+          },
+          "type": "object",
+        },
+        "size": {
+          "minimum": 0,
+          "type": "integer",
+        },
+        "uploadId": {
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "uploadId",
+        "path",
+        "mimeType",
+        "digest",
+        "size",
+        "idempotencyKey",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_commit_upload",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "List visible Radar pages. Returns bindingName, content URLs, lifecycle and publication timestamps. Ordered by updatedAt descending, nulls last, then createdAt descending; artifactId ascending breaks ties, before offset/limit pagination.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "minimum": 1,
+          "type": "integer",
+        },
+        "offset": {
+          "minimum": 0,
+          "type": "integer",
+        },
+      },
+      "required": [],
+      "type": "object",
+    },
+    "name": "artifacts_list",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Read a Radar page's metadata and permissions. Fetch \`authoringGuide\` from artifacts_ensure (or artifacts_get for an existing page) and follow it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_get",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Read a Radar page's retained source files for editing. Fetch \`authoringGuide\` from artifacts_ensure (or artifacts_get for an existing page) and follow it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "paths": {
+          "items": {
+            "minLength": 1,
+            "type": "string",
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "type": "array",
+        },
+        "releaseId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_get_source",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Grant or revoke named read access on a Radar page.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "grant",
+              ],
+            },
+          },
+          "required": [
+            "grant",
+          ],
+        },
+        {
+          "not": {
+            "required": [
+              "grant",
+            ],
+          },
+          "properties": {
+            "action": {
+              "enum": [
+                "revoke",
+              ],
+            },
+          },
+        },
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "grant",
+            "revoke",
+          ],
+          "type": "string",
+        },
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "grant": {
+          "enum": [
+            "read",
+          ],
+          "type": "string",
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "principalId": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "action",
+        "principalId",
+        "idempotencyKey",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_set_access",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Delete a Radar page after owner confirmation in the IMMO application.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "confirmationRef": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string",
+        },
+        "expectedCurrentReleaseId": {
+          "description": "Concurrency guard: the currentReleaseId last observed with artifacts_get or artifacts_list (null only for a first publication after a read that returned currentReleaseId null). A missing or stale value is refused with precondition_required.",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "idempotencyKey",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_delete",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Find approved IMMO accounts by name or email; answers carry opaque userRef values.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "minimum": 1,
+          "type": "integer",
+        },
+        "query": {
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "query",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_lookup_people",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "List the access mode and per-principal grants of a Radar page.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_list_access",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Publish one atomic release from inline files plus staged uploads.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "files",
+          ],
+        },
+        {
+          "required": [
+            "assets",
+          ],
+        },
+      ],
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "assets": {
+          "description": "Assets whose bytes already left the model: an uploadId staged via artifacts_create_upload/artifacts_commit_upload, or a sha256 digest of an already-pinned blob in the same scope. The release budget applies to the union of files and assets; duplicate paths are refused.",
+          "items": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "uploadId": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "path",
+                  "uploadId",
+                ],
+                "type": "object",
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "digest": {
+                    "pattern": "^sha256:[0-9a-f]{64}$",
+                    "type": "string",
+                  },
+                  "mimeType": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "path": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "size": {
+                    "minimum": 1,
+                    "type": "integer",
+                  },
+                },
+                "required": [
+                  "path",
+                  "digest",
+                  "size",
+                  "mimeType",
+                ],
+                "type": "object",
+              },
+            ],
+          },
+          "minItems": 1,
+          "type": "array",
+        },
+        "description": {
+          "description": "Short artifact description.",
+          "maxLength": 2000,
+          "type": "string",
+        },
+        "expectedCurrentReleaseId": {
+          "description": "Compare the current release atomically; null requires an unpublished artifact.",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "files": {
+          "description": "Inline files (bytes travel through the model, inline budget); at least one of files/assets is required.",
+          "items": {
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "not": {
+                  "required": [
+                    "bytes",
+                  ],
+                },
+                "required": [
+                  "text",
+                ],
+              },
+              {
+                "not": {
+                  "required": [
+                    "text",
+                  ],
+                },
+                "required": [
+                  "bytes",
+                ],
+              },
+            ],
+            "properties": {
+              "bytes": {
+                "items": {
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "type": "array",
+              },
+              "mimeType": {
+                "minLength": 1,
+                "type": "string",
+              },
+              "path": {
+                "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                "minLength": 1,
+                "type": "string",
+              },
+              "text": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "path",
+              "mimeType",
+            ],
+            "type": "object",
+          },
+          "minItems": 1,
+          "type": "array",
+        },
+        "icon": {
+          "description": "One short lowercase word.",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "profile": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null",
+            ],
+          },
+          "type": "object",
+        },
+        "title": {
+          "description": "Artifact display title.",
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "idempotencyKey",
+        "expectedCurrentReleaseId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_publish_bundle",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Withdraw the caller's own persistent opening consent for a Radar page.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "scope": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "idempotencyKey",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_revoke_reader_consent",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Mint a browser upload page so a human uploads large files without model bytes.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "maxFiles": {
+          "maximum": 255,
+          "minimum": 1,
+          "type": "integer",
+        },
+      },
+      "required": [
+        "artifactId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_create_upload_page",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "List staged and released asset files of a Radar page.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "cursor": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string",
+        },
+        "limit": {
+          "maximum": 255,
+          "minimum": 1,
+          "type": "integer",
+        },
+        "pageSessionId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "releaseId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "state": {
+          "enum": [
+            "staged",
+            "released",
+            "all",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_list_assets",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Publish one atomic release from inline files plus copy, carry or keep assets. Fetch \`authoringGuide\` from artifacts_ensure (or artifacts_get for an existing page) and follow it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "files",
+          ],
+        },
+        {
+          "required": [
+            "assets",
+          ],
+        },
+      ],
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "assets": {
+          "description": "Assets whose bytes already left the model: a staged uploadId, a CAS digest, a copy from the same scope, or a carry from a release of this artifact. Set keepUnmodifiedPaths to carry every other path of the expected release.",
+          "items": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "uploadId": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "path",
+                  "uploadId",
+                ],
+                "type": "object",
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "digest": {
+                    "pattern": "^sha256:[0-9a-f]{64}$",
+                    "type": "string",
+                  },
+                  "mimeType": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "path": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "size": {
+                    "minimum": 1,
+                    "type": "integer",
+                  },
+                },
+                "required": [
+                  "path",
+                  "digest",
+                  "size",
+                  "mimeType",
+                ],
+                "type": "object",
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "sourceArtifactId": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                    "type": "string",
+                  },
+                  "sourcePath": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "sourceReleaseId": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "path",
+                  "sourceArtifactId",
+                ],
+                "type": "object",
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "carryFromReleaseId": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                    "type": "string",
+                  },
+                  "path": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "sourcePath": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "path",
+                  "carryFromReleaseId",
+                ],
+                "type": "object",
+              },
+            ],
+          },
+          "minItems": 1,
+          "type": "array",
+        },
+        "description": {
+          "description": "Short artifact description.",
+          "maxLength": 2000,
+          "type": "string",
+        },
+        "expectedCurrentReleaseId": {
+          "description": "Compare the current release atomically; null requires an unpublished artifact.",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "files": {
+          "description": "Inline files (bytes travel through the model, inline budget); at least one of files/assets is required.",
+          "items": {
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "not": {
+                  "required": [
+                    "bytes",
+                  ],
+                },
+                "required": [
+                  "text",
+                ],
+              },
+              {
+                "not": {
+                  "required": [
+                    "text",
+                  ],
+                },
+                "required": [
+                  "bytes",
+                ],
+              },
+            ],
+            "properties": {
+              "bytes": {
+                "items": {
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "type": "array",
+              },
+              "mimeType": {
+                "minLength": 1,
+                "type": "string",
+              },
+              "path": {
+                "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                "minLength": 1,
+                "type": "string",
+              },
+              "text": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "path",
+              "mimeType",
+            ],
+            "type": "object",
+          },
+          "minItems": 1,
+          "type": "array",
+        },
+        "icon": {
+          "description": "One short lowercase word.",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "keepUnmodifiedPaths": {
+          "type": "boolean",
+        },
+        "profile": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null",
+            ],
+          },
+          "type": "object",
+        },
+        "title": {
+          "description": "Artifact display title.",
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "idempotencyKey",
+        "expectedCurrentReleaseId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_publish_bundle_v2",
+  },
+]
+`;
+
+exports[`artifact tool catalogue stability > should snapshot the immo-artifacts.v2 catalogue 1`] = `
+[
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Create a Radar page and return its binding. Fetch \`authoringGuide\` from artifacts_ensure (or artifacts_get for an existing page) and follow it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "bindingName": {
+          "minLength": 1,
+          "type": "string",
+        },
+        "description": {
+          "description": "Short artifact description.",
+          "maxLength": 2000,
+          "type": "string",
+        },
+        "icon": {
+          "description": "One short lowercase word.",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {},
+          "required": [],
+          "type": "object",
+        },
+        "title": {
+          "description": "Artifact display title.",
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "bindingName",
+        "idempotencyKey",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_ensure",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Publish a full page bundle on an existing binding. Fetch \`authoringGuide\` from artifacts_ensure (or artifacts_get for an existing page) and follow it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "not": {
+            "required": [
+              "edits",
+            ],
+          },
+          "required": [
+            "files",
+          ],
+        },
+        {
+          "not": {
+            "required": [
+              "files",
+            ],
+          },
+          "required": [
+            "edits",
+          ],
+        },
+      ],
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "description": {
+          "description": "Short artifact description.",
+          "maxLength": 2000,
+          "type": "string",
+        },
+        "edits": {
+          "description": "Small old/new edits applied to the current release text files; required unless files is supplied.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "newStr": {
+                "type": "string",
+              },
+              "oldStr": {
+                "minLength": 1,
+                "type": "string",
+              },
+              "path": {
+                "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                "minLength": 1,
+                "type": "string",
+              },
+            },
+            "required": [
+              "path",
+              "oldStr",
+              "newStr",
+            ],
+            "type": "object",
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "type": "array",
+        },
+        "expectedCurrentReleaseId": {
+          "description": "Concurrency guard: the currentReleaseId last observed with artifacts_get or artifacts_list (null only for a first publication after a read that returned currentReleaseId null). A missing or stale value is refused with precondition_required.",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "files": {
+          "description": "Full file set; required unless edits is supplied.",
+          "items": {
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "not": {
+                  "required": [
+                    "bytes",
+                  ],
+                },
+                "required": [
+                  "text",
+                ],
+              },
+              {
+                "not": {
+                  "required": [
+                    "text",
+                  ],
+                },
+                "required": [
+                  "bytes",
+                ],
+              },
+            ],
+            "properties": {
+              "bytes": {
+                "items": {
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "type": "array",
+              },
+              "mimeType": {
+                "minLength": 1,
+                "type": "string",
+              },
+              "path": {
+                "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                "minLength": 1,
+                "type": "string",
+              },
+              "text": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "path",
+              "mimeType",
+            ],
+            "type": "object",
+          },
+          "minItems": 1,
+          "type": "array",
+        },
+        "icon": {
+          "description": "One short lowercase word.",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "profile": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null",
+            ],
+          },
+          "type": "object",
+        },
+        "title": {
+          "description": "Artifact display title.",
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "idempotencyKey",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_publish",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Open an upload session and return the signed PUT URL for one file.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "maxSize": {
+          "minimum": 1,
+          "type": "integer",
+        },
+        "mimeType": {
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "mimeType",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_create_upload",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Verify staged bytes and pin one uploaded file to its manifest path.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "digest": {
+          "minLength": 1,
+          "type": "string",
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "mimeType": {
+          "minLength": 1,
+          "type": "string",
+        },
+        "path": {
+          "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "profile": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null",
+            ],
+          },
+          "type": "object",
+        },
+        "size": {
+          "minimum": 0,
+          "type": "integer",
+        },
+        "uploadId": {
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "uploadId",
+        "path",
+        "mimeType",
+        "digest",
+        "size",
+        "idempotencyKey",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_commit_upload",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "List visible Radar pages. Returns bindingName, content URLs, lifecycle and publication timestamps. Ordered by updatedAt descending, nulls last, then createdAt descending; artifactId ascending breaks ties, before offset/limit pagination.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "minimum": 1,
+          "type": "integer",
+        },
+        "offset": {
+          "minimum": 0,
+          "type": "integer",
+        },
+      },
+      "required": [],
+      "type": "object",
+    },
+    "name": "artifacts_list",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Read a Radar page's metadata and permissions. Fetch \`authoringGuide\` from artifacts_ensure (or artifacts_get for an existing page) and follow it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_get",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Read a Radar page's retained source files for editing. Fetch \`authoringGuide\` from artifacts_ensure (or artifacts_get for an existing page) and follow it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "paths": {
+          "items": {
+            "minLength": 1,
+            "type": "string",
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "type": "array",
+        },
+        "releaseId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_get_source",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Grant or revoke named read access on a Radar page.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "grant",
+              ],
+            },
+          },
+          "required": [
+            "grant",
+          ],
+        },
+        {
+          "not": {
+            "required": [
+              "grant",
+            ],
+          },
+          "properties": {
+            "action": {
+              "enum": [
+                "revoke",
+              ],
+            },
+          },
+        },
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "grant",
+            "revoke",
+          ],
+          "type": "string",
+        },
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "grant": {
+          "enum": [
+            "read",
+          ],
+          "type": "string",
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "principalId": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "action",
+        "principalId",
+        "idempotencyKey",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_set_access",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Delete a Radar page after owner confirmation in the IMMO application.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "confirmationRef": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string",
+        },
+        "expectedCurrentReleaseId": {
+          "description": "Concurrency guard: the currentReleaseId last observed with artifacts_get or artifacts_list (null only for a first publication after a read that returned currentReleaseId null). A missing or stale value is refused with precondition_required.",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "idempotencyKey",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_delete",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "List the retained releases of a Radar page.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "cursor": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string",
+        },
+        "limit": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer",
+        },
+      },
+      "required": [
+        "artifactId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_list_versions",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Republish a retained release as the current release.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "expectedCurrentReleaseId": {
+          "description": "Concurrency guard: the currentReleaseId last observed with artifacts_get or artifacts_list (null only for a first publication after a read that returned currentReleaseId null). A missing or stale value is refused with precondition_required.",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "releaseId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "targetReleaseId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "idempotencyKey",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_revert",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Find approved IMMO accounts by name or email; answers carry opaque userRef values.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "minimum": 1,
+          "type": "integer",
+        },
+        "query": {
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "query",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_lookup_people",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "List the access mode and per-principal grants of a Radar page.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_list_access",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Publish one atomic release from inline files plus staged uploads.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "files",
+          ],
+        },
+        {
+          "required": [
+            "assets",
+          ],
+        },
+      ],
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "assets": {
+          "description": "Assets whose bytes already left the model: an uploadId staged via artifacts_create_upload/artifacts_commit_upload, or a sha256 digest of an already-pinned blob in the same scope. The release budget applies to the union of files and assets; duplicate paths are refused.",
+          "items": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "uploadId": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "path",
+                  "uploadId",
+                ],
+                "type": "object",
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "digest": {
+                    "pattern": "^sha256:[0-9a-f]{64}$",
+                    "type": "string",
+                  },
+                  "mimeType": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "path": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "size": {
+                    "minimum": 1,
+                    "type": "integer",
+                  },
+                },
+                "required": [
+                  "path",
+                  "digest",
+                  "size",
+                  "mimeType",
+                ],
+                "type": "object",
+              },
+            ],
+          },
+          "minItems": 1,
+          "type": "array",
+        },
+        "description": {
+          "description": "Short artifact description.",
+          "maxLength": 2000,
+          "type": "string",
+        },
+        "expectedCurrentReleaseId": {
+          "description": "Compare the current release atomically; null requires an unpublished artifact.",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "files": {
+          "description": "Inline files (bytes travel through the model, inline budget); at least one of files/assets is required.",
+          "items": {
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "not": {
+                  "required": [
+                    "bytes",
+                  ],
+                },
+                "required": [
+                  "text",
+                ],
+              },
+              {
+                "not": {
+                  "required": [
+                    "text",
+                  ],
+                },
+                "required": [
+                  "bytes",
+                ],
+              },
+            ],
+            "properties": {
+              "bytes": {
+                "items": {
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "type": "array",
+              },
+              "mimeType": {
+                "minLength": 1,
+                "type": "string",
+              },
+              "path": {
+                "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                "minLength": 1,
+                "type": "string",
+              },
+              "text": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "path",
+              "mimeType",
+            ],
+            "type": "object",
+          },
+          "minItems": 1,
+          "type": "array",
+        },
+        "icon": {
+          "description": "One short lowercase word.",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "profile": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null",
+            ],
+          },
+          "type": "object",
+        },
+        "title": {
+          "description": "Artifact display title.",
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "idempotencyKey",
+        "expectedCurrentReleaseId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_publish_bundle",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Withdraw the caller's own persistent opening consent for a Radar page.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "scope": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "idempotencyKey",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_revoke_reader_consent",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Mint a browser upload page so a human uploads large files without model bytes.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "maxFiles": {
+          "maximum": 255,
+          "minimum": 1,
+          "type": "integer",
+        },
+      },
+      "required": [
+        "artifactId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_create_upload_page",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "List staged and released asset files of a Radar page.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "cursor": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string",
+        },
+        "limit": {
+          "maximum": 255,
+          "minimum": 1,
+          "type": "integer",
+        },
+        "pageSessionId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "releaseId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "state": {
+          "enum": [
+            "staged",
+            "released",
+            "all",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_list_assets",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Publish one atomic release from inline files plus copy, carry or keep assets. Fetch \`authoringGuide\` from artifacts_ensure (or artifacts_get for an existing page) and follow it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "files",
+          ],
+        },
+        {
+          "required": [
+            "assets",
+          ],
+        },
+      ],
+      "properties": {
+        "artifactId": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string",
+        },
+        "assets": {
+          "description": "Assets whose bytes already left the model: a staged uploadId, a CAS digest, a copy from the same scope, or a carry from a release of this artifact. Set keepUnmodifiedPaths to carry every other path of the expected release.",
+          "items": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "uploadId": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "path",
+                  "uploadId",
+                ],
+                "type": "object",
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "digest": {
+                    "pattern": "^sha256:[0-9a-f]{64}$",
+                    "type": "string",
+                  },
+                  "mimeType": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "path": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "size": {
+                    "minimum": 1,
+                    "type": "integer",
+                  },
+                },
+                "required": [
+                  "path",
+                  "digest",
+                  "size",
+                  "mimeType",
+                ],
+                "type": "object",
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "sourceArtifactId": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                    "type": "string",
+                  },
+                  "sourcePath": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "sourceReleaseId": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "path",
+                  "sourceArtifactId",
+                ],
+                "type": "object",
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "carryFromReleaseId": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                    "type": "string",
+                  },
+                  "path": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "sourcePath": {
+                    "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "path",
+                  "carryFromReleaseId",
+                ],
+                "type": "object",
+              },
+            ],
+          },
+          "minItems": 1,
+          "type": "array",
+        },
+        "description": {
+          "description": "Short artifact description.",
+          "maxLength": 2000,
+          "type": "string",
+        },
+        "expectedCurrentReleaseId": {
+          "description": "Compare the current release atomically; null requires an unpublished artifact.",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "files": {
+          "description": "Inline files (bytes travel through the model, inline budget); at least one of files/assets is required.",
+          "items": {
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "not": {
+                  "required": [
+                    "bytes",
+                  ],
+                },
+                "required": [
+                  "text",
+                ],
+              },
+              {
+                "not": {
+                  "required": [
+                    "text",
+                  ],
+                },
+                "required": [
+                  "bytes",
+                ],
+              },
+            ],
+            "properties": {
+              "bytes": {
+                "items": {
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "type": "array",
+              },
+              "mimeType": {
+                "minLength": 1,
+                "type": "string",
+              },
+              "path": {
+                "description": "Manifest path; the active profile bounds its byte length and forbids reserved or dot segments, enforced server-side with typed errors.",
+                "minLength": 1,
+                "type": "string",
+              },
+              "text": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "path",
+              "mimeType",
+            ],
+            "type": "object",
+          },
+          "minItems": 1,
+          "type": "array",
+        },
+        "icon": {
+          "description": "One short lowercase word.",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "idempotencyKey": {
+          "description": "Nonblank by JavaScript trim(); the active profile bounds its length in UTF-16 units; original bytes retained.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "keepUnmodifiedPaths": {
+          "type": "boolean",
+        },
+        "profile": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null",
+            ],
+          },
+          "type": "object",
+        },
+        "title": {
+          "description": "Artifact display title.",
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "artifactId",
+        "idempotencyKey",
+        "expectedCurrentReleaseId",
+      ],
+      "type": "object",
+    },
+    "name": "artifacts_publish_bundle_v2",
+  },
+]
+`;
