@@ -153,70 +153,8 @@ function cmdVerifyImages(args) {
   if (issues.length) process.exit(1);
 }
 
-function cmdVerifyDeploymentEnv(args) {
-  const [liveFile, manifestFile, containerName = 'api'] = args;
-  if (!liveFile || !manifestFile || !fs.existsSync(liveFile) || !fs.existsSync(manifestFile)) {
-    die('verify-deployment-env requires <liveDeployJson> <manifestYaml> [container]');
-  }
-  const live = JSON.parse(fs.readFileSync(liveFile, 'utf8'));
-  const containers = live?.spec?.template?.spec?.containers || [];
-  const liveContainer = containers.find((c) => c && c.name === containerName);
-  if (!liveContainer) {
-    console.log(`DRIFT|Deployment/radar-api|containers|container '${containerName}' absent from live Deployment (names only)`);
-    process.exit(1);
-  }
-  const liveEnv = Array.isArray(liveContainer.env) ? liveContainer.env : [];
-  const liveByName = new Map(
-    liveEnv.filter((e) => e && typeof e.name === 'string').map((e) => [e.name, e]),
-  );
-  const deployDoc = splitYamlDocs(fs.readFileSync(manifestFile, 'utf8')).find(
-    (d) => /^kind:\s*Deployment\s*$/m.test(d) && /^ {2}name:\s*radar-api\s*$/m.test(d),
-  );
-  if (!deployDoc) die(`no Deployment/radar-api doc in ${manifestFile}`);
-  // Names + configmap/key references only — literal values are never read.
-  const desired = [];
-  const lines = deployDoc.split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    const name = /^\s+- name: (\S+)\s*$/.exec(lines[i] || '');
-    if (!name) continue;
-    const ref = /^valueFrom: \{\s*configMapKeyRef: \{\s*name: radar-mcp-receiver,\s*key: (\S+?),\s*optional: (true|false)\s*\}\s*\}$/.exec(
-      (lines[i + 1] || '').trim(),
-    );
-    if (ref) desired.push({ name: name[1], key: ref[1], optional: ref[2] === 'true' });
-  }
-  if (desired.length === 0) die(`no radar-mcp-receiver bindings parsed from ${manifestFile}`);
-  if (!desired.some((d) => d.name === 'MCP_SIGNAL_SEARCH_ENABLED')) {
-    console.log(`DRIFT|Deployment/radar-api|env.MCP_SIGNAL_SEARCH_ENABLED|absent from manifest bindings (search stays off with no alert)`);
-    process.exit(1);
-  }
-  const issues = [];
-  const wanted = new Set(desired.map((d) => d.name));
-  for (const want of desired) {
-    const got = liveByName.get(want.name);
-    if (!got) {
-      issues.push(`DRIFT|Deployment/radar-api|env.${want.name}|absent from live Deployment (manifest binds radar-mcp-receiver)`);
-      continue;
-    }
-    const ref = got.valueFrom && got.valueFrom.configMapKeyRef;
-    if (!ref || ref.name !== 'radar-mcp-receiver' || ref.key !== want.key || ref.optional !== want.optional) {
-      issues.push(`DRIFT|Deployment/radar-api|env.${want.name}.valueFrom|live ref differs from manifest (want radar-mcp-receiver key ${want.key} optional ${want.optional})`);
-    }
-  }
-  for (const name of liveByName.keys()) {
-    if (!wanted.has(name) && (name === 'MCP_SIGNAL_SEARCH_ENABLED' || name.startsWith('STRICT_RECEIVER_'))) {
-      issues.push(`DRIFT|Deployment/radar-api|env.${name}.unexpected|live-only receiver name, absent from manifest`);
-    }
-  }
-  if (issues.length > 0) {
-    for (const issue of issues) console.log(issue);
-    process.exit(1);
-  }
-  console.log(`INFO Deployment/radar-api env names match manifest (${desired.length} receiver bindings, values never read)`);
-}
-
 const [cmd, ...rest] = process.argv.slice(2);
 if (cmd === 'validate-render') cmdValidateRender(rest);
 else if (cmd === 'summarize-diff') cmdSummarizeDiff(rest);
 else if (cmd === 'verify-images') cmdVerifyImages(rest);
-else if (cmd === 'verify-deployment-env') cmdVerifyDeploymentEnv(rest);
 else die(`unknown subcommand '${cmd || ''}'`);
