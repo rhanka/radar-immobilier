@@ -29,7 +29,8 @@ test('one command restores all services/routes/schedule states with fixed bounde
     assert.equal(objects.find(o => o.metadata.name === 'radar-refresh-pending-watchdog').spec.suspend, false);
     assert.equal(objects.find(o => o.metadata.name === 'radar-immo-mcp').spec.template.spec.containers[0].image, f.release.apiImage);
     for (const job of objects.filter(o => o.kind === 'Job')) {
-      assert.equal(job.spec.backoffLimit, 0); assert.equal(job.spec.ttlSecondsAfterFinished, undefined);
+      assert.equal(job.spec.backoffLimit, 0); assert.equal(job.spec.ttlSecondsAfterFinished, 86400);
+      assert.deepEqual(job.spec.podFailurePolicy, { rules: [{ action: 'FailJob', onExitCodes: { operator: 'NotIn', values: [0] } }] });
       assert.equal(job.spec.template.metadata.labels['sentropic.io/bascule'], JSON.parse(objects.find(o => o.metadata.name === 'radar-cutover-receipt').data.receipt).run);
     }
     const jobs = f.calls().filter(c => c[0] === 'kubectl' && c.includes('create') && !c.includes('--dry-run=client'));
@@ -127,11 +128,11 @@ test('daily restoration probes and writes the recovery backup to the preprod buc
     const jobs = f.state().objects.filter(o => o.kind === 'Job');
     for (const step of ['probe', 'backup']) {
       const spec = JSON.stringify(jobs.find(o => o.metadata.name.endsWith(`-${step}`)).spec);
-      assert.ok(spec.includes('s3://sentropic-pgbackup-preprod/db-backups/cutover-preprod-'), step);
+      assert.ok(spec.includes('s3://radar-immobilier-cd-backup-preprod/db-backups/cutover-preprod-'), step);
       assert.ok(!spec.includes('radar-immobilier-backup/db-backups'), step);
     }
     const receipt = JSON.parse(f.state().objects.find(o => o.metadata.name === 'radar-cutover-receipt').data.receipt);
-    assert.match(receipt.recoveryReference, /^s3:\/\/sentropic-pgbackup-preprod\/db-backups\//);
+    assert.match(receipt.recoveryReference, /^s3:\/\/radar-immobilier-cd-backup-preprod\/db-backups\//);
   } finally { f.cleanup(); }
 });
 test('unwritable recovery bucket fails before closure and reopens nothing', () => {
