@@ -73,6 +73,25 @@ export function reannotationInputSha256(signal: ReannotationSignal): string {
   return createHash("sha256").update(canonicalJson(reannotationInput(signal))).digest("hex");
 }
 
+/**
+ * Document a fallback call for one act is charged to in the run-wide fallback cap.
+ * The v2.3 projection leaves `source_ref` null and stores the document sha in
+ * `props.refs[].docSha`, so the refs entry wins; otherwise the act's source
+ * reference; an act with neither counts on its own.
+ */
+export function reannotationFallbackUnit(signal: ReannotationSignal): string {
+  const refs = (signal.props as { refs?: unknown } | null | undefined)?.refs;
+  if (Array.isArray(refs)) {
+    for (const ref of refs) {
+      if (ref && typeof ref === "object" && typeof (ref as { docSha?: unknown }).docSha === "string") {
+        const sha = ((ref as { docSha: string }).docSha).trim();
+        if (sha) return sha;
+      }
+    }
+  }
+  return signal.sourceRef?.trim() || signal.id;
+}
+
 /** A failure is isolated to one signal. Durable successes are the resume cursor. */
 export async function runReannotation(options: {
   repository: ReannotationRepository; prompt: ReannotationPrompt; primary: RefreshModel;
@@ -161,7 +180,9 @@ export async function runReannotation(options: {
 
 /** Classification reads the same versioned instructions as extraction, over stored evidence. */
 export function createReannotationClassifier(models: RefreshDocumentModels, prompt: ReannotationPrompt,
-  record?: (receipt: RefreshModelReceipt) => void) {
+  record?: (receipt: RefreshModelReceipt) => void,
+  /** Document a fallback call for this act is charged to in the run-wide fallback cap. */
+  fallbackUnit?: (signal: ReannotationSignal) => string | undefined) {
   return async (signal: ReannotationSignal, abort?: AbortSignal): Promise<ReannotationDecision> => {
     const identity = reannotationInputSha256(signal);
     const accepted: { model?: RefreshModel; decision?: ReturnType<typeof parseSinglePassClass> } = {};
@@ -169,7 +190,7 @@ export function createReannotationClassifier(models: RefreshDocumentModels, prom
       const client = models.forDocument(identity, async (receipt) => {
         record?.(receipt);
         if (receipt.status === "completed" && receipt.modelUsed) accepted.model = receipt.modelUsed;
-      }, abort);
+      }, abort, fallbackUnit?.(signal));
       const result = await client.generateJson({
         prompt: `${prompt.text}\n\nReclassify only this existing signal using its stored evidence. `
           + "Do not extract or invent additional acts. Return only {classe,reason,reasonCode,ambiguous}.\n"

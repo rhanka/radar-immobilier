@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 
 import type { TextJsonGenerationClient } from "@sentropic/engram";
 
+import { refreshFallbackCapError, type RefreshFallbackGate } from "./refresh-fallback-gate.js";
 import type { RefreshProvider } from "./refresh-mesh.js";
 import type { RefreshProfileChunk } from "./refresh-profile.js";
 import { refreshVerificationActs, verifyRefreshProfile,
@@ -43,12 +44,26 @@ export interface RefreshModelPolicyOptions {
    */
   readonly citySlug?: string;
   readonly signal?: AbortSignal;
+  /**
+   * Run-wide limiter of the fallback route: a per-run cap of documents and a
+   * limit of in-flight calls. The SAME instance is given to every policy of a
+   * run (detection and classification), which is what makes both limits shared.
+   * It is deliberately absent from the `policy` identity string: a change of
+   * cap must not orphan the durable run states keyed on it.
+   */
+  readonly fallbackGate?: RefreshFallbackGate;
   readonly createClient: (model: RefreshModel, signal: AbortSignal) => TextJsonGenerationClient;
 }
 export interface RefreshDocumentModels {
   readonly policy: string;
   readonly maximumAttempts: number;
-  forDocument(docSha: string, record: (receipt: RefreshModelReceipt) => Promise<void>, signal?: AbortSignal): TextJsonGenerationClient;
+  /**
+   * `fallbackUnit` names the DOCUMENT a fallback call is charged to in the
+   * run-wide fallback cap. It defaults to `docSha`; classification passes the
+   * source document of the act, so the acts of one document share one slot.
+   */
+  forDocument(docSha: string, record: (receipt: RefreshModelReceipt) => Promise<void>, signal?: AbortSignal,
+    fallbackUnit?: string): TextJsonGenerationClient;
   verify(input: RefreshProfileChunk, maxOutputTokens: number,
     record: (receipt: RefreshModelReceipt) => Promise<void>,
     citySlug?: string): Promise<RefreshProfileChunk>;
@@ -69,6 +84,14 @@ export interface RefreshDocumentModels {
    * heal within a run, so a caller that sees it must stop extracting.
    */
   fallbackUnroutable(): boolean;
+  /**
+   * True when this document is already known to go STRAIGHT to the fallback
+   * (forced, primary circuit open, or a fallback affinity restored from an
+   * earlier cycle) and the run-wide fallback cap has no slot left for it. The
+   * caller defers it before reserving or sending anything. A document the
+   * primary may still serve is never refused here.
+   */
+  fallbackCapDefers(docSha: string, fallbackUnit?: string): boolean;
 }
 
 /** Consecutive documents refused on quota before a seat is declared exhausted. */
@@ -195,6 +218,17 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
     fallbackUnroutable() {
       return consecutiveFallbackNoRoute >= REFRESH_QUOTA_THRESHOLD;
     },
+    fallbackCapDefers(docSha, fallbackUnit) {
+      if (!options.fallbackGate) return false;
+      const known = documents.get(docSha);
+      const straightToFallback = known ? known.reason !== undefined : options.forceFallback || circuitOpen;
+      const unit = fallbackUnit ?? docSha;
+      if (straightToFallback && options.fallbackGate.wouldRefuse(unit)) {
+        options.fallbackGate.notePredeferred(unit);
+        return true;
+      }
+      return false;
+    },
     completeDocument(docSha) {
       const document = documents.get(docSha);
       if (document && !document.reason) consecutiveQuotaDocuments = 0;
@@ -213,7 +247,7 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
       documents.set(docSha, { ...(reason ? { reason } : {}), counted: reason !== undefined,
         terminal: extractionReceipts.some((receipt) => receipt.terminalFailure), attempts: receipts.length, primaryQualityCalls });
     },
-    forDocument(docSha, record, signal) {
+    forDocument(docSha, record, signal, fallbackUnit) {
       const requestSignal = AbortSignal.any([...(options.signal ? [options.signal] : []), ...(signal ? [signal] : [])]);
       let document = documents.get(docSha);
       if (!document) {
@@ -330,7 +364,15 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
               if (consecutiveQuotaDocuments >= REFRESH_QUOTA_THRESHOLD) circuitOpen = true;
             }
           }
-          const fallback = await attempt(options.fallback, "fallback", selected.reason);
+          // The cap is checked BEFORE the call: a refused document costs the
+          // fallback seat nothing, and it does not move the quota or no-route
+          // streaks, so reaching the cap never halts extraction.
+          const gate = options.fallbackGate;
+          if (gate && !gate.admit(fallbackUnit ?? docSha)) throw refreshFallbackCapError();
+          // Waiting for a place is outside `attempt`, so it is not billed to the
+          // model timeout; an aborted request leaves the queue.
+          const callFallback = () => attempt(options.fallback, "fallback", selected.reason);
+          const fallback = gate ? await gate.run(callFallback, requestSignal) : await callFallback();
           if (fallback.failed) {
             const noRoute = isRefreshNoRoute(fallback.failure);
             consecutiveFallbackNoRoute = noRoute ? consecutiveFallbackNoRoute + 1 : 0;
