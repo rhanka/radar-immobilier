@@ -97,7 +97,7 @@ async function connectHttp(mode: "http" | "simulation", scope = SCOPES) {
     const url = new URL(String(input));
     expect(url.origin).toBe(BASE_URL);
     if (url.pathname === "/api/v1/mcp/facets/documents") {
-      const delegated = new Headers(init?.headers).get("authorization")?.replace(/^Bearer [REDACTED], "");
+      const delegated = new Headers(init?.headers).get("authorization")?.replace(/^Bearer /, "");
       expect(exchange.issuedExchangedTokens).toContain(delegated);
       return Response.json({
         ok: true,
