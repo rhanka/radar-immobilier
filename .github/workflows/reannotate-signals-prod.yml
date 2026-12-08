@@ -74,6 +74,8 @@ jobs:
         env:
           REANNOTATION_MODE: ${{ github.event.inputs.mode }}
           REANNOTATION_SINCE_DAYS: ${{ github.event.inputs.since_days || '30' }}
+          REFRESH_FALLBACK_MAX_DOCUMENTS: "10"
+          REFRESH_FALLBACK_CONCURRENCY: "1"
           EXPECTED_KUBE_APISERVER_HOST_PROD: ${{ vars.EXPECTED_KUBE_APISERVER_HOST_PROD || vars.EXPECTED_KUBE_APISERVER_HOST }}
         run: bash deploy/ci/reannotate-signals-prod.sh
 
