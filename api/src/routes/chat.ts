@@ -1,3 +1,4 @@
+import { contractSafeParse } from "@radar/domain";
 /**
  * ÉV9 — Real chat HTTP/SSE endpoint (Hono).
  *
@@ -35,20 +36,24 @@ import { executeBacklogTool } from "../services/chat/backlog-tools.js";
 import {
   publish,
   replayAll,
+  retireLegacyMarkDelivery,
   subscribe,
+  subscribeRetirement,
   type StreamFrame,
 } from "../services/chat/stream-bus.js";
 import {
   buildRadarContext,
   serializeRadarContext,
 } from "../services/chat/radar-context.js";
+import type { Database } from "../db/client.js";
+import { legacyMarksFence } from "../services/facets/lots/lot-legacy-fence.js";
 
 const chatTurnSchema = z.object({
   role: z.enum(["system", "user", "assistant"]),
   content: z.string(),
 });
 
-const createMessageSchema = z.object({
+export const createMessageSchema = z.object({
   providerId: z.string().min(1),
   model: z.string().min(1).optional(),
   messages: z.array(chatTurnSchema).min(1),
@@ -112,7 +117,7 @@ const sseFrame = (event: string, payload: unknown): string =>
 const randomStreamId = (): string =>
   `radar-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
-export function chatRoute(): Hono {
+export function chatRoute(db?: Database): Hono {
   const app = new Hono();
 
   /** Providers configured via env, neutral alphabetical order. */
@@ -130,14 +135,30 @@ export function chatRoute(): Hono {
   });
 
   /** Browser StreamHub SSE feed (replay buffer + live frames). */
-  app.get("/api/chat/streams/sse", (c) => {
+  app.get("/api/chat/streams/sse", async (c) => {
+    // Before activation, replay and live delivery follow main, including
+    // on an unknown fence: no suspension, queue or connection-local re-read.
+    // Only a confirmed barrier/open retires delivery. The §6K sequence stops
+    // publishers, closes existing readers and destroys replay buffers, so
+    // unknown cannot revive obsolete frames after that retirement.
+    // The process-wide retired set remembers this positive decision even
+    // if a later connection's fence read fails. New connections re-read the
+    // durable fence, including after a process restart.
+    const fence = db ? await legacyMarksFence(db) : "none";
+    if (fence === "open" || fence === "barrier") retireLegacyMarkDelivery();
     const encoder = new TextEncoder();
     let unsubscribe: (() => void) | null = null;
+    let unsubscribeRetirement: (() => void) | null = null;
     let heartbeat: ReturnType<typeof setInterval> | null = null;
+    const disconnect = () => {
+      unsubscribe?.();
+      unsubscribeRetirement?.();
+      if (heartbeat) clearInterval(heartbeat);
+    };
 
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
-        const send = (frame: StreamFrame): void => {
+        const deliver = (frame: StreamFrame): void => {
           controller.enqueue(
             encoder.encode(
               sseFrame(frame.type, {
@@ -148,8 +169,22 @@ export function chatRoute(): Hono {
             ),
           );
         };
-        replayAll(send);
-        unsubscribe = subscribe(send);
+        const closeRetired = (): void => {
+          disconnect();
+          // Error discards queued frames; close() would still deliver them.
+          try {
+            controller.error(new Error("legacy_mark_delivery_retired"));
+          } catch {
+            // Already closed by the retirement broadcast.
+          }
+        };
+        unsubscribeRetirement = subscribeRetirement((streamId, types) => {
+          if (streamId !== "prospect-marks" || !types.some((type) =>
+            type === "prospect:mark" || type === "prospect:batch")) return;
+          closeRetired();
+        });
+        replayAll(deliver);
+        unsubscribe = subscribe(deliver);
         heartbeat = setInterval(() => {
           try {
             controller.enqueue(encoder.encode(sseFrame("ping", { ts: Date.now() })));
@@ -159,8 +194,7 @@ export function chatRoute(): Hono {
         }, 15000);
       },
       cancel() {
-        if (unsubscribe) unsubscribe();
-        if (heartbeat) clearInterval(heartbeat);
+        disconnect();
       },
     });
 
@@ -172,7 +206,7 @@ export function chatRoute(): Hono {
 
   /** Start a streamed assistant turn; returns the streamId to subscribe to. */
   app.post("/api/chat/messages", async (c) => {
-    const parsed = createMessageSchema.safeParse(
+    const parsed = contractSafeParse(createMessageSchema,
       await c.req.json().catch(() => null),
     );
     if (!parsed.success) {

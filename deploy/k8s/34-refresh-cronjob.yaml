@@ -1,116 +1,95 @@
-# refresh-cronjob.yaml — RAFRAÎCHISSEMENT PÉRIODIQUE du pipeline DÉTERMINISTE.
+# refresh-cronjob.yaml — RAFRAÎCHISSEMENT PÉRIODIQUE des procès-verbaux → signaux.
 #
-# Deux CronJobs distincts, deux cadences (cf. brainstorm §4.1 « 3 régimes »
-# et SPEC_PERSISTENCE_S3_FIRST §6 « SCW Serverless Jobs + Cron quotidien ») :
+# Un seul CronJob : radar-refresh-pv, lancé avec `--all`, QUATRE fois par jour.
+# Chaque passage balaie la liste déterministe des ~528 villes config-only.
 #
-#   A. radar-refresh-scrape  (QUOTIDIEN, 03:17 UTC)
-#      scrape + parse + exploit déterministe des 549 villes → raw/ parsed/
-#      ontology/ sur SCW. AUCUN LLM. HEAD-skip CAS → ne capte que le NOUVEAU.
-#      C'est le moteur du « refresh des nouveaux PV tout seul » de la Vague A.
+# Pour chaque ville, dans cet ordre :
+#   1. lecture du graphe canonique. Pas de graphe ⇒ `no-baseline`, et la ville
+#      est passée SANS être rescrapée : un rafraîchissement n'a rien sur quoi
+#      construire, et l'acquisition est le coût dominant du balayage ;
+#   2. rescrape de la source sur REFRESH_WINDOW_DAYS ;
+#   3. au plus UN document extrait : le plus récemment publié que le registre de
+#      couverture de la ville (`refresh/018/<ville>/coverage.json`) doit encore.
 #
-#   B. radar-refresh-projection  (QUOTIDIEN, 04:30 UTC, APRÈS le scrape)
-#      projette graph/<ville>/latest.json (SCW) → PG. Idempotent (upsert ON
-#      CONFLICT). Rattrape en PG tout graphe re-graphifié hors-bande depuis la
-#      veille. NE migre PAS (schéma supposé à jour ; reset DB → passer d'abord
-#      par 31-graph-projection-job.yaml une fois).
+# Ce que le balayage traite : ce qui APPARAÎT. La première visite d'une ville
+# AMORCE son registre — tout ce que la source offre alors est réputé couvert,
+# sans un seul appel modèle — et les passages suivants ne paient que les
+# documents publiés depuis (décision owner du 2026-09-20 : nouveaux documents
+# seulement ; les procès-verbaux déjà projetés ne sont pas ré-extraits).
 #
-# NB cadences DÉCOUPLÉES volontairement : le scrape (déterministe, gratuit) peut
-# tourner tous les jours ; la projection suit le scrape. Le graphify (agentique,
-# coûteux, saturable) N'EST PAS ici — il reste piloté à la main en Vague A et
-# passera en file agentique en Vague B. Bien séparer les cadences = clé de
-# l'anti-saturation (brainstorm §4.1).
+# Ce que le balayage garantit, et ce qu'il ne garantit pas :
+#   - il REPREND au curseur durable `refresh/018/sweep/cursor.json`, écrit AVANT
+#     chaque ville : un passage coupé par activeDeadlineSeconds continue là où il
+#     s'est arrêté, et aucune ville ne peut bloquer la rotation ;
+#   - il n'y a PAS de plafond quotidien de documents. Ce qu'un passage ne traite
+#     pas reste `pending` dans le registre de sa ville et revient au passage
+#     suivant : une file de reprise, pas un abandon. REFRESH_SWEEP_MAX_SUBMISSIONS
+#     existe comme levier (0 = pas de plafond) et, s'il est armé, il coupe
+#     l'EXTRACTION sans couper la VISITE — les villes restantes sont quand même
+#     rescrapées et leur registre tenu à jour ;
+#   - un document qui échoue REFRESH_MAX_DOCUMENT_FAILURES fois est mis à
+#     l'écart (`abandoned`) et cesse de bloquer les documents derrière lui ;
+#   - le balayage s'arrête sur REFRESH_SWEEP_DEADLINE_MS, sur SIGTERM, ou quand
+#     le siège de repli est à sec (sortie en 1, raison `fallback-quota-exhausted`) ;
+#   - une ville en erreur — source injoignable, aucun PV dans la fenêtre, pas
+#     encore de graphe canonique — est comptée et le balayage continue. Seul un
+#     TAUX systémique d'échecs inattendus, mesuré sur les villes ayant TENTÉ une
+#     extraction, fait sortir le Job en 1 ;
+#   - il NE rattrape PAS un arriéré en un passage : un document par ville et par
+#     passage. Une ville qui publie quatre PV le même jour les voit en un jour,
+#     pas en un passage.
 #
-# Observabilité : chaque run laisse ses logs (logs jalons "worker-live: done"
-# new/seen/errors ; "project-graph-from-s3: terminé" ok/skipped/errors) +
-# successfulJobsHistoryLimit/failedJobsHistoryLimit pour inspection a posteriori.
+# Pourquoi quatre passages et pas un : ce n'est pas une question de quota. Au
+# volume attendu (quelques documents par jour), aucune fenêtre de session de
+# siège n'est approchée — 17 documents valent 4,3 min de Gemini low (p50 15,3 s)
+# ou 42 min d'Astra low (p50 147,8 s). Quatre passages servent à VIDER la file
+# par ville : une ville qui publie plusieurs documents, ou un document refusé en
+# qualité (~15 % sous repli Gemini), est traité ou tranché dans la journée au
+# lieu de la semaine. Le nombre de passages est borné par la DURÉE d'un passage,
+# pas par les sièges : passages/jour ≤ 24 h / (durée mesurée × 1,25). Seule
+# durée disponible : 2 h 41 pour une acquisition 528 villes, mesurée sur
+# `worker-live` — un PROXY de ce chemin de code, pas une mesure. À revoir sur le
+# premier balayage réel en préproduction.
 #
-# Budget mémoire tenant serré (cf. 31-graph-projection-job.yaml) :
-# requests 96Mi/50m, limits 256Mi/150m, NODE_OPTIONS=--max-old-space-size=200.
+# Avancement mesurable : toutes les lignes `refresh_document_outcomes` d'un
+# passage portent le même `cycle_id`, donc l'état d'un passage se lit d'un seul
+# GROUP BY. Le rapport complet du passage (villes visitées, issues, curseur) est
+# persisté dans `refresh/018/sweep/reports/<cycle_id>.json` et
+# `refresh/018/sweep/latest.json` : les logs du pod, eux, expirent en 24 h.
+#
+# Base dormante (suspend: true) ; l'overlay préprod l'active,
+# l'overlay prod (refresh-cronjobs-prod) l'active derrière la promotion gardée.
+#
+# Retirés le 2026-09-18 (décision owner) : radar-refresh-scrape (scrape
+# déterministe nocturne des ~528 villes) et radar-refresh-projection (projection
+# nocturne graph → PG). Suspendus depuis le 2026-07-01 et remplacés par
+# radar-refresh-pv, qui acquiert et projette lui-même. Le scrape en masse reste
+# disponible à la demande via le Job ponctuel 33-scrape-job.yaml.
 ---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: radar-refresh-scrape
-  namespace: radar-immobilier
-  labels:
-    app.kubernetes.io/name: radar-immobilier
-    app.kubernetes.io/part-of: sentropic
-    app.kubernetes.io/component: scrape
-spec:
-  # SUSPENDU 2026-07-01 (FinOps poc-k8s) : échoue chaque nuit et réveille le pool
-  # burst-rwx (coût). Root cause à réparer avant réactivation (image :latest désync /
-  # secret / schéma). Réactiver = suspend:false.
-  suspend: true
-  # Quotidien 03:17 UTC (heure creuse ; minute décalée pour éviter le top-heure).
-  schedule: "17 3 * * *"
-  timeZone: "Etc/UTC"
-  # Jamais deux scrapes en parallèle (politeness + budget mémoire).
-  concurrencyPolicy: Forbid
-  startingDeadlineSeconds: 600
-  successfulJobsHistoryLimit: 3
-  failedJobsHistoryLimit: 3
-  jobTemplate:
-    spec:
-      backoffLimit: 1
-      activeDeadlineSeconds: 7200
-      ttlSecondsAfterFinished: 3600
-      template:
-        metadata:
-          labels:
-            app.kubernetes.io/name: radar-immobilier
-            app.kubernetes.io/component: scrape
-        spec:
-          restartPolicy: Never
-          serviceAccountName: radar-app
-          containers:
-            - name: scrape
-              image: rg.fr-par.scw.cloud/radar-immobilier/radar-api:latest
-              imagePullPolicy: Always
-              workingDir: /workspace/api
-              command: ["node", "dist/scripts/worker-live.js"]
-              envFrom:
-                - configMapRef:
-                    name: radar-api
-              env:
-                - name: NODE_OPTIONS
-                  value: "--max-old-space-size=200 --dns-result-order=ipv4first"
-                - name: LIVE_SCRAPE_EXPLOIT
-                  value: "1"
-                - name: S3_ACCESS_KEY
-                  valueFrom: { secretKeyRef: { name: radar-s3-credentials, key: S3_ACCESS_KEY } }
-                - name: S3_SECRET_KEY
-                  valueFrom: { secretKeyRef: { name: radar-s3-credentials, key: S3_SECRET_KEY } }
-                - name: SCRAPE_S3_ENDPOINT
-                  valueFrom: { secretKeyRef: { name: radar-scrape-s3-credentials, key: SCRAPE_S3_ENDPOINT, optional: true } }
-                - name: SCRAPE_S3_BUCKET
-                  valueFrom: { secretKeyRef: { name: radar-scrape-s3-credentials, key: SCRAPE_S3_BUCKET, optional: true } }
-                - name: SCRAPE_S3_REGION
-                  valueFrom: { secretKeyRef: { name: radar-scrape-s3-credentials, key: SCRAPE_S3_REGION, optional: true } }
-                - name: SCRAPE_S3_ACCESS_KEY
-                  valueFrom: { secretKeyRef: { name: radar-scrape-s3-credentials, key: SCRAPE_S3_ACCESS_KEY, optional: true } }
-                - name: SCRAPE_S3_SECRET_KEY
-                  valueFrom: { secretKeyRef: { name: radar-scrape-s3-credentials, key: SCRAPE_S3_SECRET_KEY, optional: true } }
-                - name: SCRAPE_S3_FORCE_PATH_STYLE
-                  value: "false"
-              resources:
-                requests: { cpu: 50m, memory: 96Mi }
-                limits: { cpu: 150m, memory: 256Mi }
----
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: radar-refresh-projection
+  name: radar-refresh-pv
   namespace: radar-immobilier
   labels:
     app.kubernetes.io/name: radar-immobilier
     app.kubernetes.io/part-of: sentropic
     app.kubernetes.io/component: graph-projection
 spec:
-  # SUSPENDU 2026-07-01 (FinOps poc-k8s) : échoue chaque nuit avec le scrape et
-  # réveille le pool burst-rwx (coût). Réactiver après fix root cause = suspend:false.
+  # Production-dormant base. Only the preprod overlay activates this workload.
   suspend: true
-  # Quotidien 04:30 UTC, ~1 h après le scrape (laisse le scrape finir).
-  schedule: "30 4 * * *"
+  # Quatre passages par jour, créneaux de 6 h. Voir l'en-tête : le nombre est
+  # borné par la durée d'un passage, pas par une fenêtre de session de siège.
+  # Heures rondes en UTC : 05:00, 11:00, 17:00, 23:00 (01:00, 07:00, 13:00,
+  # 19:00 à Toronto en heure d'été, une heure plus tôt en heure normale).
+  # C'est l'horaire de PRODUCTION ; l'overlay préprod le décale d'une heure,
+  # toujours à l'heure pile (`0 0,6,12,18 * * *` : 00:00, 06:00, 12:00, 18:00).
+  # Pourquoi décaler : le 2026-10-09, les deux pods, lancés à la même minute sur
+  # le même nœud, ont demandé ensemble l'attachement de leur PVC keyring RWO ;
+  # le CSI ne s'en est pas remis et les deux passages sont restés Pending
+  # 4 h 30. `verify-renders` exige la même minute, le même nombre de passages, et
+  # au moins 15 minutes entre les lancements prod et préprod les plus proches.
+  schedule: "0 5,11,17,23 * * *"
   timeZone: "Etc/UTC"
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 600
@@ -118,77 +97,220 @@ spec:
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
-      # backoffLimit: 1 → 1 retry (au lieu de 0) pour absorber un aléa réseau S3/PG
-      # transitoire. NB : le script lui-même exit !=0 si des villes sont abortées
-      # (régression de preuves) ou si des upserts ont échoué (cf.
-      # project-graph-from-s3.ts), ce qui rend l'échec visible dans
-      # failedJobsHistoryLimit + les logs jalons "project-graph-from-s3: terminé".
-      backoffLimit: 1
-      ttlSecondsAfterFinished: 3600
-      activeDeadlineSeconds: 1800
+      # A later cycle resumes durable, hash-checked state; do not duplicate a
+      # provider call automatically inside the same scheduled execution.
+      backoffLimit: 0
+      # Le balayage complet, pas un document isolé. Le créneau vaut 6 h ; 5 h 30
+      # ici, contre 5 h 15 pour REFRESH_SWEEP_DEADLINE_MS : le balayage s'arrête
+      # de lui-même, curseur à jour, avant le SIGKILL du contrôleur, et le
+      # passage suivant ne trouve jamais le précédent encore en vol.
+      # Cette échéance court dès le début du Job, phase Pending comprise : elle
+      # ne borne donc PAS un pod qui ne démarre jamais. C'est le rôle du gardien
+      # 34-refresh-pending-watchdog.yaml (15 min de Pending au plus).
+      activeDeadlineSeconds: 19800
+      ttlSecondsAfterFinished: 86400
+      # Rétention du pod en échec (incident 2026-11-10, job manuel
+      # radar-refresh-pv-stock-03 en BackoffLimitExceeded, logs illisibles
+      # après disparition du pod) : FailJob dès un code de sortie non nul
+      # (backoffLimit: 0, aucun pod de remplacement), le pod terminé reste
+      # lisible jusqu'à ttlSecondsAfterFinished. Les jobs manuels créés par
+      # `kubectl create job --from=cronjob/radar-refresh-pv` héritent de ce
+      # template. Plancher commun des CronJobs du dépôt : 21600 s (6 h) ;
+      # ce balayage long garde 86400 s (24 h).
+      podFailurePolicy:
+        rules:
+          - action: FailJob
+            onExitCodes:
+              operator: NotIn
+              values: [0]
       template:
         metadata:
           labels:
             app.kubernetes.io/name: radar-immobilier
+            app.kubernetes.io/part-of: sentropic
             app.kubernetes.io/component: graph-projection
+            # Sélecteur du gardien 34-refresh-pending-watchdog.yaml : un pod de
+            # passage encore Pending 15 min après sa création est supprimé, et
+            # le Job (backoffLimit: 0) échoue au lieu de garder ses requests.
+            app.kubernetes.io/instance: radar-refresh-pv
         spec:
           restartPolicy: Never
+          # Le SIGTERM d'activeDeadlineSeconds arme le signal d'arrêt du
+          # balayage : il faut lui laisser le temps de finir sa ville proprement
+          # (écriture du registre, fermeture du pool) avant le SIGKILL.
+          terminationGracePeriodSeconds: 60
           serviceAccountName: radar-app
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            fsGroup: 1001
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: { type: RuntimeDefault }
+          initContainers:
+            - name: seed-keyring-once
+              image: ghcr.io/rhanka/radar-api:latest
+              imagePullPolicy: IfNotPresent
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: ["ALL"] }
+              command:
+                - /bin/sh
+                - -ceu
+                - |
+                  mkdir -p /keyring/runtime
+                  flock -x /keyring/runtime/.bootstrap.lock -c '
+                    if [ ! -f /keyring/runtime/.key ]; then
+                      cp -a /bootstrap/. /keyring/runtime/
+                    fi
+                    # fsGroup remounts hand group access back at every start
+                    # (0770): the encrypted keyring refuses anything but 0700.
+                    # Normalize on EVERY start, not only at seed time. Lock
+                    # files keep their mode: they are shared on purpose.
+                    chmod 00700 /keyring/runtime
+                    find /keyring/runtime -type d -exec chmod 00700 {} +
+                    find /keyring/runtime -type f \( -name .key -o -name "*.json" \) -exec chmod 0600 {} +
+                  '
+              resources:
+                requests: { cpu: 5m, memory: 16Mi }
+                limits: { cpu: 50m, memory: 64Mi }
+              volumeMounts:
+                - { name: keyring, mountPath: /keyring }
+                - { name: keyring-bootstrap, mountPath: /bootstrap, readOnly: true }
           containers:
-            - name: project-graph
-              image: rg.fr-par.scw.cloud/radar-immobilier/radar-api:latest
-              imagePullPolicy: Always
+            - name: refresh-pv
+              image: ghcr.io/rhanka/radar-api:latest
+              imagePullPolicy: IfNotPresent
               workingDir: /workspace/api
-              command: ["node", "dist/scripts/project-graph-from-s3.js"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: ["ALL"] }
+              # `--all` : toutes les villes configurées. Un slug en dur ici est
+              # exactement le bug #734 — le job tournait, et ne rafraîchissait
+              # qu'une seule ville. `verify-renders` refuse désormais un rendu
+              # sans `--all`.
+              command: ["/usr/bin/flock", "-n", "/keyring/runtime/.refresh.lock", "node", "dist/scripts/refresh-pv.js", "--all"]
               envFrom:
-                - configMapRef:
-                    name: radar-api
+                - configMapRef: { name: radar-api }
               env:
-                - name: NODE_OPTIONS
-                  value: "--max-old-space-size=200 --dns-result-order=ipv4first"
+                - { name: NODE_OPTIONS, value: "--max-old-space-size=1024 --dns-result-order=ipv4first" }
+                # Owner decision 2026-11-20 (preprod + prod identical):
+                # B detection on gpt-6.2-astra low + Flash verify (CP+ route),
+                # C classification (two-step) on gpt-6.2-astra low.
+                # Owner decision 2026-12-04: fallback Gemini 4 Hydrogen low for
+                # B and C (Muse quota exhausted until 06/12; agy account
+                # re-enrolled in prod).
+                - { name: REFRESH_PROVIDER, value: "openai" }
+                - { name: REFRESH_SINGLE_PASS, value: "0" }
+                - { name: REFRESH_CLASSIFY_MODE, value: "two-step" }
+                - { name: REFRESH_CLASSIFY_PROVIDER, value: "openai" }
+                - { name: REFRESH_CLASSIFY_MODEL, value: "gpt-6.2-astra" }
+                - { name: REFRESH_CLASSIFY_REASONING_EFFORT, value: "low" }
+                - { name: REFRESH_CLASSIFY_FALLBACK_PROVIDER, value: "gemini" }
+                - { name: REFRESH_CLASSIFY_FALLBACK_MODEL, value: "gemini-4-hydrogen" }
+                - { name: REFRESH_CLASSIFY_FALLBACK_REASONING_EFFORT, value: "low" }
+                - { name: REFRESH_CLASSIFY_CONCURRENCY, value: "2" }
+                - { name: REFRESH_RUN_MAX_TOKENS, value: "100000000" }
+                - { name: REFRESH_SINGLE_PASS_PROVIDER, value: "openai" }
+                - { name: REFRESH_SINGLE_PASS_MODEL, value: "gpt-6.2-astra" }
+                - { name: REFRESH_SINGLE_PASS_REASONING_EFFORT, value: "low" }
+                - { name: REFRESH_MODEL, value: "gpt-6.2-astra" }
+                - { name: REFRESH_REASONING_EFFORT, value: "low" }
+                - { name: REFRESH_PRIMARY_QUALITY_ATTEMPTS, value: "2" }
+                - { name: REFRESH_FALLBACK_PROVIDER, value: "gemini" }
+                - { name: REFRESH_FALLBACK_MODEL, value: "gemini-4-hydrogen" }
+                - { name: REFRESH_FALLBACK_REASONING_EFFORT, value: "low" }
+                # Owner decision 2026-12-04: Hydrogen fallback capped (10 documents per run, 1 at a time) to keep cloud-code volume low.
+                # B and C share both limits. A document over the cap is not
+                # sent: it is deferred (stays pending, failure counter
+                # unchanged) and the next run picks it up.
+                - { name: REFRESH_FALLBACK_MAX_DOCUMENTS, value: "10" }
+                - { name: REFRESH_FALLBACK_CONCURRENCY, value: "1" }
+                - { name: REFRESH_VERIFY_ENABLED, value: "1" }
+                - { name: REFRESH_VERIFY_PROVIDER, value: "gemini" }
+                - { name: REFRESH_VERIFY_MODEL, value: "gemini-3.8-flash" }
+                - { name: REFRESH_VERIFY_REASONING_EFFORT, value: "low" }
+                - { name: REFRESH_FORCE_FALLBACK, value: "0" }
+                - { name: REFRESH_MAXIMUM_ATTEMPTS, value: "1" }
+                - { name: REFRESH_TIMEOUT_MS, value: "900000" }
+                - { name: REFRESH_BUDGET_LIMIT, value: "20000" }
+                # Gemini output ceiling. Pinned mesh 0.19.2 omits this on Codex.
+                - { name: REFRESH_MAX_OUTPUT_TOKENS, value: "32768" }
+                # Plafond d'ÉCRITURES CAS nouvelles par ville et par passage. Un
+                # document déjà collecté ne le consomme pas, mais RECUEIL CESSE
+                # de lister dès qu'il a écrit ce nombre : à 1, la liste des
+                # candidats était tronquée au premier document inédit, et une
+                # page d'index du plus ancien au plus récent ne révélait sa
+                # fenêtre qu'à un document par passage.
+                - { name: REFRESH_ACQUISITION_LIMIT, value: "5" }
+                # Fenêtre de la source, en jours. Valeur par défaut de l'adaptateur,
+                # et celle du balayage 528 villes mesuré à 2 h 41. La réduire
+                # accélère le passage mais rétrécit l'ensemble des documents
+                # candidats : à ne faire que sur mesure.
+                - { name: REFRESH_WINDOW_DAYS, value: "183" }
+                # 5 h 15 : le balayage s'arrête avant activeDeadlineSeconds. Un
+                # SIGTERM et cette échéance arment tous deux le signal d'arrêt,
+                # si bien qu'une ville n'est plus tuée en plein document.
+                - { name: REFRESH_SWEEP_DEADLINE_MS, value: "18900000" }
+                # Plafond de SOUMISSIONS modèle par passage — appels réellement
+                # envoyés, refus compris. 0 = pas de plafond : c'est le régime
+                # décidé par l'owner le 2026-09-20. Une valeur non nulle ne
+                # termine pas le passage, elle coupe l'extraction et laisse la
+                # visite se poursuivre, les documents non traités restant en file.
+                - { name: REFRESH_SWEEP_MAX_SUBMISSIONS, value: "0" }
+                # Échecs après lesquels un document est mis à l'écart, au lieu
+                # d'être repayé à chaque rotation en bloquant sa ville.
+                - { name: REFRESH_MAX_DOCUMENT_FAILURES, value: "3" }
+                # On ne démarre pas une ville s'il reste moins que cela : une
+                # ville peut devoir un document, donc la réserve doit couvrir un
+                # appel modèle entier (REFRESH_TIMEOUT_MS).
+                - { name: REFRESH_SWEEP_CITY_RESERVE_MS, value: "900000" }
+                # Taux d'échecs INATTENDUS à partir duquel le passage est
+                # systémique et sort en 1. Mesuré sur les villes ayant TENTÉ une
+                # extraction, et seulement à partir de cinq tentatives. Les
+                # sources cassées (93/528 au dernier balayage complet) comptent
+                # en `no-input`, pas ici.
+                - { name: REFRESH_SWEEP_MAX_FAILURE_RATE, value: "0.9" }
+                - { name: SENTROPIC_LLM_MESH_KEYRING_DIR, value: "/keyring/runtime" }
+                - name: REFRESH_PRINCIPAL_REF
+                  valueFrom: { secretKeyRef: { name: radar-refresh-runtime, key: REFRESH_PRINCIPAL_REF } }
+                - name: REFRESH_OWNER_SCOPE_REF
+                  valueFrom: { secretKeyRef: { name: radar-refresh-runtime, key: REFRESH_OWNER_SCOPE_REF } }
                 - name: POSTGRES_USER
                   valueFrom: { secretKeyRef: { name: radar-db-credentials, key: POSTGRES_USER } }
                 - name: POSTGRES_PASSWORD
                   valueFrom: { secretKeyRef: { name: radar-db-credentials, key: POSTGRES_PASSWORD } }
                 - name: POSTGRES_DB
                   valueFrom: { secretKeyRef: { name: radar-db-credentials, key: POSTGRES_DB } }
-                - name: S3_ACCESS_KEY
-                  valueFrom: { secretKeyRef: { name: radar-s3-credentials, key: S3_ACCESS_KEY } }
-                - name: S3_SECRET_KEY
-                  valueFrom: { secretKeyRef: { name: radar-s3-credentials, key: S3_SECRET_KEY } }
-                # ── Store de graphes EXPLICITE (GRAPH_S3_*) ───────────────────
-                # Garantit le bon bucket SCW (radar-immobilier-docs-pocs)
-                # INDÉPENDAMMENT du secret radar-scrape-s3-credentials, absent en
-                # prod (sa disparition faisait tomber resolveGraphS3Config sur
-                # S3_ENDPOINT=radar-minio + bucket "radar-immobilier-docs" →
-                # ENOTFOUND, projection gelée). GRAPH_S3_* a priorité sur
-                # SCRAPE_S3_*/S3_* dans resolveGraphS3Config (config.ts).
-                - name: GRAPH_S3_ENDPOINT
-                  value: "https://s3.fr-par.scw.cloud"
-                - name: GRAPH_S3_BUCKET
-                  value: "radar-immobilier-docs-pocs"
-                - name: GRAPH_S3_REGION
-                  value: "fr-par"
-                - name: GRAPH_S3_FORCE_PATH_STYLE
-                  value: "false"
-                - name: GRAPH_S3_ACCESS_KEY
-                  valueFrom: { secretKeyRef: { name: radar-s3-credentials, key: S3_ACCESS_KEY } }
-                - name: GRAPH_S3_SECRET_KEY
-                  valueFrom: { secretKeyRef: { name: radar-s3-credentials, key: S3_SECRET_KEY } }
-                # Bloc SCRAPE_S3_* conservé (optional:true → ne gêne pas ; sert de
-                # repli quand GRAPH_S3_* ne serait pas fourni). Sans effet ici.
                 - name: SCRAPE_S3_ENDPOINT
-                  valueFrom: { secretKeyRef: { name: radar-scrape-s3-credentials, key: SCRAPE_S3_ENDPOINT, optional: true } }
+                  valueFrom: { configMapKeyRef: { name: radar-api, key: SCRAPE_S3_ENDPOINT } }
                 - name: SCRAPE_S3_BUCKET
-                  valueFrom: { secretKeyRef: { name: radar-scrape-s3-credentials, key: SCRAPE_S3_BUCKET, optional: true } }
+                  valueFrom: { configMapKeyRef: { name: radar-api, key: SCRAPE_S3_BUCKET } }
                 - name: SCRAPE_S3_REGION
-                  valueFrom: { secretKeyRef: { name: radar-scrape-s3-credentials, key: SCRAPE_S3_REGION, optional: true } }
-                - name: SCRAPE_S3_ACCESS_KEY
-                  valueFrom: { secretKeyRef: { name: radar-scrape-s3-credentials, key: SCRAPE_S3_ACCESS_KEY, optional: true } }
-                - name: SCRAPE_S3_SECRET_KEY
-                  valueFrom: { secretKeyRef: { name: radar-scrape-s3-credentials, key: SCRAPE_S3_SECRET_KEY, optional: true } }
+                  valueFrom: { configMapKeyRef: { name: radar-api, key: SCRAPE_S3_REGION } }
                 - name: SCRAPE_S3_FORCE_PATH_STYLE
-                  value: "false"
+                  valueFrom: { configMapKeyRef: { name: radar-api, key: SCRAPE_S3_FORCE_PATH_STYLE } }
+                - name: SCRAPE_S3_ACCESS_KEY
+                  valueFrom: { secretKeyRef: { name: radar-scrape-s3-credentials, key: SCRAPE_S3_ACCESS_KEY } }
+                - name: SCRAPE_S3_SECRET_KEY
+                  valueFrom: { secretKeyRef: { name: radar-scrape-s3-credentials, key: SCRAPE_S3_SECRET_KEY } }
               resources:
-                requests: { cpu: 50m, memory: 96Mi }
-                limits: { cpu: 150m, memory: 256Mi }
+                # Keep this network-bound pilot within the live preprod quota;
+                # 1Gi of Node heap retains 512Mi for native/runtime overhead.
+                requests: { cpu: 50m, memory: 512Mi }
+                limits: { cpu: 150m, memory: 1536Mi }
+              volumeMounts:
+                - { name: keyring, mountPath: /keyring }
+                - { name: scratch, mountPath: /tmp }
+          volumes:
+            - name: keyring
+              persistentVolumeClaim: { claimName: radar-refresh-keyring }
+            - name: keyring-bootstrap
+              # Secret volumes are projected root:fsGroup. Group-read is needed
+              # by the non-root bootstrap initContainer; the copied keyring is
+              # immediately tightened to 0600 on the private PVC.
+              secret: { secretName: radar-refresh-keyring-bootstrap, defaultMode: 0440 }
+            - name: scratch
+              emptyDir: { sizeLimit: 512Mi }
