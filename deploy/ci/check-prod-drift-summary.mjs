@@ -170,7 +170,7 @@ function cmdVerifyDeploymentEnv(args) {
     liveEnv.filter((e) => e && typeof e.name === 'string').map((e) => [e.name, e]),
   );
   const deployDoc = splitYamlDocs(fs.readFileSync(manifestFile, 'utf8')).find(
-    (d) => /^kind:\s*Deployment\s*$/m.test(d) && /^  name:\s*radar-api\s*$/m.test(d),
+    (d) => /^kind:\s*Deployment\s*$/m.test(d) && /^ {2}name:\s*radar-api\s*$/m.test(d),
   );
   if (!deployDoc) die(`no Deployment/radar-api doc in ${manifestFile}`);
   // Names + configmap/key references only — literal values are never read.
