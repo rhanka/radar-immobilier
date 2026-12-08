@@ -119,8 +119,16 @@ jobs:
       - name: Validate prod immo-mcp-config CD reconcile (hermetic, fake kubectl)
         run: bash deploy/ci/apply-prod-immo-mcp-config.test.sh
 
+      - name: Validate prod radar-api receiver bindings reconcile (hermetic, fake kubectl)
+        run: bash deploy/ci/apply-prod-api-receiver-bindings.test.sh
+
       - name: Validate prod non-Deployment drift check (hermetic, fake kubectl)
         run: bash deploy/ci/check-prod-drift.test.sh
+
+      - name: Validate nginx well-known OAuth 404 (hermetic, no network)
+        run: |
+          bash deploy/k8s/nginx/check-wellknown-404.sh
+          bash deploy/k8s/nginx/check-wellknown-404.test.sh
 
       - name: Validate prod 30d signal reannotation runner and workflow (hermetic, fake kubectl)
         run: bash deploy/ci/reannotate-signals-prod.test.sh
