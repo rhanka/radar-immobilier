@@ -71,12 +71,14 @@ interface Probe {
   docShas: string[];
 }
 
+export const DEFAULT_CONCURRENCY = 16;
+
 function parseArgs(argv: string[]): Options {
   const out: Options = {
     dir: null,
     format: "markdown",
     out: null,
-    concurrency: 16,
+    concurrency: DEFAULT_CONCURRENCY,
     timeout: 12_000,
     retries: 2,
     limit: null,
