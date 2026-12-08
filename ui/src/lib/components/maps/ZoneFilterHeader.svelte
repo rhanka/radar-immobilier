@@ -35,7 +35,7 @@
   /**
    * Base de calcul du sélecteur de millésime = TOUTES les zones de la ville
    * (jamais la couche déjà filtrée par millésime). Le sélecteur se masque
-   * lui-même tant qu'il n'y a pas ≥ 2 millésimes servis (dégradé honnête).
+   * lui-même tant qu'il n'y a pas ≥ 2 millésimes servis.
    */
   export let millesimeZones: ReadonlyArray<{ reglementMillesime?: string | null }> = [];
   export let millesimeFilter: ZoneMillesimeFilter = null;

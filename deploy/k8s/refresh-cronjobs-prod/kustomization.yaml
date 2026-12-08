@@ -1,0 +1,155 @@
+# refresh-cronjobs-prod — jumeau PRODUCTION de l'overlay refresh.
+#
+# Déploie le CronJob `radar-refresh-pv` dans `radar-immobilier`, épinglé à
+# l'EMPREINTE de l'image promue, et le sort de sa dormance. Appliqué par la
+# seule étape « Deploy refresh CronJobs (prod) » de `promote-prod`, elle-même
+# gardée par la variable GitHub `REFRESH_CRONJOB_PROD_ENABLED`. Le mode d'emploi
+# de l'armement — ce qui doit exister dans le namespace AVANT de définir la
+# variable — est dans `deploy/ci/README.md`, section « Armer le rafraîchissement
+# de production ».
+#
+# CE QUI VIENT DE LA BASE, ET N'EST PAS À RECOPIER ICI
+# ----------------------------------------------------
+# Tout le régime d'exécution est porté par ../34-refresh-cronjob.yaml et hérité
+# tel quel, y compris ce que #736 y a introduit le 2026-09-20 :
+#   - `--all` : le balayage couvre les ~528 villes configurées, et non plus un
+#     slug en dur (c'était le bug #734 : le job tournait sans rien rafraîchir
+#     d'autre qu'une ville) ;
+#   - quatre passages par jour, `schedule: "0 5,11,17,23 * * *"` (05:00,
+#     11:00, 17:00, 23:00 UTC ; la préproduction tourne 1 fois par jour à
+#     `0 6 * * *` UTC, décision owner du 20/11/2026) ;
+#   - la cascade modèle/vérification/repli (décisions owner du 20/11/2026 et,
+#     pour le repli, du 04/12/2026) :
+#     détection B et classement C (two-step) sur `openai / gpt-6.2-astra / low`,
+#     vérification B sur `gemini / gemini-3.8-flash / low` (route CP+), repli
+#     B et C sur `gemini / gemini-4-hydrogen / low` — identiques en préprod et prod ;
+#   - `activeDeadlineSeconds: 19800` (5 h 30) et
+#     `REFRESH_SWEEP_DEADLINE_MS: 18900000` (5 h 15), pour que le balayage
+#     s'arrête de lui-même, curseur écrit, avant le SIGTERM du contrôleur ;
+#   - les variables de balayage (fenêtre, plafonds, réserve, taux d'échec).
+# Ne PAS dupliquer ces valeurs ici : un réglage se change dans la base, une
+# seule fois, et les deux overlays suivent. `verify-renders` refuse désormais
+# tout écart entre le rendu préprod et le rendu prod (refresh-contract.awk).
+#
+# LES QUATRE SEULES DIVERGENCES VOULUES AVEC LA PRÉPRODUCTION
+# -----------------------------------------------------------
+#   1. le namespace (`radar-immobilier` contre `radar-immobilier-preprod`) ;
+#   2. l'enveloppe mémoire (voir le bloc dédié plus bas) ;
+#   3. la liaison de stockage : la préproduction pointe explicitement son propre
+#      seau, la production hérite du ConfigMap `radar-api`
+#      (`SCRAPE_S3_BUCKET: radar-immobilier-docs`) et du Secret
+#      `radar-scrape-s3-credentials`. Garde dédiée :
+#      deploy/ci/check-object-storage-bindings.sh ;
+#   4. la LISTE D'HEURES de `radar-refresh-pv` : la production garde celle de
+#      la base (`5,11,17,23`, 4 passages/jour), la préproduction la remplace
+#      par `6` (1 passage/jour à 06:00 UTC, une heure après le passage prod de
+#      05:00 — voir docs/decisions/2026-11-20-refresh-preprod-1-par-jour.md).
+#      La minute (`0`, heure pile) et les champs jour (`* * *`) restent communs,
+#      et `verify-renders` exige au moins 15 minutes entre les lancements les
+#      plus proches (incident 2026-10-09 : même minute, même nœud, course à
+#      l'attachement des PVC keyring RWO).
+# Aucune autre divergence (notamment modèles, efforts, vérification et repli
+# Gemini 4 Hydrogen) n'est autorisée ; tout autre écart fait rougir la CI.
+#
+# Le gardien `radar-refresh-pending-watchdog` (../34-refresh-pending-watchdog.yaml)
+# est rendu ici comme en préproduction : un pod de passage encore Pending 15 min
+# après sa création est supprimé, le Job échoue et libère ses requests. Son
+# ServiceAccount et son Role sont dans deploy/k8s/10-rbac.yaml (apply owner).
+#
+# Le placeholder `newTag` est FAIL-LOUD : rendre ou appliquer cet overlay sans
+# l'étape de substitution produit un tag impossible à tirer (et non `:latest`),
+# donc un apply non épinglé échoue visiblement au lieu de faire tourner du code
+# périmé en silence. L'étape CD rend par `refresh-018.mk render-prod`, qui
+# exige une empreinte `@sha256:` et refuse un rendu portant encore le
+# placeholder.
+#
+# NB rendu : `kubectl apply -k` ne peut PAS être utilisé — la base vit un
+# répertoire au-dessus et le load-restrictor par défaut l'interdit. Il faut
+# `kubectl kustomize --load-restrictor LoadRestrictionsNone`, qui n'émet que le
+# CronJob, son PVC keyring et le CronJob gardien, jamais le bundle complet.
+#
+# RBAC : l'apply a besoin de `batch/cronjobs` ET de `persistentvolumeclaims` sur
+# `radar-ci-deployer` (deploy/k8s/10-rbac.yaml). Depuis que le PVC keyring est
+# dans `resources`, le rendu émet bien un PVC : le grant PVC n'est plus une
+# précaution, il est portant. L'apply du Role sur le cluster est un acte
+# cluster-admin (poc-k8s, GO owner), il ne se fait pas depuis la CI.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: radar-immobilier
+
+resources:
+  - ../34-refresh-cronjob.yaml
+  - ../34-refresh-keyring-pvc.yaml
+  - ../34-refresh-pending-watchdog.yaml
+
+images:
+  - name: ghcr.io/rhanka/radar-api
+    newTag: PINNED-BY-CI-AT-RELEASE-DO-NOT-APPLY-UNEDITED
+
+patches:
+  - target:
+      kind: CronJob
+      name: radar-refresh-pv
+    patch: |
+      - op: replace
+        path: /spec/suspend
+        value: false
+
+  - target:
+      kind: CronJob
+      name: radar-refresh-pending-watchdog
+    patch: |
+      - op: replace
+        path: /spec/suspend
+        value: false
+
+  # ENVELOPPE MÉMOIRE DE PRODUCTION — divergence voulue n°2, et POINT OUVERT.
+  #
+  # Ce que le quota impose (mesure poc-k8s reportée dans 55-radar-api-hpa.yaml) :
+  # le namespace `radar-immobilier` plafonne `limits.memory` à 3 072 Mi et en
+  # consomme déjà 2 304 Mi. La marge est de 768 Mi — exactement ce pod, et
+  # exactement ce que consommerait aussi un surge HPA de `radar-api` à deux
+  # pods. Le balayage et un surge sont donc MUTUELLEMENT EXCLUSIFS, sans alerte :
+  # le second des deux échoue en `FailedCreate`. Le conteneur d'initialisation
+  # étant séquentiel et plus petit, la limite effective du pod reste 768 Mi.
+  #
+  # Ce que le profil d'exécution est devenu (#736) : un seul processus pour ~528
+  # villes pendant des heures, quatre fois par jour, là où c'était un processus
+  # par ville. Les seules mesures disponibles portent sur `worker-live`, un
+  # PROXY de ce chemin de code, et non sur `refresh-pv --all` :
+  #   - 2026-09-04, `radar-refresh-all` r1 : OOMKilled (137) à 512 Mi de cgroup ;
+  #   - 2026-09-05, r3 à 3 Gi : plateau 305-426 Mi sur les 528 villes, puis
+  #     815 Mi de pic AU DUMP FINAL ; le verdict d'alors était « limites CronJob
+  #     refresh ≈ 1 Gi/512 Mi suffisent », soit AU-DESSUS des 768 Mi d'ici ;
+  #   - 2026-09-18, `worker-live --reexploit` sous exactement 768 Mi / heap 512 :
+  #     OOMKilled (137) après ~13 documents, cause racine jamais établie.
+  # Aucun pic RSS de `refresh-pv` lui-même n'a jamais été mesuré. C'est ce que
+  # dit déjà, depuis 2026-09-14, la consigne « validate peak RSS » de ce fichier.
+  #
+  # L'enveloppe n'est donc PAS relevée ici de la seule initiative d'une lane :
+  # la relever consommerait un quota qui n'existe pas (2 304 + 1 024 = 3 328 Mi
+  # > 3 072 Mi : l'admission REFUSE), et supposerait un acte owner côté poc-k8s.
+  # Les valeurs ci-dessous sont celles que `verify-renders` épingle en toutes
+  # lettres ; les changer suppose de changer la garde, et donc de passer par une
+  # revue. Le point d'entrée pour la mesure en cours en préproduction est ici.
+  - target:
+      kind: CronJob
+      name: radar-refresh-pv
+    patch: |
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata:
+        name: radar-refresh-pv
+      spec:
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: refresh-pv
+                    env:
+                      - { name: NODE_OPTIONS, value: "--max-old-space-size=512 --dns-result-order=ipv4first" }
+                    resources:
+                      requests: { cpu: 50m, memory: 256Mi }
+                      limits: { cpu: 150m, memory: 768Mi }

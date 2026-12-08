@@ -3,6 +3,7 @@ import { isoDateSchema } from "../common.js";
 import { EvidenceItem } from "../opportunity.js";
 import { ReconBridge } from "../provenance.js";
 import { geoFields } from "./geo.js";
+import { designationLifecycleFields, bylawLifecycleFields } from "./reglement-lifecycle.js";
 
 /**
  * V1 canonical node-set Zod schemas (SPEC_ONTOLOGY §1.1 D4): Municipality, Zone,
@@ -30,7 +31,7 @@ const evidence = z.array(EvidenceItem).default([]);
 // Municipality — registry (`municipalities`), authoritative, not reconciled.
 // ─────────────────────────────────────────────────────────────────────────────
 export const OntoMunicipality = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   slug: citySlug,
   nomOfficiel: z.string().min(1),
   /** MAMH code, e.g. "70052" (Salaberry-de-Valleyfield). */
@@ -51,7 +52,7 @@ export type OntoMunicipalityT = z.infer<typeof OntoMunicipality>;
 export const ZoneKind = z.enum(["H", "C", "U", "I", "P", "A", "autre"]);
 export type ZoneKindT = z.infer<typeof ZoneKind>;
 export const OntoZone = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   citySlug,
   /** Displayed code at the active period, e.g. "H-609-4" (a dated alias, not the identity). */
   codeAffiche: z.string().min(1),
@@ -68,16 +69,20 @@ export type OntoZoneT = z.infer<typeof OntoZone>;
 // the AMENDS edge in projection, never hand-entered (§1.2, §4.2).
 // ─────────────────────────────────────────────────────────────────────────────
 export const OntoBylaw = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   citySlug,
   /** City-scoped number, e.g. "150-49", "2024-58". */
   numero: z.string().min(1),
   titre: z.string().nullable().default(null),
   /** Derived from the AMENDS edge (§4.2); null when the bylaw amends nothing. */
-  amendsBylawId: z.string().uuid().nullable().default(null),
+  amendsBylawId: z.string().guid().nullable().default(null),
   rawRef,
   recon: ReconBridge,
   evidence,
+  // LOT 1 — bitemporel + en_vigueur 3-états (verbatim/derived/unknown, anti-invention) + relations α
+  // (replaces/amends/lifecycle_predecessor). `amendsBylawId` CONSERVÉ (vue dérivée back-compat) ;
+  // la canonique devient relations[relationType="amends"].
+  ...bylawLifecycleFields,
 });
 export type OntoBylawT = z.infer<typeof OntoBylaw>;
 
@@ -96,10 +101,24 @@ export const DesignationEventSubtype = z.enum([
   "minor-variance",
   "intention", // weak signal: "the city is open to densifying this sector" (D6)
   "precedent", // a PPCMOI invoked as a regulatory precedent (D6)
+  // LOT 1 — étapes précoces du cycle de vie règlement : chaque étape est un nœud
+  // DISTINCT (contrat 5f7ca0a9 §3.1) ; un Bylaw n'est créé QU'À l'adoption. Le
+  // statut fin est porté par `statut` (réutilise RegulatoryStageKind). Tiret pour
+  // rester cohérent avec les subtypes/stages existants (lot-subdivision, avis-motion).
+  "avis-motion",      // étape 1 : avis de motion
+  "projet-reglement", // étape 2 : projet de règlement (1er / 2e projet)
+  // Étapes procédurales pré-adoption émises comme nœuds DISTINCTS FLOTTANTS : un
+  // suspensif/consultation peut ne NOMMER AUCUN n° dans son span (attachement au
+  // Bylaw par CONTEXTE-DE-SÉANCE, incertain) → il ne peut PAS être un RegulatoryStage
+  // (dont bylawId FK est obligatoire) ; c'est donc un DesignationEvent qui flotte,
+  // avec une relation `uncertain` vers le Bylaw une fois corrélé. Le statut fin reste
+  // porté par `statut` (RegulatoryStageKind ; = même valeur ici).
+  "consultation-publique", // consultation publique sur le projet
+  "registre-referendaire", // registre référendaire (suspensif ; alimente le gate en_vigueur §2.1)
 ]);
 export type DesignationEventSubtypeT = z.infer<typeof DesignationEventSubtype>;
 export const OntoDesignationEvent = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   citySlug,
   subtype: DesignationEventSubtype,
   /** Regulatory effect date (adoption / entry into force); null when only proposed. */
@@ -107,6 +126,9 @@ export const OntoDesignationEvent = z.object({
   rawRef,
   recon: ReconBridge,
   evidence,
+  // LOT 1 — cycle de vie règlement (contrat gelé 5f7ca0a9) : statut (RegulatoryStageKind),
+  // cibleReglementNumero (corrélation cross-stage), temporal (bitemporel), relations α discriminées.
+  ...designationLifecycleFields,
 });
 export type OntoDesignationEventT = z.infer<typeof OntoDesignationEvent>;
 
@@ -130,7 +152,7 @@ export type ConstraintKindT = z.infer<typeof ConstraintKind>;
 export const ConstraintConfidence = z.enum(["high", "medium", "low", "manual-check"]);
 export type ConstraintConfidenceT = z.infer<typeof ConstraintConfidence>;
 export const OntoConstraint = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   citySlug,
   kind: ConstraintKind,
   /** Provenance authority: CPTAQ / BDZI / GRHQ / municipal. */
@@ -149,7 +171,7 @@ export type OntoConstraintT = z.infer<typeof OntoConstraint>;
 // PDF graphies. Province-wide key, but carries citySlug for filtering (§4.6).
 // ─────────────────────────────────────────────────────────────────────────────
 export const OntoLot = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   /** Authoritative cadastre key (cadastre du Québec), e.g. "3819015". */
   noLot: z.string().min(1),
   citySlug,
@@ -164,13 +186,13 @@ export type OntoLotT = z.infer<typeof OntoLot>;
 // Adresse — registry (`adresses_qc`), province-wide key. LOCATED_AT links lots.
 // ─────────────────────────────────────────────────────────────────────────────
 export const OntoAdresse = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   /** Adresses Québec provincial key. */
   idAdresse: z.string().min(1),
   adresseComplete: z.string().min(1),
   citySlug,
   /** LOCATED_AT projection (Lot ↔ Adresse). */
-  lotIds: z.array(z.string().uuid()).default([]),
+  lotIds: z.array(z.string().guid()).default([]),
   rawRef,
   recon: ReconBridge,
   evidence,
@@ -187,11 +209,11 @@ export type ValuationSourceKindT = z.infer<typeof ValuationSourceKind>;
 export const OwnerStatus = z.enum(["non-disponible", "manual-check"]);
 export type OwnerStatusT = z.infer<typeof OwnerStatus>;
 export const OntoValuation = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   /** Role evaluation matricule (per-lot key). */
   matricule: z.string().min(1),
   /** Lot the valuation attaches to (VALUED_BY is per lot/matricule, not per zone). */
-  lotId: z.string().uuid(),
+  lotId: z.string().guid(),
   citySlug,
   sourceKind: ValuationSourceKind,
   /** Land value in CAD; null when not chiffré (anti-invention). */
@@ -227,7 +249,7 @@ export const SourceDocKind = z.enum([
 ]);
 export type SourceDocKindT = z.infer<typeof SourceDocKind>;
 export const OntoSource = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   kind: SourceDocKind,
   /** Authoritative raw S3 key (`raw/<kind>/<city>/<Y>/<M>/<D>/<sha>.<ext>`, §0.2). */
   rawRef,
@@ -253,11 +275,11 @@ export const OntoSignalKind = z.enum([
 ]);
 export type OntoSignalKindT = z.infer<typeof OntoSignalKind>;
 export const OntoSignal = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   citySlug,
   kind: OntoSignalKind,
   /** The DesignationEvent that raised this signal (RAISES_SIGNAL). */
-  designationEventId: z.string().uuid().nullable().default(null),
+  designationEventId: z.string().guid().nullable().default(null),
   summary: z.string().min(1),
   /**
    * Intentions/precedents are weak signals capped at "surveillance" and stay
