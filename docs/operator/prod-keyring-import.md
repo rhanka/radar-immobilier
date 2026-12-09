@@ -81,8 +81,12 @@ What `run-keyring-import-prod` enforces:
 
 1. Confirm the pseudonymized Job log emitted by Step 3:
    ```json
-   {"status":"imported","transport":"muse","account":"acct-<10-hex>","replaced":[],"accounts":3}
+   {"status":"imported","transport":"muse","account":"acct-<10-hex>","replaced":[],"kept":1,"accounts":3}
    ```
+   `replaced` lists the imported account only when the same `accountId` was already
+   present (updated in place); `kept` counts the other runtime accounts of the same
+   transport that were left untouched. A second Muse login is therefore ADDED next
+   to the first (fallback), never substituted for it.
 2. Confirm zero residual import objects remain in `radar-immobilier`:
    ```sh
    kubectl --kubeconfig <prod-kubeconfig-path> -n radar-immobilier get \
@@ -110,14 +114,15 @@ What `run-keyring-import-prod` enforces:
     IMPORT_RENDER_OUT="$RENDER_DIR/import-muse-prod.yaml" \
     ENV=prod
   ```
-- **Rollback of an imported account**: `account-import.mjs` only touches
-  accounts of the imported `IMPORT_TRANSPORT` for the matching
-  `REFRESH_OWNER_SCOPE_REF`; accounts of other transports (`codex`,
-  `cloud-code`) remain byte-for-byte untouched. To replace a faulty account for
-  the same transport, re-enroll a valid seat locally, verify with
-  `keyring-summary`, and re-run Steps 2–3 (which atomically replaces the
-  transport's entry in the runtime PVC). To disable Muse fallback entirely,
-  revert the CronJob env via normal GitHub Actions CD (`refresh-cronjobs-prod`).
+- **Rollback of an imported account**: `account-import.mjs` is an add/upsert.
+  It only writes the imported account (same `accountId` = updated in place);
+  every other runtime account, of the same transport or not, remains
+  byte-for-byte untouched. To refresh a faulty seat, re-enroll it locally (same
+  login keeps the same `accountId`), verify with `keyring-summary`, and re-run
+  Steps 2-3. The import never removes an account: to retire one, use the llm-mesh
+  account removal on the runtime keyring (outside this runbook). To disable the
+  Muse fallback entirely, revert the CronJob env via normal GitHub Actions CD
+  (`refresh-cronjobs-prod`).
 
 ## Mandatory entry template for `docs/operator/manual-operations-log.md`
 
@@ -137,7 +142,7 @@ Append an entry on the same day after running Step 3:
   make -f deploy/k8s/refresh-cronjobs/refresh-018.mk run-keyring-import-prod \
     KUBECONFIG=<redacted> IMPORT_RENDER_OUT=<tmp>/import.yaml PROD_CONFIRM=1 ENV=prod
   ```
-- **Diff summary**: Imported `<transport>` account (`acct-<10-hex>`, replaced `<count>`, total accounts `<N>`) into `PVC/radar-refresh-keyring` with no active `radar-refresh-pv` pod. Verified zero residual Job/Secret/ConfigMap objects post-cleanup; other transports untouched.
+- **Diff summary**: Imported `<transport>` account (`acct-<10-hex>`, replaced `<count>`, kept `<count>`, total accounts `<N>`) into `PVC/radar-refresh-keyring` with no active `radar-refresh-pv` pod. Verified zero residual Job/Secret/ConfigMap objects post-cleanup; other transports untouched.
 - **Owner GO (reference)**: Product Owner GO (`<directive/PR reference>`, `YYYY-MM-DD`).
 - **Planned CD return**: N/A — OAuth seat credentials stay outside git/CD by policy (`operatorPaths` in `deploy/ci/prod-cd-paths.json`, runbook `docs/operator/prod-keyring-import.md`).
 ```
