@@ -66,6 +66,23 @@ export function createRefreshRoutePolicyProfiles(
   return profiles;
 }
 
+/**
+ * Route policy for priority account failover (llm-mesh 0.38.16 contract, section 2).
+ * PREPARED, NOT WIRED: `accountFailover` does not exist in the pinned 0.38.11 types, so
+ * this is a plain record. Once 0.38.16 is pinned, spread it into the
+ * "refresh-run-budget" profile policy in `createRefreshRoutePolicyProfiles`.
+ */
+export function priorityFailoverPolicyFields(maxAttempts: number): Readonly<Record<string, unknown>> {
+  return {
+    strategy: { kind: "last-enrolled" },
+    accountFailover: "priority",
+    rotateEquivalentAccounts: true,
+    stickyAccount: false,
+    allowEquivalentModels: false,
+    maxAttempts,
+  };
+}
+
 export function bindRefreshFetchSignal(
   fetchFunction: typeof fetch,
   signal: AbortSignal,

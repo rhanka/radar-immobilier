@@ -37,6 +37,7 @@ spec:
             capabilities: { drop: ["ALL"] }
           env:
             - { name: IMPORT_TRANSPORT, value: "IMPORT-TRANSPORT-SET-BY-RENDER" }
+            - { name: IMPORT_PRIORITY, value: "IMPORT-PRIORITY-SET-BY-RENDER" }
             - name: REFRESH_OWNER_SCOPE_REF
               valueFrom: { secretKeyRef: { name: radar-refresh-runtime, key: REFRESH_OWNER_SCOPE_REF } }
           command:
