@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { ALL_PV_CITIES } from "@radar/sources";
 import { and, desc, eq, or, sql } from "drizzle-orm";
 import type { Database } from "../../db/client.js";
 import { documents, workspaces } from "../../db/schema.js";
@@ -7,7 +8,7 @@ import {
   type McpDocumentListArgs,
 } from "../../routes/mcp-document-list.js";
 import { ScopeError } from "./scope.js";
-import type { CursorKeyring } from "./classification-cursor.js";
+import { requireCursorKeyring, type CursorKeyring } from "./classification-cursor.js";
 import {
   resolveMcpSignalWorkspace,
   revalidateMcpSignalWorkspace,
@@ -35,8 +36,8 @@ function entitledWorkspaceSql(workspaceId: string) {
 
 /**
  * Page cursor bound to the search context: workspace, city filter and the
- * keyset position (document id + its fetched_at). When a server keyring is
- * available (the one the classification cursors use) it is HMAC-signed; the
+ * keyset position (document id + its fetched_at, microsecond text). The server keyring
+ * is mandatory (the one the classification cursors use): every cursor is HMAC-signed. The
  * listing also re-checks the binding and the document's fetched_at server
  * side, so a forged or replayed cursor is refused with invalid_cursor.
  */
@@ -58,22 +59,37 @@ function cursorMac(key: Buffer, body: string): string {
   return createHmac("sha256", key).update(`mcp-document-list-cursor-v1.${body}`).digest("base64url");
 }
 
-export function encodeDocumentCursor(cursor: DocumentCursor, ring?: CursorKeyring): string {
-  const payload: Record<string, string> = {
-    f: cursor.fetchedAt, i: cursor.id, w: cursor.workspaceId, c: cursor.city,
-  };
+/**
+ * fetched_at as the cursor and the SQL comparison see it: UTC text with
+ * microsecond precision, read from PostgreSQL itself (see FETCHED_AT_US_SQL).
+ * The same text is bound back as ::timestamptz, so no precision is lost.
+ */
+const FETCHED_AT_US = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+export const FETCHED_AT_US_SQL = sql<string>`to_char(${documents.fetchedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
+/** The keyring is mandatory: there is no unsigned cursor, ever. */
+function requireRing(ring: CursorKeyring | undefined): { ring: CursorKeyring; key: Buffer } {
   const key = cursorKey(ring, undefined);
-  if (ring && key) payload.k = ring.currentKeyId;
+  if (!ring || !key) throw new Error("document_cursor_keyring_required");
+  return { ring, key };
+}
+
+export function encodeDocumentCursor(cursor: DocumentCursor, ring?: CursorKeyring): string {
+  const { ring: r, key } = requireRing(ring);
+  const payload: Record<string, string> = {
+    f: cursor.fetchedAt, i: cursor.id, w: cursor.workspaceId, c: cursor.city, k: r.currentKeyId,
+  };
   const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  return key ? `${body}.${cursorMac(key, body)}` : body;
+  return `${body}.${cursorMac(key, body)}`;
 }
 
 export function decodeDocumentCursor(raw: string, ring?: CursorKeyring): DocumentCursor {
+  requireRing(ring);
   if (raw.length === 0 || raw.length > 2048) {
     throw new ScopeError(400, "invalid_cursor");
   }
   const parts = raw.split(".");
-  if (parts.length > 2) throw new ScopeError(400, "invalid_cursor");
+  if (parts.length !== 2) throw new ScopeError(400, "invalid_cursor");
   const body = parts[0]!;
   let parsed: unknown;
   try {
@@ -89,34 +105,26 @@ export function decodeDocumentCursor(raw: string, ring?: CursorKeyring): Documen
   if (
     typeof record.f !== "string" || typeof record.i !== "string" ||
     typeof record.w !== "string" || typeof record.c !== "string" ||
-    (keys !== "c,f,i,w" && keys !== "c,f,i,k,w") ||
-    (record.k !== undefined && typeof record.k !== "string")
+    typeof record.k !== "string" || keys !== "c,f,i,k,w"
   ) {
     throw new ScopeError(400, "invalid_cursor");
   }
-  if (ring) {
-    // A keyring is configured: only a signed cursor is accepted.
-    const key = cursorKey(ring, record.k as string | undefined);
-    if (!key || parts.length !== 2 || record.k === undefined) {
-      throw new ScopeError(400, "invalid_cursor");
-    }
-    const expected = Buffer.from(cursorMac(key, body));
-    const actual = Buffer.from(parts[1]!);
-    if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
-      throw new ScopeError(400, "invalid_cursor");
-    }
-  } else if (parts.length !== 1 || record.k !== undefined) {
+  // Only a cursor carrying a known key id and a valid HMAC is accepted.
+  const key = cursorKey(ring, record.k);
+  if (!key) throw new ScopeError(400, "invalid_cursor");
+  const expected = Buffer.from(cursorMac(key, body));
+  const actual = Buffer.from(parts[1]!);
+  if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
     throw new ScopeError(400, "invalid_cursor");
   }
-  const fetchedAt = new Date(record.f);
-  if (Number.isNaN(fetchedAt.getTime())) {
+  if (!FETCHED_AT_US.test(record.f) || Number.isNaN(new Date(record.f).getTime())) {
     throw new ScopeError(400, "invalid_cursor");
   }
   if (!UUID.test(record.i) || !UUID.test(record.w) || record.c.length > 128) {
     throw new ScopeError(400, "invalid_cursor");
   }
   return {
-    fetchedAt: fetchedAt.toISOString(),
+    fetchedAt: record.f,
     id: record.i.toLowerCase(),
     workspaceId: record.w.toLowerCase(),
     city: record.c,
@@ -144,45 +152,61 @@ function publishedAtFromFetchedAt(fetchedAt: unknown): string | null {
   return null;
 }
 
-const SIGNED_QUERY_PARAM =
-  /^(x-amz-.*|x-goog-.*|signature|sig|se|sp|sv|sr|token|access[-_]?token|id[-_]?token|auth|authorization|key|api[-_]?key|apikey|secret|credential|policy|expires|awsaccesskeyid|jwt|session|password)$/i;
-
-function isNonPublicHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (host === "" || host === "localhost" || host.endsWith(".localhost")) return true;
-  if (host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".svc") ||
-    host.endsWith(".cluster.local") || host.endsWith(".lan")) return true;
-  if (!host.includes(".") && !host.includes(":")) return true; // single-label (cluster service)
-  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  if (v4) {
-    const [a, b] = [Number(v4[1]), Number(v4[2])];
-    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
-      (a === 100 && b >= 64 && b <= 127) || a >= 224;
+/**
+ * Per-city source-host allowlist, derived from the generic PV city registry
+ * (`ALL_PV_CITIES`: the index page the city's documents are collected from).
+ * A document URL is exposed only when its host is that index host or a
+ * subdomain of it (a leading "www." is ignored). A city absent from the
+ * registry, or a document hosted elsewhere (CDN, other domain), exposes null.
+ */
+let cityHosts: Map<string, string[]> | undefined;
+function hostsForCity(city: string): readonly string[] {
+  if (!cityHosts) {
+    cityHosts = new Map();
+    for (const entry of ALL_PV_CITIES) {
+      const bases = new Set<string>();
+      for (const u of [entry.config.pvIndexUrl, entry.config.sitemapUrl]) {
+        if (!u) continue;
+        try {
+          bases.add(new URL(u).hostname.toLowerCase().replace(/^www\./, ""));
+        } catch { /* a malformed registry URL grants nothing */ }
+      }
+      cityHosts.set(entry.config.citySlug, [...bases]);
+    }
   }
-  if (host.includes(":")) return true; // IPv6 literals are never exposed
-  return false;
+  return cityHosts.get(city) ?? [];
 }
 
 /**
- * Public source URL for a document, or null: only credential-free http(s)
- * URLs on a public host are exposed, fragments are dropped and any query
- * parameter that looks signed (X-Amz-*, Signature, token, ...) is stripped.
+ * The only query parameters a real municipal document URL needs: the PV
+ * registry shows `download.php?filename=...` and `show.php?id=...` styles.
+ * Everything else (signatures, tokens, tracking, cache busters) is dropped.
  */
-export function publicSourceUrl(raw: string | null | undefined): string | null {
-  if (typeof raw !== "string" || raw.length === 0 || raw.length > 2048) return null;
+const PUBLIC_QUERY_PARAMS: ReadonlySet<string> = new Set(["filename", "id"]);
+const PUBLIC_QUERY_VALUE = /^[A-Za-z0-9._-]{1,128}$/;
+
+/**
+ * Public source URL for a document of `city`, or null (allowlist): https
+ * only, default port, no userinfo, host inside the city's registry hosts,
+ * fragment dropped and only `PUBLIC_QUERY_PARAMS` kept.
+ */
+export function publicSourceUrl(raw: string | null | undefined, city: string): string | null {
+  if (typeof raw !== "string" || raw.length === 0 || raw.length > 2048 || city === "") return null;
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
     return null;
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (url.protocol !== "https:" || url.port !== "") return null;
   if (url.username !== "" || url.password !== "") return null;
-  if (isNonPublicHost(url.hostname)) return null;
-  for (const name of [...new Set([...url.searchParams.keys()])]) {
-    if (SIGNED_QUERY_PARAM.test(name)) url.searchParams.delete(name);
+  const host = url.hostname.toLowerCase();
+  if (!hostsForCity(city).some((base) => host === base || host.endsWith(`.${base}`))) return null;
+  const kept = new URLSearchParams();
+  for (const [name, value] of url.searchParams) {
+    if (PUBLIC_QUERY_PARAMS.has(name) && PUBLIC_QUERY_VALUE.test(value)) kept.append(name, value);
   }
+  url.search = kept.toString();
   url.hash = "";
   return url.toString();
 }
@@ -201,7 +225,7 @@ export function projectDocumentRow(row: {
     docType: docTypeFromS3Key(row.s3Key),
     title: null as string | null,
     publishedAt: publishedAtFromFetchedAt(row.fetchedAt),
-    sourceUrl: publicSourceUrl(row.sourceUrl),
+    sourceUrl: publicSourceUrl(row.sourceUrl, city),
     mimeType: row.contentType ?? null,
   };
 }
@@ -217,6 +241,8 @@ export async function listMcpDocuments(
   input: McpDocumentListArgs,
 ) {
   const args = McpDocumentListInput.parse(input);
+  // Fail closed before any read: paging needs the signing keyring.
+  const ring = requireCursorKeyring(deps.cursorKeyring);
   const workspaceId = await resolveMcpSignalWorkspace(deps.db, sub, args.workspaceId);
   // City entitlement comes from the resolved workspace row itself, the same
   // `workspaces` source signal search resolves through. A workspace that
@@ -239,7 +265,7 @@ export async function listMcpDocuments(
     conditions.push(sql`${documents.s3Key} LIKE ${`raw/proces-verbaux-${args.city}/%`}`);
   }
   if (args.cursor !== undefined) {
-    const cursor = decodeDocumentCursor(args.cursor, deps.cursorKeyring);
+    const cursor = decodeDocumentCursor(args.cursor, ring);
     // The cursor is bound to this workspace and city filter, and to the
     // fetched_at of the document it names (checked against the row below).
     if (cursor.workspaceId !== workspaceId.toLowerCase() || cursor.city !== (args.city ?? "")) {
@@ -254,9 +280,9 @@ export async function listMcpDocuments(
       .where(and(
         sql`${documents.id} = ${cursor.id}::uuid`,
         sql`${documents.s3Key} LIKE 'raw/proces-verbaux-%/cas/%'`,
-        // The cursor's fetched_at must be the named document's own value
-        // (millisecond precision, as the cursor carries).
-        sql`date_trunc('milliseconds', ${documents.fetchedAt}) = ${new Date(cursor.fetchedAt)}::timestamptz`,
+        // The cursor's fetched_at must be the named document's own value, at
+        // full microsecond precision (the text the cursor carries).
+        sql`${documents.fetchedAt} = ${cursor.fetchedAt}::timestamptz`,
         ...(args.city !== undefined
           ? [sql`${documents.s3Key} LIKE ${`raw/proces-verbaux-${args.city}/%`}`]
           : []),
@@ -264,7 +290,7 @@ export async function listMcpDocuments(
       ))
       .limit(1);
     if (!cursorRow) throw new ScopeError(400, "invalid_cursor");
-    const fetchedAt = new Date(cursor.fetchedAt);
+    const fetchedAt = cursor.fetchedAt;
     conditions.push(
       or(
         sql`${documents.fetchedAt} < ${fetchedAt}::timestamptz`,
@@ -282,6 +308,7 @@ export async function listMcpDocuments(
       s3Key: documents.s3Key,
       contentType: documents.contentType,
       fetchedAt: documents.fetchedAt,
+      fetchedAtUs: FETCHED_AT_US_SQL,
       sourceUrl: documents.sourceUrl,
     })
     .from(documents)
@@ -312,16 +339,12 @@ export async function listMcpDocuments(
   let nextCursor: string | null = null;
   if (hasMore && page.length > 0) {
     const last = page[page.length - 1]!;
-    const fetchedAt =
-      last.fetchedAt instanceof Date
-        ? last.fetchedAt.toISOString()
-        : new Date(last.fetchedAt).toISOString();
     nextCursor = encodeDocumentCursor({
-      fetchedAt,
+      fetchedAt: last.fetchedAtUs,
       id: last.id.toLowerCase(),
       workspaceId: workspaceId.toLowerCase(),
       city: args.city ?? "",
-    }, deps.cursorKeyring);
+    }, ring);
   }
 
   return {

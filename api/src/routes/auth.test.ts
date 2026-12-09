@@ -1983,20 +1983,21 @@ describe("strict receiver — documents profile with its own scope (H4 P5)", () 
   });
   const SIGNALS = "/api/v1/mcp/facets/signals/search?city=sutton";
   const DOCUMENTS = "/api/v1/mcp/facets/documents?city=sutton";
-  const call = async (auth: AuthConfig, scope: string, path: string) => {
+  const call = async (auth: AuthConfig, scope: string | null, path: string) => {
     const t = await makeExchanged(scope);
     return receiverApp(auth, t.getKey).request(path, { headers: { authorization: `Bearer ${t.presented}` } });
   };
 
   async function makeExchanged(
-    scope: string,
+    scope: string | null,
   ): Promise<{ presented: string; getKey: JWTVerifyGetKey }> {
     const { publicKey, privateKey } = await generateKeyPair("EdDSA", { crv: "Ed25519" });
     const pubJwk: JWK = await exportJWK(publicKey);
     pubJwk.kid = "k1";
     pubJwk.alg = "EdDSA";
+    // scope === null omits the claim entirely (absent, not an empty string).
     const presented = await new SignJWT({
-      scope,
+      ...(scope === null ? {} : { scope }),
       client_id: "immo-mcp-workload",
       act: { sub: "immo-mcp-workload" },
     })
@@ -2085,6 +2086,17 @@ describe("strict receiver — documents profile with its own scope (H4 P5)", () 
       expect((await call(CUSTOM_SCOPE, "immo:search", SIGNALS)).status).toBe(403);
       expect((await call(CUSTOM_SCOPE, "immo:documents:read", SIGNALS)).status).toBe(403);
     });
+  });
+
+  it("refuses a token whose scope claim is truly absent on both paths, armed and disarmed", async () => {
+    const t = await makeExchanged(null);
+    const payload = JSON.parse(Buffer.from(t.presented.split(".")[1]!, "base64url").toString("utf8"));
+    expect(Object.hasOwn(payload, "scope")).toBe(false);
+    for (const auth of [ARMED, DISARMED, SIGNALS_ONLY]) {
+      for (const path of [SIGNALS, DOCUMENTS]) {
+        expect((await call(auth, null, path)).status).toBe(403);
+      }
+    }
   });
 
   it("documents path: both scopes and no scope are refused", async () => {
