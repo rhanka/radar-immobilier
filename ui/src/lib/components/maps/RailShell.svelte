@@ -56,7 +56,7 @@
     </div>
 
     <!-- Ligne de synthèse (compteur global de la vue) -->
-    <div class="rail-global-count">
+    <div class="rail-global-count" data-testid="rail-global-count">
       <slot name="count" />
     </div>
     <div class="rail-divider" aria-hidden="true"></div>

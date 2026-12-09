@@ -9,7 +9,6 @@ import { render, cleanup, waitFor, screen, fireEvent, within } from "@testing-li
 import { buildCityMapEntries } from "$lib/maps/maps-data.js";
 import { createMockGeoMap } from "$lib/maps/geo-engine-mock.js";
 import { parseGeoQuery, type GeoRoute } from "$lib/router/geo-route.js";
-import { countVivierClassifications } from "@radar/domain";
 
 let lastMapProps: Record<string, unknown> = {};
 let lastGeoEngineProps: Record<string, unknown> = {};
@@ -42,9 +41,9 @@ vi.mock("$lib/maps/geo-sat-basemap.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("$lib/maps/geo-sat-basemap.js")>();
   return { ...actual, isSatelliteBasemapEnabled: () => true };
 });
-vi.mock("$lib/signals/graph-signals-by-city-client.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("$lib/signals/graph-signals-by-city-client.js")>();
-  return { ...actual, fetchGraphSignalsByCity: vi.fn(async () => ({ cities: [] })) };
+vi.mock("$lib/signals/signal-metadata-client.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("$lib/signals/signal-metadata-client.js")>();
+  return { ...actual, fetchSignalMetadata: vi.fn(async () => ({ contract: "metadata-v2", cities: [] })) };
 });
 vi.mock("$lib/signals/graph-signal-detail-client.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("$lib/signals/graph-signal-detail-client.js")>();
@@ -100,7 +99,7 @@ vi.mock("$lib/maps/lots-client.js", async (importOriginal) => {
 import SignauxMapView from "./SignauxMapView.svelte";
 import { fetchGraphSignalDetail, GraphSignalsHttpError } from "$lib/signals/graph-signal-detail-client.js";
 import { applyClassement } from "$lib/signals/signal-classement-client.js";
-import { fetchGraphSignalsByCity } from "$lib/signals/graph-signals-by-city-client.js";
+import { fetchSignalMetadata } from "$lib/signals/signal-metadata-client.js";
 
 const CITY_SLUG = buildCityMapEntries([])[0]!.municipality.slug;
 const FINGERPRINT = "a".repeat(64);
@@ -135,6 +134,14 @@ const SIG3 = {
 let discarded = false;
 let surveille = false;
 let includeLate = false;
+
+/** metadata-v2 response from per-class SQL cells (the only count source of the rail and map). */
+function metaResponse(cities: Array<{ citySlug: string; pertinent?: Record<string, number>;
+  a_surveiller?: Record<string, number>; non_classe?: Record<string, number>; ecarte?: Record<string, number> }>) {
+  return { contract: "metadata-v2", snapshot: "test", totalMatched: 0, classCounts: {}, facetCounts: {},
+    cities: cities.map((c) => ({ citySlug: c.citySlug, facetsByClass: {
+      pertinent: c.pertinent ?? {}, a_surveiller: c.a_surveiller ?? {}, non_classe: c.non_classe ?? {}, ecarte: c.ecarte ?? {} } })) } as never;
+}
 
 function detailResult() {
   const base = discarded ? [SIG2] : [SIG1, SIG2];
@@ -175,13 +182,17 @@ beforeEach(() => {
   vi.mocked(fetchGraphSignalDetail).mockReset();
   vi.mocked(fetchGraphSignalDetail).mockImplementation(async () => detailResult() as never);
   vi.mocked(applyClassement).mockReset();
-  vi.mocked(fetchGraphSignalsByCity).mockReset();
-  vi.mocked(fetchGraphSignalsByCity).mockImplementation(async () => {
+  vi.mocked(fetchSignalMetadata).mockReset();
+  // The server owns the counts: SQL cells of the signals the detail read still holds
+  // (early stage = 11100, later stage = 11000), all in Non classé.
+  vi.mocked(fetchSignalMetadata).mockImplementation(async () => {
     const { nodes } = detailResult();
-    return { ok: true, totalCount: nodes.length, cities: [{
-      citySlug: CITY_SLUG, signalCount: nodes.length, subsetCounts: {},
-      vivierV2Counts: countVivierClassifications(nodes.map((node) => node.classification as never)),
-    }] };
+    const cube: Record<string, number> = {};
+    for (const n of nodes) {
+      const key = (n.classification as { etape: string }).etape === "avis_motion" ? "11100" : "11000";
+      cube[key] = (cube[key] ?? 0) + 1;
+    }
+    return metaResponse([{ citySlug: CITY_SLUG, non_classe: cube }]);
   });
 });
 afterEach(() => {
@@ -230,11 +241,8 @@ describe("SignauxMapView classement behaviour", () => {
 
   it("filter change → counts updated: unchecking Précoce recomputes Pertinence and Filtre pills", async () => {
     includeLate = true;
-    vi.mocked(fetchGraphSignalsByCity).mockResolvedValue({ ok: true, totalCount: 3, cities: [{
-      citySlug: CITY_SLUG, signalCount: 3, subsetCounts: {},
-      filtreCube: { "11100": 2, "11000": 1 },
-      filtreCubesByClassement: { pertinent: {}, a_surveiller: {}, non_classe: { "11100": 2, "11000": 1 }, ecarte: {} },
-    }] });
+    vi.mocked(fetchSignalMetadata).mockResolvedValue(metaResponse([{
+      citySlug: CITY_SLUG, non_classe: { "11100": 2, "11000": 1 } }]));
     // Authoritative snapshot with every Filtre axis/exclusion checked, so
     // Précoce really filters (a bare `filter.period=all` link unchecks all).
     window.history.replaceState({}, "", `/geo/city/${CITY_SLUG}?mode=signal&filter.period=all&filter.zonage=1&filter.residentiel=1&filter.precoce=1&filter.excludePiia=1&filter.excludeDerogations=1`);
@@ -275,33 +283,12 @@ describe("SignauxMapView classement behaviour", () => {
       }],
     }) as never);
     const [cityA, cityB, cityC] = buildCityMapEntries([]).map((entry) => entry.municipality.slug);
-    const stages = (early: number, late = 0) => ({
-      avis_motion: early, projet_reglement: 0, consultation_publique: 0, second_projet: 0,
-      adoption: late, entree_vigueur: 0, inconnu: 0,
-    });
-    const empty = stages(0);
-    const counts = (early: number, late: number, excluded: number) => ({
-      qualified: early + late, residentialUnknown: excluded,
-      excludedByReason: { non_residentiel_franc: 0, piia_non_pertinent: 0, hors_zonage: 0, derogation_hors_sujet: 0 },
-      stageCounts: stages(early, late), stageCountsHorsZonage: empty,
-      stageCountsResEligible: stages(early, late), stageCountsResEligibleHorsZonage: empty,
-      total: early + late + excluded,
-    });
-    vi.mocked(fetchGraphSignalsByCity).mockImplementation(async () => ({
-      ok: true, totalCount: 7,
-      cities: [
-        // A: 2 early shown, 1 late, 1 early derogation hidden by its exclusion.
-        { citySlug: cityA!, signalCount: 4, subsetCounts: {}, vivierV2Counts: counts(2, 1, 0),
-          filtreCube: { "11100": 2, "11000": 1, "11101": 1 },
-          filtreCubesByClassement: { pertinent: {}, a_surveiller: {}, ecarte: {},
-            non_classe: { "11100": 2, "11000": 1, "11101": 1 } } },
-        // B: 1 early shown, 2 early PIIA without a residential project hidden.
-        { citySlug: cityB!, signalCount: 3, subsetCounts: {}, vivierV2Counts: counts(1, 0, 0),
-          filtreCube: { "11100": 1, "11110": 2 },
-          filtreCubesByClassement: { pertinent: {}, a_surveiller: {}, ecarte: {},
-            non_classe: { "11100": 1, "11110": 2 } } },
-      ],
-    }) as never);
+    vi.mocked(fetchSignalMetadata).mockImplementation(async () => metaResponse([
+      // A: 2 early shown, 1 late, 1 early derogation hidden by its exclusion.
+      { citySlug: cityA!, non_classe: { "11100": 2, "11000": 1, "11101": 1 } },
+      // B: 1 early shown, 2 early PIIA without a residential project hidden.
+      { citySlug: cityB!, non_classe: { "11100": 1, "11110": 2 } },
+    ]));
     window.history.replaceState({}, "", "/geo/region/quebec?mode=signal&filter.period=all&filter.zonage=1&filter.residentiel=1&filter.precoce=1&filter.excludePiia=1&filter.excludeDerogations=1");
     render(SignauxMapView, { props: { geoRoute: selected ? cityRoute() : {
       level: "region", region: "quebec", state: parseGeoQuery(window.location.search),
@@ -348,17 +335,9 @@ describe("SignauxMapView classement behaviour", () => {
   it("keeps zero-signal cities in map features with neutral color and allows selecting them", async () => {
     const allSlugs = buildCityMapEntries([]).map((entry) => entry.municipality.slug);
     const [cityA, cityZero] = allSlugs;
-    vi.mocked(fetchGraphSignalsByCity).mockResolvedValue({
-      ok: true,
-      totalCount: 2,
-      cities: [{
-        citySlug: cityA!,
-        signalCount: 2,
-        subsetCounts: {},
-        filtreCube: { "11100": 2 },
-        filtreCubesByClassement: { pertinent: {}, a_surveiller: {}, non_classe: { "11100": 2 }, ecarte: {} },
-      }],
-    } as never);
+    vi.mocked(fetchSignalMetadata).mockResolvedValue(metaResponse([
+      { citySlug: cityA!, non_classe: { "11100": 2 } },
+    ]));
     window.history.replaceState({}, "", "/geo/region/quebec?mode=signal&filter.period=all&filter.zonage=1&filter.residentiel=1&filter.precoce=1&filter.excludePiia=1&filter.excludeDerogations=1");
     const view = render(SignauxMapView, {
       props: { geoRoute: { level: "region", region: "quebec", state: parseGeoQuery(window.location.search) } },
