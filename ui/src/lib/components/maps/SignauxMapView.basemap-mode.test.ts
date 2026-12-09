@@ -36,10 +36,10 @@ vi.mock("$lib/maps/geo-sat-basemap.js", async (importOriginal) => {
 });
 
 // ── Clients réseau mockés (aucun fetch réel) ──────────────────────────────────
-vi.mock("$lib/signals/graph-signals-by-city-client.js", async (importOriginal) => {
+vi.mock("$lib/signals/signal-metadata-client.js", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("$lib/signals/graph-signals-by-city-client.js")>();
-  return { ...actual, fetchGraphSignalsByCity: vi.fn(async () => ({ cities: [] })) };
+    await importOriginal<typeof import("$lib/signals/signal-metadata-client.js")>();
+  return { ...actual, fetchSignalMetadata: vi.fn(async () => ({ contract: "metadata-v2", cities: [] })) };
 });
 vi.mock("$lib/signals/graph-signal-detail-client.js", async (importOriginal) => {
   const actual =
