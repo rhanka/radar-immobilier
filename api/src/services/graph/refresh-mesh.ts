@@ -14,6 +14,7 @@ import {
   MuseRuntimeClient,
   OpenAIAdapter,
   type GenerateRequest,
+  type LlmMeshHooks,
   type GeminiAdapterClient,
   type MuseAdapterClient,
   type OpenAIAdapterClient,
@@ -40,6 +41,8 @@ export interface RefreshMeshOptions {
   readonly maximumAttempts: number;
   readonly reasoning?: GenerateRequest["reasoning"];
   readonly signal: AbortSignal;
+  /** Lifecycle hooks of the mesh (e.g. `onResponse` to log the serving account id). */
+  readonly hooks?: LlmMeshHooks;
   readonly geminiClient?: GeminiAdapterClient;
   readonly openAiClient?: OpenAIAdapterClient;
   readonly museClient?: MuseAdapterClient;
@@ -146,6 +149,7 @@ export function createRefreshMesh(options: RefreshMeshOptions): RefreshMeshBundl
   });
   const mesh = createRefreshRoutedMesh({
     routingSubject: options.routingSubject,
+    ...(options.hooks ? { hooks: options.hooks } : {}),
     adapters: {
       gemini: new GeminiAdapter({
         client: options.geminiClient ?? new CloudCodeRuntimeClient(bindRefreshFetchSignal(fetch, options.signal)),
