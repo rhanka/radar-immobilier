@@ -42,16 +42,21 @@ export const McpDocumentListResponse = z.object({
   documents: z.array(McpDocumentSummary),
 }).strict();
 
-const PUBLIC_ERROR_CODES: ReadonlySet<string> = new Set([
-  "invalid_document_list",
-  "invalid_cursor",
-  "workspace_malformed",
-  "workspace_not_authorized",
-  "workspace_missing",
-  "workspace_ambiguous",
-  "workspace_context_changed",
-  "city_outside_workspace",
-]);
+/**
+ * Fixed public error per code, with its fixed status. The wire never carries
+ * `error.message` or `error.status` from a thrown error: the code only
+ * selects one of these constants.
+ */
+export const PUBLIC_ERRORS: Readonly<Record<string, { status: 400 | 403 | 409; body: { error: string } }>> = {
+  invalid_document_list: { status: 400, body: { error: "invalid_document_list" } },
+  invalid_cursor: { status: 400, body: { error: "invalid_cursor" } },
+  workspace_malformed: { status: 400, body: { error: "workspace_malformed" } },
+  workspace_not_authorized: { status: 403, body: { error: "workspace_not_authorized" } },
+  workspace_missing: { status: 403, body: { error: "workspace_missing" } },
+  workspace_ambiguous: { status: 409, body: { error: "workspace_ambiguous" } },
+  workspace_context_changed: { status: 409, body: { error: "workspace_context_changed" } },
+  city_outside_workspace: { status: 403, body: { error: "city_outside_workspace" } },
+};
 
 export function decodeMcpDocumentList(params: URLSearchParams): McpDocumentListArgs {
   const values: Record<string, unknown> = {};
@@ -115,10 +120,9 @@ export function mcpDocumentListRoute(deps: {
       return c.json(result);
     } catch (error) {
       if (error instanceof ScopeError || error instanceof WorkspaceError) {
-        // Fixed public codes only: an unlisted message never reaches the wire.
-        if (PUBLIC_ERROR_CODES.has(error.message)) {
-          return c.json({ error: error.message }, error.status);
-        }
+        // Fixed public constants only: an unlisted code never reaches the wire.
+        const known = Object.hasOwn(PUBLIC_ERRORS, error.message) ? PUBLIC_ERRORS[error.message] : undefined;
+        if (known) return c.json({ ...known.body }, known.status);
         return c.json({ error: "document_list_unavailable" }, 503);
       }
       return c.json({ error: "document_list_unavailable" }, 503);
