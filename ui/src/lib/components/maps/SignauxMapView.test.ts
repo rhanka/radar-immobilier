@@ -40,12 +40,12 @@ vi.mock("$lib/maps/geo-sat-basemap.js", async (importOriginal) => {
 });
 
 // ── Clients réseau mockés (aucun fetch réel) ──────────────────────────────────
-vi.mock("$lib/signals/graph-signals-by-city-client.js", async (importOriginal) => {
+vi.mock("$lib/signals/signal-metadata-client.js", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("$lib/signals/graph-signals-by-city-client.js")>();
+    await importOriginal<typeof import("$lib/signals/signal-metadata-client.js")>();
   return {
     ...actual,
-    fetchGraphSignalsByCity: vi.fn(async () => ({ cities: [] })),
+    fetchSignalMetadata: vi.fn(async () => ({ contract: "metadata-v2", cities: [] })),
   };
 });
 
@@ -114,7 +114,7 @@ import SignauxMapView from "./SignauxMapView.svelte";
 import { fetchAllLots } from "$lib/maps/lots-client.js";
 import { loadSignauxZones } from "$lib/maps/signaux-zones-loader.js";
 import { fetchCptaqConstraints } from "$lib/maps/cptaq-client.js";
-import { fetchGraphSignalsByCity } from "$lib/signals/graph-signals-by-city-client.js";
+import { fetchSignalMetadata } from "$lib/signals/signal-metadata-client.js";
 import { TEST_WORKSPACE_ID } from "./test-stubs/workspace-context-ready.js";
 
 /** Une zone réelle avec géométrie — le drill zones est alimenté. */
@@ -269,18 +269,18 @@ describe("SignauxMapView — deep-link zones-only (?lots=0)", () => {
   });
 
   it("loads the rail and map counts of a filterless link on the last-week document window", async () => {
-    vi.mocked(fetchGraphSignalsByCity).mockClear();
+    vi.mocked(fetchSignalMetadata).mockClear();
     setSearch("?mode=signal");
     render(SignauxMapView, { props: { geoRoute: cityRoute() } });
-    await waitFor(() => expect(vi.mocked(fetchGraphSignalsByCity)).toHaveBeenCalled());
+    await waitFor(() => expect(vi.mocked(fetchSignalMetadata)).toHaveBeenCalled());
     const civil = (date: Date) =>
       `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
     const today = new Date();
     const weekAgo = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 7);
-    expect(vi.mocked(fetchGraphSignalsByCity)).toHaveBeenLastCalledWith({ workspaceId: TEST_WORKSPACE_ID }, expect.objectContaining({
+    expect(vi.mocked(fetchSignalMetadata)).toHaveBeenLastCalledWith({ workspaceId: TEST_WORKSPACE_ID }, expect.objectContaining({
       dateBasis: "document", dateFrom: civil(weekAgo),
     }));
-    expect(vi.mocked(fetchGraphSignalsByCity).mock.lastCall?.[1]?.dateTo).toBeUndefined();
+    expect(vi.mocked(fetchSignalMetadata).mock.lastCall?.[1]?.dateTo).toBeUndefined();
   });
 
   it("(a) ?lots=0 : fetchAllLots N'EST PAS appelé, les zones se chargent quand même", async () => {
