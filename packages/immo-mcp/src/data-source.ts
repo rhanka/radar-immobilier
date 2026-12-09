@@ -4,7 +4,6 @@ import {
   MOCK_LOTS,
   MOCK_OPPORTUNITIES,
   MOCK_SIGNALS,
-  type MockDocument,
   type MockLot,
   type MockOpportunity,
   type MockSignal,
