@@ -6,6 +6,7 @@ import {
   strictReceiverTestAuth,
   strictReceiverTestConfig,
 } from "../../src/artifacts/strict-receiver.js";
+import { cursorKeyringFromParts } from "../../src/artifacts/reader-cursor-keyring.js";
 import { protect } from "../../src/routes/auth.js";
 import {
   MCP_DOCUMENT_LIST_PATH,
@@ -90,6 +91,7 @@ function documentFixture(f: WorkspaceFixture, armed: boolean, enabled = true) {
       db: f.db,
       store: {} as ObjectStore,
       auth,
+      classification: { cursorKeyring: cursorKeyringFromParts(Buffer.alloc(32, 7).toString("base64url"), "doc-k1")! },
       ...(enabled ? { mcpDocumentList: { enabled: true } } : {}),
     }));
     return app;
@@ -193,7 +195,8 @@ describeDb("MCP document list facade", () => {
       docType: "proces_verbal",
       title: null,
       publishedAt: "2026-05-12",
-      sourceUrl: expect.stringMatching(/^https:\/\/example\.test\//),
+      // synthetic-city is absent from the per-city source registry: allowlist => null.
+      sourceUrl: null,
       mimeType: "application/pdf",
     });
     const raw = JSON.stringify(body);
@@ -288,6 +291,30 @@ describeDb("MCP document list facade", () => {
     expect(body2.documents[0].publishedAt).toBe("2026-04-01");
     expect(body2.nextCursor).toBeNull();
     expect(body2.documents[0].id).not.toBe(body1.documents[0].id);
+  });
+
+  it("pages across rows that differ only below the millisecond, skipping none", async () => {
+    const f = await workspaceFixture();
+    const seeded = [
+      await seedDocument(f, "synthetic-city", "2026-04-01T10:00:00.123456Z"),
+      await seedDocument(f, "synthetic-city", "2026-04-01T10:00:00.123789Z"),
+      await seedDocument(f, "synthetic-city", "2026-04-01T10:00:00.123123Z"),
+    ];
+    const fx = documentFixture(f, true);
+    const token = await fx.delegated(f.contributor.sub);
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    for (let i = 0; i < 5; i++) {
+      const res: Response = await fx.list(
+        `city=synthetic-city&limit=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, token);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      seen.push(...body.documents.map((d: { id: string }) => d.id));
+      cursor = body.nextCursor;
+      if (!cursor) break;
+    }
+    expect(new Set(seen)).toEqual(new Set(seeded.map((d) => d.id)));
+    expect(seen).toHaveLength(3);
   });
 
   it("refuses the next page after membership revocation", async () => {

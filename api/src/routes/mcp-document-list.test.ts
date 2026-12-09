@@ -117,6 +117,44 @@ describe("MCP document list scope gate (deny by default)", () => {
     vi.doUnmock("../services/facets/mcp-document-list.js");
     vi.resetModules();
   });
+  it.each([
+    ["invalid_document_list", 400], ["invalid_cursor", 400], ["workspace_malformed", 400],
+    ["workspace_not_authorized", 403], ["workspace_missing", 403], ["workspace_ambiguous", 409],
+    ["workspace_context_changed", 409], ["city_outside_workspace", 403],
+  ])("returns the fixed constant and status for %s, not the thrown message or status", async (code, status) => {
+    vi.resetModules();
+    const { ScopeError } = await import("../services/facets/scope.js");
+    // The thrown status deliberately differs: the wire status comes from the constant table.
+    vi.doMock("../services/facets/mcp-document-list.js", () => ({
+      listMcpDocuments: async () => { throw new ScopeError(400 === status ? 409 : 400, code); },
+    }));
+    const { mcpDocumentListRoute: fresh, PUBLIC_ERRORS } = await import("./mcp-document-list.js");
+    const app = new Hono();
+    app.use("*", (c, next) => { c.set("session" as never, { sub: "u", via: "exchanged", scopes: ["immo:documents:read"] } as never); return next(); });
+    app.route("/", fresh({ db: {} as Database, store: {} as ObjectStore, auth: { enabled: true }, mcpDocumentList: { enabled: true } }));
+    const res = await app.request(`${MCP_DOCUMENT_LIST_PATH}?city=sutton`);
+    expect(res.status).toBe(status);
+    expect(await res.json()).toEqual({ error: code });
+    expect(PUBLIC_ERRORS[code]?.status).toBe(status);
+    vi.doUnmock("../services/facets/mcp-document-list.js");
+    vi.resetModules();
+  });
+  it("answers a prototype-key or non-listed code with the generic 503", async () => {
+    vi.resetModules();
+    const { ScopeError } = await import("../services/facets/scope.js");
+    vi.doMock("../services/facets/mcp-document-list.js", () => ({
+      listMcpDocuments: async () => { throw new ScopeError(400, "constructor"); },
+    }));
+    const { mcpDocumentListRoute: fresh } = await import("./mcp-document-list.js");
+    const app = new Hono();
+    app.use("*", (c, next) => { c.set("session" as never, { sub: "u", via: "exchanged", scopes: ["immo:documents:read"] } as never); return next(); });
+    app.route("/", fresh({ db: {} as Database, store: {} as ObjectStore, auth: { enabled: true }, mcpDocumentList: { enabled: true } }));
+    const res = await app.request(`${MCP_DOCUMENT_LIST_PATH}?city=sutton`);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "document_list_unavailable" });
+    vi.doUnmock("../services/facets/mcp-document-list.js");
+    vi.resetModules();
+  });
   it("passes a listed public code through", async () => {
     vi.resetModules();
     const { ScopeError } = await import("../services/facets/scope.js");

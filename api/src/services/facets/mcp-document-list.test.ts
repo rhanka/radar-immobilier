@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { SQL } from "drizzle-orm";
 import type { CursorKeyring } from "./classification-cursor.js";
 import type { Database } from "../../db/client.js";
 import {
@@ -21,22 +22,25 @@ vi.mock("./mcp-signal-workspace.js", () => ({
 
 const WS = "aaaaaaaa-1234-4234-9234-123456789abc";
 const cur = {
-  fetchedAt: "2026-04-14T10:00:00.000Z", id: "12345678-1234-4234-9234-123456789abc",
+  fetchedAt: "2026-04-14T10:00:00.123456Z", id: "12345678-1234-4234-9234-123456789abc",
   workspaceId: WS, city: "sutton",
 };
+const RING = ring0("a");
+function ring0(secret: string): CursorKeyring {
+  return { currentKeyId: "k1", keys: new Map([["k1", Buffer.alloc(32, secret)]]) };
+}
 const ring = (secret: string): CursorKeyring => ({
   currentKeyId: "k1", keys: new Map([["k1", Buffer.alloc(32, secret)]]),
 });
 
 describe("MCP document cursor codec", () => {
   it("round-trips a keyset cursor bound to workspace and city", () => {
-    expect(decodeDocumentCursor(encodeDocumentCursor(cur))).toEqual(cur);
     expect(decodeDocumentCursor(encodeDocumentCursor(cur, ring("a")), ring("a"))).toEqual(cur);
   });
   it.each(["", "not-base64-json", "e30=", Buffer.from(JSON.stringify({ f: "nope", i: "x", w: "x", c: "" })).toString("base64url"),
     Buffer.from(JSON.stringify({ fetchedAt: cur.fetchedAt, id: cur.id })).toString("base64url")])(
     "rejects an invalid cursor %s", (raw) => {
-      expect(() => decodeDocumentCursor(raw)).toThrow("invalid_cursor");
+      expect(() => decodeDocumentCursor(raw, RING)).toThrow("invalid_cursor");
     });
   it("rejects a tampered, unsigned or foreign-key cursor when a keyring is configured", () => {
     const signed = encodeDocumentCursor(cur, ring("a"));
@@ -47,8 +51,44 @@ describe("MCP document cursor codec", () => {
     expect(() => decodeDocumentCursor(`${forged}.${mac}`, ring("a"))).toThrow("invalid_cursor");
     expect(() => decodeDocumentCursor(body, ring("a"))).toThrow("invalid_cursor");
     expect(() => decodeDocumentCursor(signed, ring("b"))).toThrow("invalid_cursor");
-    expect(() => decodeDocumentCursor(encodeDocumentCursor(cur), ring("a"))).toThrow("invalid_cursor");
-    expect(() => decodeDocumentCursor(signed)).toThrow("invalid_cursor");
+  });
+  it("has no unsigned path: encoding and decoding without a current key throw explicitly", () => {
+    const signed = encodeDocumentCursor(cur, ring("a"));
+    const noKey: CursorKeyring = { currentKeyId: "k1", keys: new Map() };
+    expect(() => encodeDocumentCursor(cur)).toThrow("document_cursor_keyring_required");
+    expect(() => encodeDocumentCursor(cur, noKey)).toThrow("document_cursor_keyring_required");
+    expect(() => decodeDocumentCursor(signed)).toThrow("document_cursor_keyring_required");
+    expect(() => decodeDocumentCursor(signed, noKey)).toThrow("document_cursor_keyring_required");
+    // A hand-built unsigned cursor (no signature segment) is refused even with a keyring.
+    const body = signed.split(".")[0]!;
+    expect(() => decodeDocumentCursor(body, ring("a"))).toThrow("invalid_cursor");
+    expect(() => decodeDocumentCursor(`${body}.`, ring("a"))).toThrow("invalid_cursor");
+  });
+  it("carries fetched_at at microsecond precision and refuses coarser text", () => {
+    const out = decodeDocumentCursor(encodeDocumentCursor(cur, ring("a")), ring("a"));
+    expect(out.fetchedAt).toBe("2026-04-14T10:00:00.123456Z");
+    for (const coarse of ["2026-04-14T10:00:00.123Z", "2026-04-14T10:00:00Z", "2026-04-14T10:00:00.123456+00:00"]) {
+      expect(() => decodeDocumentCursor(encodeDocumentCursor({ ...cur, fetchedAt: coarse }, ring("a")), ring("a")))
+        .toThrow("invalid_cursor");
+    }
+  });
+  it("compares fetched_at in SQL at the same precision as the cursor (no millisecond truncation)", async () => {
+    const { PgDialect } = await import("drizzle-orm/pg-core");
+    const sqls: string[] = [];
+    const queue: unknown[][] = [[{ scope: "all-municipalities" }], [{ id: cur.id }], [{ scope: "all-municipalities" }]];
+    const chain: Record<string, unknown> = {};
+    for (const m of ["select", "from"]) chain[m] = () => chain;
+    chain.where = (w: unknown) => { sqls.push(new PgDialect().sqlToQuery(w as SQL).sql); return chain; };
+    chain.limit = () => Promise.resolve(queue.shift() ?? []);
+    chain.orderBy = () => ({ limit: () => Promise.resolve([]) });
+    vi.mocked(resolveMcpSignalWorkspace).mockResolvedValue(WS);
+    vi.mocked(revalidateMcpSignalWorkspace).mockResolvedValue(undefined as never);
+    await listMcpDocuments({ db: chain as unknown as Database, cursorKeyring: RING }, "u",
+      { limit: 20, cursor: encodeDocumentCursor({ ...cur, city: "" }, RING) });
+    const all = sqls.join("\n");
+    expect(all).not.toContain("date_trunc");
+    expect(all).toContain("\"fetched_at\" = $");
+    expect(all).toContain("\"fetched_at\" < $");
   });
 });
 
@@ -67,42 +107,54 @@ describe("listMcpDocuments cursor binding", () => {
     vi.mocked(revalidateMcpSignalWorkspace).mockResolvedValue(undefined as never);
   });
   it("refuses a cursor minted for another workspace or another city before reading", async () => {
-    const other = encodeDocumentCursor({ ...cur, workspaceId: "bbbbbbbb-1234-4234-9234-123456789abc" });
-    await expect(listMcpDocuments({ db: fakeDb([[{ scope: "all-municipalities" }]]) }, sub,
+    const other = encodeDocumentCursor({ ...cur, workspaceId: "bbbbbbbb-1234-4234-9234-123456789abc" }, RING);
+    await expect(listMcpDocuments({ db: fakeDb([[{ scope: "all-municipalities" }]]), cursorKeyring: RING }, sub,
       { city: "sutton", limit: 20, cursor: other })).rejects.toThrow("invalid_cursor");
-    const otherCity = encodeDocumentCursor({ ...cur, city: "quebec" });
-    await expect(listMcpDocuments({ db: fakeDb([[{ scope: "all-municipalities" }]]) }, sub,
+    const otherCity = encodeDocumentCursor({ ...cur, city: "quebec" }, RING);
+    await expect(listMcpDocuments({ db: fakeDb([[{ scope: "all-municipalities" }]]), cursorKeyring: RING }, sub,
       { city: "sutton", limit: 20, cursor: otherCity })).rejects.toThrow("invalid_cursor");
-    await expect(listMcpDocuments({ db: fakeDb([[{ scope: "all-municipalities" }]]) }, sub,
-      { limit: 20, cursor: encodeDocumentCursor(cur) })).rejects.toThrow("invalid_cursor");
+    await expect(listMcpDocuments({ db: fakeDb([[{ scope: "all-municipalities" }]]), cursorKeyring: RING }, sub,
+      { limit: 20, cursor: encodeDocumentCursor(cur, RING) })).rejects.toThrow("invalid_cursor");
   });
   it("refuses a cursor whose document is absent or whose fetched_at does not match the row", async () => {
-    await expect(listMcpDocuments({ db: fakeDb([[{ scope: "all-municipalities" }], []]) }, sub,
-      { city: "sutton", limit: 20, cursor: encodeDocumentCursor(cur) })).rejects.toThrow("invalid_cursor");
+    await expect(listMcpDocuments({ db: fakeDb([[{ scope: "all-municipalities" }], []]), cursorKeyring: RING }, sub,
+      { city: "sutton", limit: 20, cursor: encodeDocumentCursor(cur, RING) })).rejects.toThrow("invalid_cursor");
   });
 });
 
-describe("MCP document sourceUrl exposure", () => {
+describe("MCP document sourceUrl exposure (allowlist)", () => {
   it.each([
-    ["https://example.test/pv.pdf", "https://example.test/pv.pdf"],
-    ["http://example.test/pv.pdf?page=2", "http://example.test/pv.pdf?page=2"],
-    ["https://example.test/pv.pdf?X-Amz-Signature=abc&X-Amz-Credential=c&page=2#frag", "https://example.test/pv.pdf?page=2"],
-    ["https://example.test/pv.pdf?Signature=a&token=b&Expires=1", "https://example.test/pv.pdf"],
-  ])("keeps a public URL and strips signed params: %s", (raw, expected) => {
-    expect(publicSourceUrl(raw)).toBe(expected);
+    ["https://www.drummondville.ca/wp-content/uploads/2026/09/pv.pdf", "drummondville", "https://www.drummondville.ca/wp-content/uploads/2026/09/pv.pdf"],
+    ["https://drummondville.ca/pv.pdf#page=2", "drummondville", "https://drummondville.ca/pv.pdf"],
+    ["https://docs.drummondville.ca/pv.pdf?X-Amz-Signature=abc&token=b&ver=1&utm_source=x", "drummondville", "https://docs.drummondville.ca/pv.pdf"],
+    ["https://www.ville.lassomption.qc.ca/download.php?filename=pv20260512.pdf&token=zz", "lassomption", "https://www.ville.lassomption.qc.ca/download.php?filename=pv20260512.pdf"],
+  ])("keeps an https URL on the city's registry host, only allowlisted params: %s", (raw, city, expected) => {
+    expect(publicSourceUrl(raw, city)).toBe(expected);
   });
   it.each([
-    "s3://bucket/key.pdf", "file:///etc/passwd", "javascript:alert(1)", "ftp://example.test/a.pdf",
-    "https://user:pw@example.test/a.pdf", "http://localhost/a", "http://127.0.0.1/a", "http://10.0.0.5/a",
-    "http://192.168.1.2/a", "http://169.254.169.254/latest", "http://[::1]/a", "http://minio:9000/a.pdf",
-    "http://api.svc.cluster.local/a", "not a url", "",
-  ])("drops a non-public or non-http(s) URL: %s", (raw) => {
-    expect(publicSourceUrl(raw)).toBeNull();
+    ["https://evil.example/pv.pdf", "drummondville"],
+    ["https://drummondville.ca.evil.example/pv.pdf", "drummondville"],
+    ["https://notdrummondville.ca/pv.pdf", "drummondville"],
+    ["https://www.drummondville.ca/pv.pdf", "unknown-city"],
+    ["https://www.drummondville.ca/pv.pdf", ""],
+    ["http://www.drummondville.ca/pv.pdf", "drummondville"],
+    ["https://www.drummondville.ca:8443/pv.pdf", "drummondville"],
+    ["https://user:pw@www.drummondville.ca/pv.pdf", "drummondville"],
+    ["s3://bucket/key.pdf", "drummondville"], ["file:///etc/passwd", "drummondville"],
+    ["javascript:alert(1)", "drummondville"], ["https://127.0.0.1/a", "drummondville"],
+    ["https://[::1]/a", "drummondville"], ["not a url", "drummondville"],
+  ])("drops anything outside the allowlist: %s (%s)", (raw, city) => {
+    expect(publicSourceUrl(raw, city)).toBeNull();
+  });
+  it("drops an allowlisted param whose value is not a plain token", () => {
+    expect(publicSourceUrl("https://www.ville.lassomption.qc.ca/download.php?filename=a%2F..%2Fb", "lassomption"))
+      .toBe("https://www.ville.lassomption.qc.ca/download.php");
   });
   it("applies the filter in the row projection", () => {
-    const row = { id: "i", s3Key: "raw/proces-verbaux-sutton/cas/a.pdf", contentType: null,
-      fetchedAt: "2026-04-14T10:00:00Z", sourceUrl: "https://example.test/a.pdf?token=zzz" };
-    expect(projectDocumentRow(row).sourceUrl).toBe("https://example.test/a.pdf");
+    const row = { id: "i", s3Key: "raw/proces-verbaux-drummondville/cas/a.pdf", contentType: null,
+      fetchedAt: "2026-04-14T10:00:00Z", sourceUrl: "https://www.drummondville.ca/a.pdf?token=zzz" };
+    expect(projectDocumentRow(row).sourceUrl).toBe("https://www.drummondville.ca/a.pdf");
+    expect(projectDocumentRow({ ...row, sourceUrl: "https://evil.example/a.pdf" }).sourceUrl).toBeNull();
     expect(projectDocumentRow({ ...row, sourceUrl: "s3://b/k" }).sourceUrl).toBeNull();
     expect(projectDocumentRow({ ...row, sourceUrl: null }).sourceUrl).toBeNull();
   });
@@ -132,7 +184,7 @@ describe("MCP document projection", () => {
       s3Key: "raw/proces-verbaux-longueuil/cas/ab.pdf",
       contentType: "application/pdf",
       fetchedAt: new Date("2026-04-14T12:00:00.000Z"),
-      sourceUrl: "https://example.test/pv.pdf",
+      sourceUrl: "https://evil.example/pv.pdf",
     });
     expect(row).toEqual({
       id: "12345678-1234-4234-9234-123456789abc",
@@ -140,7 +192,7 @@ describe("MCP document projection", () => {
       docType: "proces_verbal",
       title: null,
       publishedAt: "2026-04-14",
-      sourceUrl: "https://example.test/pv.pdf",
+      sourceUrl: null,
       mimeType: "application/pdf",
     });
     expect(JSON.stringify(row)).not.toMatch(/s3Key|sha256|extracted|ingestion/);
