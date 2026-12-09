@@ -7,7 +7,9 @@ import { ScopeError } from "../services/facets/scope.js";
 import { WorkspaceError } from "../services/workspaces/types.js";
 import { listMcpDocuments } from "../services/facets/mcp-document-list.js";
 import type { CursorKeyring } from "../services/facets/classification-cursor.js";
-import { McpWorkspaceId } from "./mcp-signal-search.js";
+// Same contract as McpWorkspaceId in mcp-signal-search.ts. Kept local: importing it
+// closes the cycle strict-receiver → mcp-document-list → mcp-signal-search → auth.
+const McpWorkspaceId = z.string().guid().transform((value) => value.toLowerCase());
 
 export const MCP_DOCUMENT_LIST_PATH = "/api/v1/mcp/facets/documents";
 /** Delegated scope this facade requires; missing or different scope refuses. */
