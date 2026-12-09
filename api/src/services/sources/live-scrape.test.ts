@@ -573,12 +573,14 @@ describe("runLiveScrape — config-only PV cities → object store", () => {
     const fetch = fakeFetchForSlugs(all, "PV bytes — default-all");
 
     // limit:0 would scrape nothing; we just assert the city coverage of the recap.
-    const recap = await runLiveScrape(undefined, { store, fetch });
+    const recap = await runLiveScrape(undefined, { store, fetch, now: PINNED_NOW });
     expect(recap.map((r) => r.city).sort()).toEqual([...all].sort());
     // Every entry is a real outcome (new or error), never undefined.
     for (const r of recap) {
       expect(["new", "seen", "error"]).toContain(r.status);
     }
+    // Pinned clock: the served PVs are collected (zero at the real clock).
+    expect(recap.some((r) => r.count >= 1)).toBe(true);
   });
 
   it("honours a per-city limit on the number of docs collected", async () => {
@@ -851,9 +853,11 @@ describe("runLiveScrape — exploit: true (PARSE + signaux réels)", () => {
     const store = new MemoryStore();
     const fetch = fakeFetchForSlugs(slugs, "PV bytes — recueil seul");
 
-    const recap = await runLiveScrape(slugs, { store, fetch });
+    const recap = await runLiveScrape(slugs, { store, fetch, now: PINNED_NOW });
 
     expect(recap[0]!.signals).toBeUndefined();
+    // Pinned clock: RECUEIL collects the served PV (zero at the real clock).
+    expect(recap[0]!.count).toBeGreaterThanOrEqual(1);
     expect(store.objects.has(projectStateKey(recap[0]!.city))).toBe(false);
   });
 });
@@ -908,12 +912,15 @@ describe("runLiveScrape — onCity streaming (a, observability)", () => {
     const recap = await runLiveScrape(slugs, {
       store,
       fetch,
+      now: PINNED_NOW,
       onCity: (r) => streamed.push(r.city),
     });
 
     // Streamed set + order match the returned recap exactly (per-city, not at the end).
     expect(streamed).toEqual(recap.map((r) => r.city));
     expect(streamed).toHaveLength(recap.length);
+    // Pinned clock: every served city collects its PV (zero at the real clock).
+    for (const r of recap) expect(r.count).toBeGreaterThanOrEqual(1);
   });
 });
 
@@ -979,7 +986,7 @@ describe("runLiveScrape — bounded city concurrency (a, latency masking)", () =
     const store = new MemoryStore();
     const { fetch, maxInFlight } = instrumentedFetch(slugs, "PV bytes — parallel bound", 8);
 
-    await runLiveScrape(slugs, { store, fetch, concurrency: 4 });
+    await runLiveScrape(slugs, { store, fetch, concurrency: 4, now: PINNED_NOW });
 
     // Effectiveness: more than one city was in flight at once (latency masked).
     expect(maxInFlight()).toBeGreaterThan(1);
@@ -992,7 +999,7 @@ describe("runLiveScrape — bounded city concurrency (a, latency masking)", () =
     const store = new MemoryStore();
     const { fetch, maxInFlight } = instrumentedFetch(slugs, "PV bytes — serial default", 4);
 
-    await runLiveScrape(slugs, { store, fetch });
+    await runLiveScrape(slugs, { store, fetch, now: PINNED_NOW });
 
     // No option ⇒ one city at a time (protects the onCity/recap in-order test).
     expect(maxInFlight()).toBe(1);
@@ -1003,7 +1010,7 @@ describe("runLiveScrape — bounded city concurrency (a, latency masking)", () =
     const store = new MemoryStore();
     const { fetch, maxInFlight } = instrumentedFetch(slugs, "PV bytes — invalid concurrency", 4);
 
-    const recap = await runLiveScrape(slugs, { store, fetch, concurrency: 0 });
+    const recap = await runLiveScrape(slugs, { store, fetch, concurrency: 0, now: PINNED_NOW });
     expect(recap.map((r) => r.city)).toEqual(slugs);
     expect(maxInFlight()).toBe(1);
   });
