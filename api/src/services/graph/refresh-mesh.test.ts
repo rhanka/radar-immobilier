@@ -21,7 +21,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   bindRefreshAbortSignal, bindRefreshFetchSignal, createRefreshMesh,
-  createRefreshRoutePolicyProfiles, refreshErrorDiagnostic, refreshRouteReasoning,
+  createRefreshRoutePolicyProfiles, priorityFailoverPolicyFields, refreshErrorDiagnostic, refreshRouteReasoning,
 } from "./refresh-mesh.js";
 import { Graphify34ApplyInterrupted } from "./graphify-34-snapshot.js";
 
@@ -385,5 +385,12 @@ describe("refresh mesh", () => {
       providerId: "gemini", modelId: "gemini-3.8-flash", messages: [],
     })).rejects.toMatchObject({ name: "AbortError" });
     expect(aborted.subjects).toEqual([]);
+  });
+});
+
+describe("priorityFailoverPolicyFields", () => {
+  it("should carry the llm-mesh 0.38.16 priority failover policy of the contract", () => {
+    expect(priorityFailoverPolicyFields(2)).toEqual({ strategy: { kind: "last-enrolled" }, accountFailover: "priority",
+      rotateEquivalentAccounts: true, stickyAccount: false, allowEquivalentModels: false, maxAttempts: 2 });
   });
 });

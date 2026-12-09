@@ -20,10 +20,11 @@ function memoryKeyring(entries = {}) {
   };
 }
 
-function account(accountId, transportProviderId, targetProviderId, { owner = OWNER, secret = `${accountId}-token` } = {}) {
+function account(accountId, transportProviderId, targetProviderId, { owner = OWNER, secret = `${accountId}-token`, priority } = {}) {
   return {
     [`sentropic-llm-mesh:${accountId}:public`]: JSON.stringify({ accountId,
-      account: { accountId, transportProviderId, targetProviderId, ownerScopeRef: owner } }),
+      account: { accountId, transportProviderId, targetProviderId, ownerScopeRef: owner,
+        ...(priority === undefined ? {} : { priority }) } }),
     [`sentropic-llm-mesh:${accountId}:envelope`]: JSON.stringify({ sealed: secret }),
     [`sentropic-llm-mesh:${accountId}:owner`]: JSON.stringify({ v: 1, accountId, ownerScopeRef: owner }),
   };
@@ -165,4 +166,55 @@ test("refuses an account that carries a removal tombstone in the runtime", async
   const source = memoryKeyring({ ...index("cc-new"), ...account("cc-new", "cloud-code", "gemini") });
   await assert.rejects(importAccount({ transport: "cloud-code", source, runtime, ownerScopeRef: OWNER }), /removed/);
   console.log("account-import selftest: ok");
+});
+
+const priorityOf = (keyring, id) => JSON.parse(keyring.store.get(`sentropic-llm-mesh:${id}:public`)).account.priority;
+
+test("a credential update keeps the priority stored on the runtime", async () => {
+  const runtime = memoryKeyring({ ...index("muse-1", "muse-2"),
+    ...account("muse-1", "muse", "muse", { priority: 100, secret: "old" }), ...account("muse-2", "muse", "muse", { priority: 50 }) });
+  const source = memoryKeyring({ ...index("muse-1"), ...account("muse-1", "muse", "muse", { secret: "fresh" }) });
+  const result = await importAccount({ transport: "muse", source, runtime, ownerScopeRef: OWNER });
+  assert.equal(priorityOf(runtime, "muse-1"), 100);
+  assert.equal(priorityOf(runtime, "muse-2"), 50);
+  assert.match(runtime.store.get("sentropic-llm-mesh:muse-1:envelope"), /fresh/);
+  assert.equal(result.priority, 100);
+});
+
+test("an explicit priority is written for a new account and overrides a stored one", async () => {
+  const runtime = memoryKeyring({ ...index("muse-1"), ...account("muse-1", "muse", "muse", { priority: 100 }) });
+  const second = memoryKeyring({ ...index("muse-2"), ...account("muse-2", "muse", "muse") });
+  await importAccount({ transport: "muse", source: second, runtime, ownerScopeRef: OWNER, priority: 50 });
+  assert.equal(priorityOf(runtime, "muse-2"), 50);
+  assert.equal(priorityOf(runtime, "muse-1"), 100);
+  const again = memoryKeyring({ ...index("muse-2"), ...account("muse-2", "muse", "muse") });
+  await importAccount({ transport: "muse", source: again, runtime, ownerScopeRef: OWNER, priority: 70 });
+  assert.equal(priorityOf(runtime, "muse-2"), 70);
+});
+
+test("without any priority the source record is imported as is", async () => {
+  const runtime = memoryKeyring({ ...index() });
+  const source = memoryKeyring({ ...index("muse-1"), ...account("muse-1", "muse", "muse") });
+  const result = await importAccount({ transport: "muse", source, runtime, ownerScopeRef: OWNER });
+  assert.equal(priorityOf(runtime, "muse-1"), undefined);
+  assert.equal(result.priority, null);
+});
+
+test("rejects a non-integer priority and never deletes anything", async () => {
+  for (const bad of [1.5, Number.NaN, Infinity]) {
+    const runtimeEntries = { ...index("muse-1"), ...account("muse-1", "muse", "muse", { priority: 100 }) };
+    const runtime = memoryKeyring(runtimeEntries);
+    const source = memoryKeyring({ ...index("muse-2"), ...account("muse-2", "muse", "muse") });
+    await assert.rejects(importAccount({ transport: "muse", source, runtime, ownerScopeRef: OWNER, priority: bad }), /safe integer/);
+    assert.deepEqual(Object.fromEntries(runtime.store), runtimeEntries);
+  }
+});
+
+test("a removal tombstone on the runtime refuses the import and leaves siblings untouched", async () => {
+  const runtimeEntries = { ...index("muse-1"), ...account("muse-1", "muse", "muse", { priority: 100 }),
+    "sentropic-llm-mesh:muse-2:removed": "{}" };
+  const runtime = memoryKeyring(runtimeEntries);
+  const source = memoryKeyring({ ...index("muse-2"), ...account("muse-2", "muse", "muse") });
+  await assert.rejects(importAccount({ transport: "muse", source, runtime, ownerScopeRef: OWNER, priority: 50 }), /removed/);
+  assert.deepEqual(Object.fromEntries(runtime.store), runtimeEntries);
 });

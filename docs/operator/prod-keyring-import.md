@@ -42,9 +42,23 @@ make -f deploy/k8s/refresh-cronjobs/refresh-018.mk import-keyring-account-prod \
   IMPORT_TRANSPORT=muse \
   IMPORT_IMAGE_REF=ghcr.io/rhanka/radar-api@sha256:<prod-digest> \
   IMPORT_SOURCE_DIR=<owner-keyring-dir> \
+  IMPORT_PRIORITY=<100|50|empty> \
   IMPORT_RENDER_OUT="$RENDER_DIR/import-muse-prod.yaml" \
   ENV=prod
 ```
+
+**Priority step.** `IMPORT_PRIORITY` is an optional integer (higher wins). The
+convention is Muse account 1 = `100`, secondary (fallback) Muse account = `50`.
+When set, it is written into that account's record. When empty:
+- a re-import of an existing `accountId` (credential update) keeps the priority
+  already stored on the runtime, it never resets it;
+- a new account keeps the priority of its source record (none = `0`).
+
+Enroll each Muse account with its own device-flow login, import them one at a
+time (the source keyring holds exactly one account of the transport per run),
+primary with `IMPORT_PRIORITY=100`, then secondary with `IMPORT_PRIORITY=50`.
+The import never deletes an account and refuses an `accountId` that carries a
+removal tombstone. The result JSON shows the effective `priority`.
 
 `import-keyring-account-prod` verifies `0700` ownership, refuses symlinks or
 existing files, pins the immutable image digest and `IMPORT_TRANSPORT`, and
@@ -81,7 +95,7 @@ What `run-keyring-import-prod` enforces:
 
 1. Confirm the pseudonymized Job log emitted by Step 3:
    ```json
-   {"status":"imported","transport":"muse","account":"acct-<10-hex>","replaced":[],"kept":1,"accounts":3}
+   {"status":"imported","transport":"muse","account":"acct-<10-hex>","replaced":[],"priority":50,"kept":1,"accounts":3}
    ```
    `replaced` lists the imported account only when the same `accountId` was already
    present (updated in place); `kept` counts the other runtime accounts of the same
