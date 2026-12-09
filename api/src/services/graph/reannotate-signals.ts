@@ -78,18 +78,22 @@ export function reannotationInputSha256(signal: ReannotationSignal): string {
  * The v2.3 projection leaves `source_ref` null and stores the document sha in
  * `props.refs[].docSha`, so the refs entry wins; otherwise the act's source
  * reference; an act with neither counts on its own.
+ * Every branch is qualified by `citySlug`: the node key is `(city_slug, id)` and
+ * one gate covers every city of a run, so two orphan acts sharing an id, a
+ * sourceRef or a docSha in two cities must fill two cap slots, never one.
  */
 export function reannotationFallbackUnit(signal: ReannotationSignal): string {
+  const city = signal.citySlug;
   const refs = (signal.props as { refs?: unknown } | null | undefined)?.refs;
   if (Array.isArray(refs)) {
     for (const ref of refs) {
       if (ref && typeof ref === "object" && typeof (ref as { docSha?: unknown }).docSha === "string") {
         const sha = ((ref as { docSha: string }).docSha).trim();
-        if (sha) return sha;
+        if (sha) return `${city}:${sha}`;
       }
     }
   }
-  return signal.sourceRef?.trim() || signal.id;
+  return `${city}:${signal.sourceRef?.trim() || signal.id}`;
 }
 
 /** A failure is isolated to one signal. Durable successes are the resume cursor. */
