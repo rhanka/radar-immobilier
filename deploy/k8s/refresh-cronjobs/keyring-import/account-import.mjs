@@ -6,9 +6,10 @@
 //   node account-import.mjs <transport> <runtime-dir> <import-dir>
 //
 // <transport> is `codex` (target openai), `cloud-code` (target gemini) or `muse` (target muse).
-// Every runtime account of the SAME transport and owner scope is replaced
-// (public record, envelope and owner claim deleted, index entry dropped), so a
-// re-authorization never leaves a stale, unroutable account behind. Accounts of
+// The account is ADDED (upsert by accountId): the same accountId is updated in
+// place (re-authorization of one login), every OTHER runtime account of the same
+// transport is kept untouched, so several accounts of one transport can coexist
+// (e.g. two Muse logins, the second one a fallback of the first). Accounts of
 // any OTHER transport are left byte-for-byte untouched: their credentials were
 // refreshed on the PVC and are newer than any copy in the owner keyring.
 
@@ -62,28 +63,28 @@ export async function importAccount({ transport, source, runtime, ownerScopeRef 
   }
 
   const runtimeIndex = await readIndex(runtime, "runtime");
-  const replaced = [];
+  // Same accountId only: updated in place below. Other accounts are never touched.
+  const replaced = runtimeIndex.includes(account.accountId) ? [account.accountId] : [];
+  // Other accounts of the same transport and owner scope that stay as they are.
+  let kept = 0;
   for (const accountId of runtimeIndex) {
     if (accountId === account.accountId) continue;
     const record = await readPublic(runtime, accountId);
     if (record?.parsed.account?.transportProviderId !== transport) continue;
     if (record.parsed.account?.ownerScopeRef !== ownerScopeRef) continue;
-    replaced.push(accountId);
+    kept += 1;
   }
 
-  // Write the new account first: an interruption leaves an extra account, never none.
+  // Overwrite in place; an interruption leaves the old or the new record, never none.
   await runtime.setSecret(recordKey(account.accountId, "envelope"), account.envelope);
   if (account.owner) await runtime.setSecret(recordKey(account.accountId, "owner"), account.owner);
   await runtime.setSecret(recordKey(account.accountId, "public"), account.publicRecord);
-  const nextIndex = [...new Set([...runtimeIndex.filter((id) => !replaced.includes(id)), account.accountId])];
+  const nextIndex = [...new Set([...runtimeIndex, account.accountId])];
   await runtime.setSecret(ACCOUNT_INDEX_KEY, JSON.stringify(nextIndex));
-  for (const accountId of replaced) {
-    for (const kind of ["public", "envelope", "owner"]) await runtime.deleteSecret(recordKey(accountId, kind));
-  }
 
   const pseudonym = (accountId) => `acct-${createHash("sha256").update(accountId).digest("hex").slice(0, 10)}`;
   return { status: "imported", transport, account: pseudonym(account.accountId),
-    replaced: replaced.map(pseudonym), accounts: nextIndex.length };
+    replaced: replaced.map(pseudonym), kept, accounts: nextIndex.length };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
