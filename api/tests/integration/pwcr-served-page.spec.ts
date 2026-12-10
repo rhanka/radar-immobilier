@@ -22,7 +22,10 @@ describeDb("PW-C served page and BASE read composition", () => {
     const key = "read-grant-key".repeat(4), sessionKey = "page-key".repeat(5);
     const claims = { ...issuer, host, artifactId: h.page.grant.artifactId, releaseId: h.page.grant.releaseId,
       readerSub: actor, sessionId: h.page.grant.sessionId, profileName: profile.name,
-      policyRevision: profile.policyRevision, profileFingerprint: fingerprintReaderProfile(profile) };
+      policyRevision: profile.policyRevision, profileFingerprint: fingerprintReaderProfile(profile),
+      // Gate B: `baskets.state.v1` / `baskets.search.v1` answer
+      // `basket_consent_required` without the consented-session claim.
+      basketScope: true as const };
     const grant = await mintGrant(claims, key, now);
     const cookie = mintSessionCookie({ sid: claims.sessionId, readerSub: actor, artifactId: claims.artifactId,
       createdAt: now, expiresAt: now + 900_000 }, sessionKey).split(";")[0]!;
