@@ -18,16 +18,17 @@ import type { ObjectStore } from "../../src/storage/object-store.js";
 
 async function seedDocument(f: WorkspaceFixture, city: string, fetchedAt: string) {
   const suffix = randomUUID().replaceAll("-", "").slice(0, 8);
-  const [source] = await f.pool.query(
+  // pg returns a Result object, not an array: read `.rows[0]`, never destructure.
+  const source = await f.pool.query(
     `INSERT INTO sources (kind, city, url, config) VALUES ($1, $2, $3, $4::jsonb) RETURNING id`,
     ["proces-verbaux", city, `https://example.test/${city}/${suffix}`, {}],
   );
-  const [ingestion] = await f.pool.query(
+  const ingestion = await f.pool.query(
     `INSERT INTO ingestions (source_id, status, stats) VALUES ($1, 'completed', '{}'::jsonb) RETURNING id`,
     [source.rows[0].id],
   );
   const s3Key = `raw/proces-verbaux-${city}/cas/${suffix}${suffix}ab.pdf`;
-  const [doc] = await f.pool.query(
+  const doc = await f.pool.query(
     `INSERT INTO documents (ingestion_id, s3_key, content_type, fetched_at, sha256, source_url, extracted)
      VALUES ($1, $2, 'application/pdf', $3::timestamptz, $4, $5, '{"secret":"must-not-leak"}'::jsonb) RETURNING id`,
     [ingestion.rows[0].id, s3Key, fetchedAt, suffix.repeat(8), `https://example.test/pv-${suffix}.pdf`],
@@ -295,11 +296,35 @@ describeDb("MCP document list facade", () => {
 
   it("pages across rows that differ only below the millisecond, skipping none", async () => {
     const f = await workspaceFixture();
-    const seeded = [
-      await seedDocument(f, "synthetic-city", "2026-04-01T10:00:00.123456Z"),
-      await seedDocument(f, "synthetic-city", "2026-04-01T10:00:00.123789Z"),
-      await seedDocument(f, "synthetic-city", "2026-04-01T10:00:00.123123Z"),
+    const insertedAt = [
+      "2026-04-01T10:00:00.123456Z",
+      "2026-04-01T10:00:00.123789Z",
+      "2026-04-01T10:00:00.123123Z",
     ];
+    const seeded = [
+      await seedDocument(f, "synthetic-city", insertedAt[0]!),
+      await seedDocument(f, "synthetic-city", insertedAt[1]!),
+      await seedDocument(f, "synthetic-city", insertedAt[2]!),
+    ];
+    // (a) PostgreSQL really keeps the distinct microseconds: read fetched_at
+    // back as microsecond text (the same shape the cursor carries) and
+    // compare it, row by row, with the inserted values. A millisecond-
+    // truncating store would collapse all three to .123000.
+    const stored = await f.pool.query<{ id: string; fetched_at_us: string }>(
+      `SELECT id::text AS id,
+              to_char(fetched_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS fetched_at_us
+       FROM documents WHERE id = ANY($1::uuid[])`,
+      [seeded.map((d) => d.id)],
+    );
+    const storedById = new Map(stored.rows.map((r) => [r.id, r.fetched_at_us]));
+    expect(storedById.size).toBe(3);
+    expect(seeded.map((d) => storedById.get(d.id))).toEqual(insertedAt);
+    expect(new Set(storedById.values()).size).toBe(3);
+    for (const text of storedById.values()) {
+      expect(text).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/);
+    }
+    // Distinct below the millisecond, not only in the string form.
+    expect(new Set([...storedById.values()].map((t) => t.slice(20, 26))).size).toBe(3);
     const fx = documentFixture(f, true);
     const token = await fx.delegated(f.contributor.sub);
     const seen: string[] = [];
@@ -315,6 +340,28 @@ describeDb("MCP document list facade", () => {
     }
     expect(new Set(seen)).toEqual(new Set(seeded.map((d) => d.id)));
     expect(seen).toHaveLength(3);
+    // (b) The concatenated pages follow the route's documented ordering
+    // strictly (fetched_at DESC, then id DESC — see listMcpDocuments),
+    // with no duplicate and no gap: the sequence equals the seeded rows
+    // sorted by that ordering, and each consecutive pair strictly
+    // decreases on the (fetched_at_us, id) tuple read back from PostgreSQL.
+    const byRouteOrder = [...seeded].sort((a, b) => {
+      const fa = storedById.get(a.id)!;
+      const fb = storedById.get(b.id)!;
+      if (fa !== fb) return fa < fb ? 1 : -1;
+      if (a.id === b.id) return 0;
+      return a.id < b.id ? 1 : -1;
+    });
+    expect(seen).toEqual(byRouteOrder.map((d) => d.id));
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(cursor).toBeNull();
+    for (let i = 1; i < seen.length; i++) {
+      const prev = seen[i - 1]!;
+      const curr = seen[i]!;
+      const fp = storedById.get(prev)!;
+      const fc = storedById.get(curr)!;
+      expect(fp > fc || (fp === fc && prev > curr)).toBe(true);
+    }
   });
 
   it("refuses the next page after membership revocation", async () => {
