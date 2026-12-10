@@ -17,6 +17,14 @@ import { LEGACY_EPOCH, SCOPED_EPOCH, ScopeError, ScopedMaintenanceError, mainten
 const targetKey = (target: { citySlug: string | null; type: string; id: string }) =>
   JSON.stringify([target.citySlug, target.type, target.id]);
 
+/** Effective archive mask for one city, as of that read. */
+async function readArchiveMask(
+  db: Database, sub: string, workspaceId: string, city: string,
+): Promise<Set<string>> {
+  const rows = await readWorkspaceArchiveCity(db, sub, workspaceId, city);
+  return new Set(rows.filter((row) => row.effectiveDiscarded).map((row) => targetKey(row.target)));
+}
+
 /**
  * Internal canonical cards with authorized, coherent visibility.
  * When boundWorkspaceId is set, the caller owns the workspace binding and
@@ -35,18 +43,21 @@ export async function readMcpSignalCards(
   if (boundWorkspaceId !== undefined) await revalidateMcpSignalWorkspace(deps.db, sub, workspaceId, args.workspaceId);
   try {
     const coherent = await readCoherentProjection(deps.db, sub, workspaceId, args.city, "signal", async () => {
-      const archive = await readWorkspaceArchiveCity(deps.db, sub, workspaceId, args.city);
+      const mask = await readArchiveMask(deps.db, sub, workspaceId, args.city);
       const stored = await getSignalNodesForCity(deps.db, args.city);
-      const hidden = new Set(archive.filter((row) => row.effectiveDiscarded).map((row) => targetKey(row.target)));
-      const visible = stored.filter((node) => args.showDiscarded || !hidden.has(targetKey(node)));
+      const visible = stored.filter((node) => args.showDiscarded || !mask.has(targetKey(node)));
       if (visible.length > 0) enrichment ??= createDocEnrichmentContext(deps.docEnrichmentBudgetMs);
       const cards = await Promise.all(visible.map((node) =>
         toGraphSignalCard(deps.store, node, enrichment!, args.city).catch((error) => {
           console.error("[mcp-signal-search] canonical card degraded:", error);
           return toDegradedSignalCard(node);
         })));
+      // The mask is the last word: an archive committed while the documents were
+      // resolving must not be served from the pre-enrichment read.
+      const lateMask = args.showDiscarded ? null
+        : await readArchiveMask(deps.db, sub, workspaceId, args.city);
       await revalidateMcpSignalWorkspace(deps.db, sub, workspaceId, args.workspaceId);
-      return cards;
+      return lateMask ? cards.filter((card) => !lateMask.has(targetKey(card))) : cards;
     });
     await revalidateMcpSignalWorkspace(deps.db, sub, workspaceId, args.workspaceId);
     return { workspaceId, citySlug: args.city, cards: coherent.payload };
