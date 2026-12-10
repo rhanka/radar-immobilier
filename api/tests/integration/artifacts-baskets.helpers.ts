@@ -88,7 +88,10 @@ export async function publishedBaskets(h: Harness, options: { native?: boolean; 
     const sid = randomUUID();
     const grant = await mintGrant({ ...ISSUER, host: requestedHost, artifactId, releaseId: requestedRelease, readerSub: sub, sessionId: sid,
       profileName: BASKET_READER_PROFILE.name, policyRevision: BASKET_READER_PROFILE.policyRevision,
-      profileFingerprint: fingerprintReaderProfile(BASKET_READER_PROFILE) }, GRANT_SECRET, now);
+      profileFingerprint: fingerprintReaderProfile(BASKET_READER_PROFILE),
+      // Gate B: the H5 basket/workspace reads answer `basket_consent_required`
+      // without this claim, which only a consented session mints.
+      basketScope: true as const }, GRANT_SECRET, now);
     const cookie = mintSessionCookie({ sid, readerSub: sub, artifactId, createdAt: now, expiresAt: now + 900_000 }, SESSION_SECRET).split(";")[0]!;
     return { grant, cookie, host: requestedHost };
   };
