@@ -2,10 +2,11 @@
 import { randomUUID } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { afterAll, describe } from "vitest";
+import { sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { loadConfig } from "../../config.js";
 import { createDb } from "../../db/client.js";
-import { accountUsers, facetEvents } from "../../db/schema.js";
+import { facetEvents } from "../../db/schema.js";
 import { initializeWorkspaceStore } from "../workspaces/init-store.js";
 import { attachPersonalHistory } from "./attachment.js";
 import type { ActivationSafety } from "./activation.js";
@@ -57,7 +58,11 @@ export async function fixture(legacy = false) {
   const { db } = handle;
   const actor = { id: randomUUID(), sub: `synthetic-actor-${randomUUID()}` };
   const member = { id: randomUUID(), sub: `synthetic-member-${randomUUID()}` };
-  for (const person of [actor, member]) await db.insert(accountUsers).values({ ...person, status: "approved" });
+  // A legacy database stops at 0017, before later columns such as
+  // account_users.admission_source (0030). Name the base columns explicitly
+  // so the seed works on both schema ages.
+  for (const person of [actor, member]) await db.execute(sql`
+    INSERT INTO account_users (id, sub, status) VALUES (${person.id}, ${person.sub}, 'approved')`);
   const init = async () => initializeWorkspaceStore(db, {
     workspaceSlug: `synthetic-${randomUUID()}`, workspaceLabel: "Synthetic 6H",
     approvedAccountIds: [actor.id, member.id], managerAccountIds: [actor.id],
