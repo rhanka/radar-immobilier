@@ -228,10 +228,14 @@ smoke-ui-mjs-mime: ## Fail if nginx serves the pdf.js worker (.mjs) with a non-J
 
 # The test stack uses its own node_modules volumes (isolated from dev), so
 # it installs deps itself via `npm ci` before migrating and running tests.
+# LOT_MIGRATION_DB_TEST=1 lives only on this run line: this target boots
+# postgres and migrates above, so the DB-gated API suites can run against
+# it (this is the CI step `make test ENV=test-ci`). The shared test
+# compose file stays gate-free for its other `--no-deps` consumers.
 .PHONY: test
 test: chown-test-node-modules ## Run unit + integration tests (boots postgres + minio)
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) up -d postgres minio
-	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) run --rm -T api sh -c "\
+	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) run --rm -T -e LOT_MIGRATION_DB_TEST=1 api sh -c "\
 	  npm ci && \
 	  npm run db:migrate --workspace=api && \
 	  npm run test --workspaces --if-present"
