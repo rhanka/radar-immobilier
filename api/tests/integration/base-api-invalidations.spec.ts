@@ -1,4 +1,10 @@
 import { describe, expect, it } from "vitest";
+// Keep this import FIRST: `base-api-http-fixture` registers `vi.mock` for
+// `services/auth/oidc.ts`, and `projection-invalidation` / the workspace
+// fixtures reach `routes/auth.ts` (hence the real oidc module) through value
+// imports. Loaded after them, the mock registers too late and `protect`
+// answers a valid bearer with 401 `unauthenticated`.
+import { httpFixture, verifiedBearer } from "./base-api-http-fixture.js";
 import { revokeMembership } from "../../src/services/workspaces/mutations.js";
 import {
   decideInvalidationTick,
@@ -8,7 +14,6 @@ import {
   pollProjectionInvalidation,
 } from "../../src/services/facets/projection-invalidation.js";
 import { describeDb } from "../../src/services/facets/workspace-archive-fixture.js";
-import { httpFixture, verifiedBearer } from "./base-api-http-fixture.js";
 
 describe("base-api projection invalidation tick and cursor", () => {
   it("coalesces invalidations to the latest authorized token", () => {
