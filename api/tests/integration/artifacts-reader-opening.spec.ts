@@ -183,7 +183,11 @@ describeDb("stored reader approval and single-use exchange", () => {
       const forged = new URL(approvalUrl);
       forged.searchParams.set("origin", origin);
       const rejected = await request(forged.href, { headers: { cookie: appCookie } });
-      expect(rejected.status, origin).toBe(401);
+      // Lot I2: an authenticated caller always gets the indistinct refusal
+      // (`refusal()`, 404 `not_found`), never the 401 that is reserved for a
+      // missing or invalid application session.
+      expect(rejected.status, origin).toBe(404);
+      expect(await rejected.json()).toEqual({ error: "not_found" });
       expect(rejected.headers.get("content-security-policy")).toBe(APPROVAL_BASE_CSP);
     }
     expect((await h.pool.query("SELECT count(*) FROM artifacts.reader_tickets")).rows[0].count).toBe("0");
