@@ -1,12 +1,14 @@
 // bench-v11: rebuild the frozen v101b prompts byte-exact and verify against
 // manifest.promptFreeze (schemaSha256 / promptSha256 / byte lengths).
 // Ports chunkDocument (frozen refresh-corpus.ts @93994e4) + schemaFor (frozen
-// refresh-profile.ts @93994e4); prompt body via @sentropic/graphify@0.18.0.
+// refresh-profile.ts @93994e4); prompt body via @sentropic/engram, with the
+// frozen graphify-era names restored by ./frozen-profile.mjs.
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { loadFrozenProfile, restoreFrozenNames } from "./frozen-profile.mjs";
 const DIR = process.env.BENCH_DIR ?? new URL("..", import.meta.url).pathname.replace(/\/$/, "");
-const graphify = await import("@sentropic/graphify").catch(() => import(`${DIR}/sandbox/node_modules/@sentropic/graphify/dist/index.js`));
-const { buildProfileChunkPrompt, loadOntologyProfile, registryRecordsToExtraction } = graphify;
+const engram = await import("@sentropic/engram").catch(() => import(`${DIR}/sandbox/node_modules/@sentropic/engram/dist/index.js`));
+const { buildProfileChunkPrompt, registryRecordsToExtraction } = engram;
 
 const sha256Hex = (s) => createHash("sha256").update(s).digest("hex");
 const MIN_ANCHOR_NORMALIZED_CODE_POINTS = 12;
@@ -163,7 +165,7 @@ const frozenSystem = manifest.promptFreeze.systemPrompt;
 if (sha256Hex(frozenSystem) !== "bdc1327904ac4c5a36b91dfdbe887a6f1a900b8fe5f1427249e54d83c250d461") {
   throw new Error("system prompt hash mismatch");
 }
-const profile = loadOntologyProfile(`${DIR}/t1/frozen-ontology-profile.yaml`);
+const profile = await loadFrozenProfile(engram, `${DIR}/t1/frozen-ontology-profile.yaml`);
 const context = { profile, registries: {}, registryExtraction: registryRecordsToExtraction({}, profile) };
 
 await mkdir(`${DIR}/full/prompts`, { recursive: true });
@@ -180,8 +182,8 @@ for (const doc of manifest.documents) {
   const chunkOk = chunks.length === 1 && chunk.id === expected.chunkId
     && JSON.stringify(chunk.pages) === JSON.stringify(expected.pages);
   const schema = schemaFor(chunk, context);
-  const prompt = CONTRACT_PROMPT(allowedNodeTypes(context)) + buildProfileChunkPrompt(context, {
-    filePath: chunk.originalKey, fileType: "document", text: chunk.text });
+  const prompt = CONTRACT_PROMPT(allowedNodeTypes(context)) + restoreFrozenNames(buildProfileChunkPrompt(context, {
+    filePath: chunk.originalKey, fileType: "document", text: chunk.text }));
   const schemaOk = sha256Hex(schema) === expected.schemaSha256 && Buffer.byteLength(schema) === expected.schemaBytes;
   const promptOk = sha256Hex(prompt) === expected.promptSha256 && Buffer.byteLength(prompt) === expected.promptBytes;
   if (!chunkOk || !schemaOk || !promptOk) {
