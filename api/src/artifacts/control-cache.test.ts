@@ -121,7 +121,7 @@ describe("control cache headers on errors [T29]", () => {
     }
     const bearer = await app.request(`${CONTROL}/ensure`, { method: "POST",
       headers: { host: APP_HOST, ...json,
-        cookie: await cookieFor("sub-ok"), authorization: "Bearer [REDACTED]" }, body: "{}" });
+        cookie: await cookieFor("sub-ok"), authorization: "Bearer test-token" }, body: "{}" });
     expect(bearer.status).toBe(401);
     expectPrivate(bearer);
     const unavailable = await makeApp(false).request(`${CONTROL}/list`,

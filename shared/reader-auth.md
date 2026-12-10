@@ -9,7 +9,7 @@ a receiving API authentication binding:
   issuer/audience/tier/host/artifact/release/reader/session/profile/policy
   revision/expiry, adapted to the API reader context (`reader-context.ts`)
   separately from H4's delegated search token.
-- Application browser auth (`radar_session` cookie) and IdP Bearer [REDACTED]
+- Application browser auth (`radar_session` cookie) and IdP Bearer token
   paths in `api/src/routes/auth.ts` are untouched. No new OAuth scope, no
   authority header or identity is accepted from content.
 

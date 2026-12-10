@@ -43,6 +43,6 @@ certificates and deployment remain with A7; default preprod stays on denial.
   literal; that invalid index hunk has been removed.
 - `reader-auth.md` — reader-auth contract and verification checklist
   (no publisher/MCP credential reuse, no `radar_session` as page session,
-  no Bearer [REDACTED] Geo).
+  no Bearer token sent to Geo).
 - `technical-store.md` — runtime/configuration contract for A7 (required H5
   technical references only; denial Service keeps zero egress/credentials).
