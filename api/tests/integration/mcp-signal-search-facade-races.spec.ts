@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import { describeDb } from "../../src/services/facets/workspace-archive-fixture.js";
 import { bumpGraphSourceRevision, readProjectionScope } from "../../src/services/facets/projection-revisions.js";
 import { writeWorkspaceArchiveFacet } from "../../src/services/facets/workspace-writer.js";
+import { targetFingerprint } from "../../src/services/facets/target.js";
 import { facadeFixture } from "./mcp-signal-search-facade-fixture.js";
 import { barrier } from "./mcp-signal-search-fixture.js";
 
@@ -10,6 +11,11 @@ async function delayedSearch() {
   const f = await facadeFixture();
   await f.data.pool.query("UPDATE graph_nodes SET source_ref = 'raw/synthetic/card.pdf' WHERE id = $1",
     [f.signal.node.id]);
+  // Keep the displayed version in step with the stored node: the archive
+  // command compares it, and reading it back through `reveal` would wait on
+  // the same blocked `store.head` the search is waiting on.
+  f.signal.node.sourceRef = "raw/synthetic/card.pdf";
+  f.signal.fingerprint = targetFingerprint(f.signal.node);
   const started = barrier(), resume = barrier();
   f.head.mockImplementation(async () => { started.release(); await resume.waiting; return null; });
   return { ...f, started, resume };
@@ -71,12 +77,14 @@ describeDb("T13 production facade authority and projection races", () => {
     const response = f.search();
     await f.started.waiting;
     try {
-      // The displayed fingerprint is read again because source_ref changed.
-      const current = await f.request(f.path("reveal?citySlug=synthetic-city&type=Signal&id=" + f.signal.node.id));
-      const card = await current.json();
+      // The common archive commits while the search waits for the card's
+      // documents. The displayed version is computed here, not read back
+      // through `reveal`: that card build waits on the same blocked
+      // `store.head` and only answers once its documentary budget expires,
+      // i.e. after the search has already sampled its last archive mask.
       await writeWorkspaceArchiveFacet(f.data.db, f.data.moderator.sub, f.data.workspaceId,
         { action: "discard", target: f.signal.target, reasonCode: "N-NON-RES",
-          expectedHeadId: null, displayedFingerprint: card.displayedFingerprint, commandKey: randomUUID() });
+          expectedHeadId: null, displayedFingerprint: f.signal.fingerprint, commandKey: randomUUID() });
     } finally { f.resume.release(); }
     expect((await (await response).json()).signals).toEqual([]);
     expect(f.head).toHaveBeenCalledTimes(1);
