@@ -151,9 +151,10 @@ describeDb("stored reader approval and single-use exchange", () => {
       binding: expect.stringMatching(/^[0-9a-f]{64}$/) });
     const pinned = await request(`https://${f.releaseId}.pages.example.test/__reader/start`);
     expect(pinned.status).toBe(303);
-    expect(new URL(pinned.headers.get("location")!).searchParams.get("artifactId")).toBe(f.artifactId);
-    expect(new URL(pinned.headers.get("location")!).searchParams.get("origin"))
-      .toBe(`https://${f.releaseId}.pages.example.test`);
+    // The exact release label takes the same pre-auth opening: the 303 carries
+    // the origin and the binding only, the artifactId is resolved after auth.
+    expect(opening(pinned)).toEqual({ path: APPROVAL_PATH, origin: `https://${contentHost}`,
+      binding: expect.stringMatching(/^[0-9a-f]{64}$/) });
     const initialCookie = pinned.headers.get("set-cookie")!.split(";")[0]!;
     expect(pinned.headers.get("set-cookie")).toContain("Secure; HttpOnly; SameSite=Lax");
     const approvalUrl = pinned.headers.get("location")!;

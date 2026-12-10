@@ -34,7 +34,8 @@ describeDb("PW-D migration replay", () => {
       // Reference: the whole block applied in one pass.
       layout(segment);
       await migrate(fresh.db, { migrationsFolder: folder });
-      // Upgrade: stop two migrations early, then replay the block tail.
+      // Upgrade: stop two migrations short, then replay the block tail one
+      // migration at a time.
       layout(segment.slice(0, -2));
       await migrate(upgrade.db, { migrationsFolder: folder });
       await upgrade.pool.query("INSERT INTO artifacts.storage_scopes(id,org_id) VALUES ('pwd-sentinel','retained')");
@@ -43,8 +44,8 @@ describeDb("PW-D migration replay", () => {
       layout(segment.slice(0, -1));
       await migrate(upgrade.db, { migrationsFolder: folder });
       const before = await history();
-      expect(before.slice(0, -2)).toEqual(baseline);
-      expect(before).toHaveLength(baseline.length + 2);
+      expect(before.slice(0, -1)).toEqual(baseline);
+      expect(before).toHaveLength(baseline.length + 1);
       layout(segment);
       await migrate(upgrade.db, { migrationsFolder: folder });
       const after = await history();
