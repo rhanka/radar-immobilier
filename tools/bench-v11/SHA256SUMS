@@ -5,7 +5,7 @@ fccb595ce98e819f5ef20a87ef7ed515fedf05ee7cbf8f7fdbb13b1306fcfcf1  ../../docs/rep
 42487cc4a74f89e1d3fb2bdea2a52b9bc91786885980f076bd1704bcaa915730  ../../docs/reports/benchmark-v12-2026-11-13.html
 de020206c9a7836ff197edfcecfa0d1ca58c83f899c71aba55496fe33a00c7d0  ../../docs/reports/benchmark-v12-2026-11-13.md
 8d8bc855a8cfc2eac7740bf0229463b385e29b6722c12d57a2009b5b44727d8b  ../../docs/reports/benchmark-v12-2026-11-13.pdf
-b3f6c12f5dff411c083675d7585eaa99708d85b9217577ed1c07f598082522e1  ./README.md
+b65d43b787ed12e2ffd0efcde04e4ef4bfaeb3acdf462a4c517650c6bacfcbd8  ./README.md
 e7ea1ba7b48fa16f4a8bad3b3ee4572f01f3a3456331886560b7111d19d36379  ./build-v11-report.mjs
 17bdeffae331395de69bd545ee9195991fe1a20af7c0d602e85153aa2bc13aa8  ./charts-v12.mjs
 b5645b42396fb7c173a8791f5a071e2aaedd385f803430e7d38ab5e2c722646a  ./cp-plus-report.mjs
@@ -15,7 +15,8 @@ b5645b42396fb7c173a8791f5a071e2aaedd385f803430e7d38ab5e2c722646a  ./cp-plus-repo
 16c875a5bbf64f617e83864c3c7e774c43f8089ddeb1fdfec4383ab194ff3e9f  ./full/build-summary.mjs
 77a3f3c48710fd5f324c727cbeca8c72cebe9f103337c471af8652a1a595d6db  ./full/dl-corpus.mjs
 e6580fa6c3ef46a76cccb3bc644e6e09ea83a4749ac5b6974de722779ed49e29  ./full/extract-usage.mjs
-df8f58b40f15125631034de9be3b471f8cabf097ba4e6021c2d59c0ff9ddb1aa  ./full/prepare-prompts.mjs
+06f72f1f7a172361bc9b4ff781dcc4969e7bd4e679d376f044065c1ce161a871  ./full/frozen-profile.mjs
+9e126adfa54a5dd17317c17cb00786cdbe9004d61ae6f3467d51c32920129440  ./full/prepare-prompts.mjs
 b33e1afa4e6152183aaa43806776c670a4cdaf0e2ea86bd45a3b78961ced77d8  ./full/run-arm-argon-retry.mjs
 b871364c11d72cee471b0289320de22bb1ab2efc673d7a466b66d68744b4bba9  ./full/run-arm-argon.mjs
 127c4287232f7a77a5638c295ef7b0fdcab7e823b38abe5707933a5888fa1bb4  ./full/run-arm-astra-mesh.mjs
@@ -36,7 +37,7 @@ a86843be8af7e3baf454670200230cdee6cfc638092a088959d403ebe62d5fee  ./full/score-c
 a12f9b1c25e5be4d91cfb78bd50899bccd8a82f1fc5a84c2805aaf54bb36f542  ./full/score-wonder.mjs
 5b1e89b69afe38deb94b15078a8d7762826eb61ab6d3d69a5a8f9db1341d49be  ./full/scores-astra-rejeu.json
 23240d8e5bce4e2468395ed7eb5f035b35fa0b480a380f3e66f92fecf1577252  ./full/scores-cp-plus.json
-f4172ee2c716cd3410adf63b7b99b287ac18e9920c865d98db27bbb49c982084  ./full/validate-outputs.mjs
+6c112f11d8b8370b7c710e925e01f645d9d8136db52edf2dbe62fbea7216d8d8  ./full/validate-outputs.mjs
 a20983a0ed94ca3cb2c55cc2bbbcc0facd9e49e06fd61297fac17d5a5d4ab577  ./full/watch-muse-weekly.sh
 96cba0fae961fac0fd33e6c68b3470a066104305ec11ff6b862a039d212fb4af  ./harness/cost-calculator.mjs
 4f403be0d04a43da5dafefdf00f8ff14d528097b3517ece14fb3733df862f668  ./harness/cp-prompt-filtre.md
@@ -55,8 +56,8 @@ a717c68fe22511cf2aaccc4988ae2ea5f3a010d5ef6344a84cf14092f54c1f82  ./harness/scor
 e4a1c8f8005c841183b697eb00bb3cc5474224adf964bc2c6998096d5c7a2b2b  ./oracle-676/unresolved.json
 698201c281118eb7b0f13eb426ef28276a323e2f0f9fe3f17aa0a4e22f7726e4  ./print-report.mjs
 bf540302e3075f1b2a6772d3050062aa6096e6da5f184d50549a0c2980d206b7  ./prompts-verify.json
-6305df94a71ce8bee66f6dbb51bd78ab549d63692027139eb31e4a9edf03b0f0  ./sandbox/package-lock.json
-a157f2c07324c3d3207b790fc19615aa504c18cf003a1eff484a8cd4beb729ac  ./sandbox/package.json
+fbe235a11cd490ade22497b80d2c800fcdc91714249cde28012a0673899e659f  ./sandbox/package-lock.json
+caba859b5fc170eee17aeb37cd96c96853d01e37fbd353c73883ae3c5a2f7f6c  ./sandbox/package.json
 37c85a34feb97c12466b48360f92c82f5278ead479c2bd9317bff5b849ce9c37  ./t1/frozen-ontology-profile.yaml
 1e884005c1fc8fd43d1577440bb5b897e58f7d6ef057deb2a2080effbbdaaac4  ./t1/frozen-refresh-corpus.ts
 65e06be3e4df82cf9e6452b8bde96557e2433c305b7a73be2c5fe8e8d6383fac  ./t1/frozen-refresh-profile.ts
