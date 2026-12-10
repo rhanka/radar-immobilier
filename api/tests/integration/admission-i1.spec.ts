@@ -717,7 +717,7 @@ describe("I1 F4 — JIT on existing sessions and the MCP path", () => {
     expect(await accountBySub("preprod-sub-f4strict-noemail")).toBeUndefined();
   });
 
-  it("should JIT-link a first-time user on the plain Bearer [REDACTED]", async () => {
+  it("should JIT-link a first-time user on the plain Bearer path", async () => {
     await applyAdmissionSnapshot(
       db,
       envelopeFor([{ email: "f4bearer@example.ca" }], "2026-11-04T16:03:00.000Z", false),
