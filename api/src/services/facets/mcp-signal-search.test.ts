@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Database } from "../../db/client.js";
 import type { ObjectStore } from "../../storage/object-store.js";
 import { getSignalNodesForCity } from "../graph/graph-store.js";
-import { toGraphSignalCard, toDegradedSignalCard } from "../../routes/graph-signals.js";
+import { toGraphSignalCard, toDegradedSignalCard, type GraphSignalCard } from "../../routes/graph-signals.js";
 import { readWorkspaceArchiveCity } from "./workspace-reader.js";
 import { resolveMcpSignalWorkspace, revalidateMcpSignalWorkspace } from "./mcp-signal-workspace.js";
 import { readMcpSignalCards } from "./mcp-signal-search.js";
@@ -23,9 +23,10 @@ vi.mock("../../routes/graph-signals.js", () => ({
 }));
 const db = {} as Database, store = {} as ObjectStore;
 const args = { city: "city", limit: 20, showDiscarded: false };
-const nodes = ["hidden", "visible"].map((id) => ({ id, type: "Signal", citySlug: "city",
+const node = (id: string) => ({ id, type: "Signal", citySlug: "city",
   label: id, props: {}, sourceRef: null, createdAt: new Date("2026-01-01T00:00:00Z"),
-  effectiveDocumentDates: [], effectiveScrapDates: [] }));
+  effectiveDocumentDates: [], effectiveScrapDates: [] });
+const nodes = ["hidden", "visible"].map(node);
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(resolveMcpSignalWorkspace).mockResolvedValue("workspace");
@@ -42,6 +43,22 @@ describe("MCP coherent card read authority and masking", () => {
     expect(result.cards.map((node) => node.id)).toEqual(["visible"]);
     expect(toGraphSignalCard).toHaveBeenCalledTimes(1);
     expect(vi.mocked(toGraphSignalCard).mock.calls[0]![1].id).toBe("visible");
+  });
+  it("reapplies common archive masking after an archive changes during enrichment", async () => {
+    const late = node("late");
+    vi.mocked(getSignalNodesForCity).mockResolvedValue([late]);
+    vi.mocked(readWorkspaceArchiveCity).mockResolvedValueOnce([]);
+    vi.mocked(toGraphSignalCard).mockImplementationOnce(async (_store, target) => {
+      // The common archive commits while the card's documents resolve.
+      vi.mocked(readWorkspaceArchiveCity).mockResolvedValue([{
+        target: { citySlug: "city", type: "Signal", id: target.id }, effectiveDiscarded: true,
+        personal: null, workspace: null, capabilities: { discardPersonally: true, moderateArchive: false },
+      }]);
+      return target as unknown as GraphSignalCard;
+    });
+    const result = await readMcpSignalCards({ db, store }, "human", args);
+    expect(result.cards).toEqual([]);
+    expect(toGraphSignalCard).toHaveBeenCalledTimes(1);
   });
   it("reveals only after authority and archive guards", async () => {
     expect((await readMcpSignalCards({ db, store }, "human", { ...args, showDiscarded: true })).cards)
