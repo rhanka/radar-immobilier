@@ -24,13 +24,21 @@ export interface SignalMcpState {
   pendingShared?: SignalMcpEntry | null;
 }
 
-/** Called under the workspace lock by every personal UI writer. */
+/**
+ * Called under the workspace lock by every personal UI writer. Only an MCP
+ * shared archive refuses the write: a human workspace archive is a facet head
+ * that keeps hiding the target (D(viewer) = D(workspace) ∪ D(personal viewer))
+ * without blocking the personal class.
+ */
 export async function assertNoMcpSharedArchive(db: Database, sub: string, workspaceId: string, target: SignalTarget) {
   const state = await readSignalMcp(db, sub, { ...target, workspaceId, scope: "personal" });
-  if (state.current?.scope === "workspace" && state.current.classe === "ecarte") {
-    throw new FacetError(state.moderateArchive ? 409 : 403,
-      state.moderateArchive ? "workspace_archive_restore_required" : "workspace_capability_required");
-  }
+  const current = state.current ?? null;
+  if (current === null || current.scope !== "workspace" || current.classe !== "ecarte") return;
+  // The shared archive overrides all personal state only when the read picked a
+  // journal row; a human workspace archive is not in that journal.
+  if (!(state.mcpHistory ?? []).some((entry) => entry.id === current.id)) return;
+  throw new FacetError(state.moderateArchive ? 409 : 403,
+    state.moderateArchive ? "workspace_archive_restore_required" : "workspace_capability_required");
 }
 
 /** Browser-only human decision. The original MCP event always remains automatic. */
