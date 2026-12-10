@@ -53,7 +53,7 @@ describe("control cache headers when the capability is unmounted [T29]", () => {
     expectPrivate(get);
   });
 
-  it("marks origin and Bearer [REDACTED] refusals private", async () => {
+  it("marks origin and Bearer token refusals private", async () => {
     const session = await cookie("alice");
     const foreign = await app.request(ENSURE, { method: "POST",
       headers: { origin: "https://evil.example", "content-type": "application/json", cookie: session }, body: "{}" });
@@ -61,7 +61,7 @@ describe("control cache headers when the capability is unmounted [T29]", () => {
     expectPrivate(foreign);
     const bearer = await app.request(ENSURE, { method: "POST",
       headers: { origin: auth.appBaseUrl, "content-type": "application/json",
-        cookie: session, authorization: "Bearer [REDACTED]" }, body: "{}" });
+        cookie: session, authorization: "Bearer test-token" }, body: "{}" });
     expect(bearer.status).toBe(401);
     expectPrivate(bearer);
   });
