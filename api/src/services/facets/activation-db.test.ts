@@ -15,9 +15,13 @@ import { targetFingerprint } from "./target.js";
 describeDb("6H protected activation", () => {
   it("should upgrade 0017 with whole chains and replay 0018 without changing historical bytes", async () => {
     const f = await fixture(true);
+    // Columns added to facet_events after the legacy stop point (0017) are
+    // excluded: they cannot exist in the pre-upgrade snapshot, so the value
+    // their migration backfills is not a rewrite of the historical bytes.
     const historicalEvents = async () => (await f.pool.query(`SELECT to_jsonb(e) - ARRAY[
       'mode','observed_lot_version','asking_price','listing_url','pipeline_status',
-      'source_author','source_created_at','import_run_id','source_row_id','source_chain_id'
+      'source_author','source_created_at','import_run_id','source_row_id','source_chain_id',
+      'source','class_feedback_id'
       ] AS row FROM facet_events e ORDER BY id`)).rows;
     // Seed the old schema with its own column set before 0020 exists.
     const first = (await f.pool.query<{ id: string; citySlug: string }>(`
