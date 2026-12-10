@@ -5,12 +5,12 @@
 // validateExtraction, validateProfileExtraction, validateProvenance).
 // Usage: node validate-outputs.mjs <armDir>  (reads <armDir>/raw/*.txt)
 import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
+import { loadFrozenProfile } from "./frozen-profile.mjs";
 
 const DIR = process.env.BENCH_DIR ?? new URL("..", import.meta.url).pathname.replace(/\/$/, "");
-const graphify = await import("@sentropic/graphify").catch(() => import(
-  `${DIR}/sandbox/node_modules/@sentropic/graphify/dist/index.js`));
-const { loadOntologyProfile, registryRecordsToExtraction,
-  validateExtraction, validateProfileExtraction } = graphify;
+const engram = await import("@sentropic/engram").catch(() => import(
+  `${DIR}/sandbox/node_modules/@sentropic/engram/dist/index.js`));
+const { registryRecordsToExtraction, validateExtraction, validateProfileExtraction } = engram;
 
 const MIN_ANCHOR = 12;
 const MIN_CITATION = 20;
@@ -198,7 +198,7 @@ function validatedExtraction(text, chunk, context, pageTextsMap) {
 
 const armDir = process.argv[2];
 if (!armDir) throw new Error("usage: validate-outputs.mjs <armDir>");
-const profile = loadOntologyProfile(`${DIR}/t1/frozen-ontology-profile.yaml`);
+const profile = await loadFrozenProfile(engram, `${DIR}/t1/frozen-ontology-profile.yaml`);
 const context = { profile, registries: {}, registryExtraction: registryRecordsToExtraction({}, profile) };
 const onlyDoc = process.argv[3] ?? null;
 

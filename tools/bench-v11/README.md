@@ -45,7 +45,7 @@ aucun chemin absolu d'une machine n'est requis.
 - `prompts-verify.json` — revérification des prompts gelés reconstruits
   (`count=100, fail=0`).
 - `sandbox/package.json` + `package-lock.json` — dépendance unique du
-  harnais : `@sentropic/graphify@0.18.0` (prompts et validation).
+  harnais : `@sentropic/engram@0.29.2` (prompts et validation).
   `sandbox/node_modules/` n'est pas versionné (voir étape 0).
 - `full/` — scripts de la chaîne complète (ci-dessous).
 - `build-v11-report.mjs` — générateur des dossiers v11 et v12 (`BENCH_REPORT=v12` pour le v12 ; tableaux, graphiques
@@ -59,11 +59,17 @@ aucun chemin absolu d'une machine n'est requis.
 Toutes les commandes depuis la racine du dépôt. Les artefacts générés
 vont sous `tools/bench-v11/full/` (ignorés par git, voir `.gitignore`).
 
-### 0. Dépendance graphify
+### 0. Dépendance engram
 
 ```bash
 cd tools/bench-v11/sandbox && npm ci && cd ../../..
 ```
+
+Les prompts gelés de v101b ont été figés avec `@sentropic/graphify@0.18.0`.
+`@sentropic/engram` n'en change que deux chaînes produit : le titre du prompt
+d'extraction et `outputs.ontology.artifact_schema`, dont dérive
+`profile_hash`. `full/frozen-profile.mjs` rétablit les valeurs gelées, donc
+l'étape 2 reconstruit toujours les prompts octet pour octet.
 
 ### 1. Corpus : télécharger les PDF du manifeste, ne garder que les textes
 
