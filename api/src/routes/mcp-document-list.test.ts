@@ -58,13 +58,17 @@ describe("reserved MCP document list GET contract", () => {
 });
 
 describe("MCP document list scope gate (deny by default)", () => {
-  function routeApp(session: unknown, overrides: { auth?: { enabled: boolean } } = {}) {
+  function routeApp(
+    session: unknown,
+    overrides: { auth?: { enabled: boolean }; db?: Database } = {},
+  ) {
     const app = new Hono();
     app.use("*", (c, next) => {
       c.set("session" as never, session as never);
       return next();
     });
     app.route("/", mcpDocumentListRoute({
+      ...(overrides.db ? { db: overrides.db } : {}),
       store: {} as ObjectStore,
       auth: overrides.auth ?? { enabled: true },
       mcpDocumentList: { enabled: true },
@@ -99,6 +103,23 @@ describe("MCP document list scope gate (deny by default)", () => {
     const res = await get(routeApp({ sub: "u", via: "exchanged", scopes: ["immo:documents:read"] }));
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "capability_unavailable" });
+  });
+
+  it("answers the generic 503 document_list_unavailable when enabled without a cursor keyring, never an unsigned cursor", async () => {
+    // MCP_DOCUMENT_LIST_ENABLED=1 (mcpDocumentList.enabled) and a db are
+    // wired, but no classification cursor keyring is provided: the service
+    // refuses before any read (requireCursorKeyring) and the route maps the
+    // failure to the generic public 503. No cursor is ever minted unsigned.
+    // In production api/src/index.ts provides the keyring to createApp,
+    // which forwards deps (incl. classification) to this route.
+    const res = await get(routeApp(
+      { sub: "u", via: "exchanged", scopes: ["immo:documents:read"] },
+      { db: {} as Database },
+    ));
+    expect(res.status).toBe(503);
+    const body = await res.json();
+    expect(body).toEqual({ error: "document_list_unavailable" });
+    expect(JSON.stringify(body)).not.toMatch(/cursor|transport_unavailable/);
   });
 
   it("never returns an unlisted error message, only fixed public codes", async () => {
