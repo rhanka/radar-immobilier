@@ -155,9 +155,10 @@ function publishedAtFromFetchedAt(fetchedAt: unknown): string | null {
 /**
  * Per-city source-host allowlist, derived from the generic PV city registry
  * (`ALL_PV_CITIES`: the index page the city's documents are collected from).
- * A document URL is exposed only when its host is that index host or a
- * subdomain of it (a leading "www." is ignored). A city absent from the
- * registry, or a document hosted elsewhere (CDN, other domain), exposes null.
+ * A document URL is exposed only when its host matches a registry host
+ * exactly (a leading "www." on either side is ignored; subdomains are NOT
+ * accepted). A city absent from the registry, or a document hosted
+ * elsewhere (subdomain, CDN, other domain), exposes null.
  */
 let cityHosts: Map<string, string[]> | undefined;
 function hostsForCity(city: string): readonly string[] {
@@ -187,8 +188,9 @@ const PUBLIC_QUERY_VALUE = /^[A-Za-z0-9._-]{1,128}$/;
 
 /**
  * Public source URL for a document of `city`, or null (allowlist): https
- * only, default port, no userinfo, host inside the city's registry hosts,
- * fragment dropped and only `PUBLIC_QUERY_PARAMS` kept.
+ * only, default port, no userinfo, host exactly equal to one of the city's
+ * registry hosts (a leading "www." ignored on either side, subdomains
+ * refused), fragment dropped and only `PUBLIC_QUERY_PARAMS` kept.
  */
 export function publicSourceUrl(raw: string | null | undefined, city: string): string | null {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > 2048 || city === "") return null;
@@ -200,8 +202,11 @@ export function publicSourceUrl(raw: string | null | undefined, city: string): s
   }
   if (url.protocol !== "https:" || url.port !== "") return null;
   if (url.username !== "" || url.password !== "") return null;
-  const host = url.hostname.toLowerCase();
-  if (!hostsForCity(city).some((base) => host === base || host.endsWith(`.${base}`))) return null;
+  // Exact host match only: registry bases already have any leading "www."
+  // stripped (hostsForCity); strip it on the candidate side too. A subdomain
+  // of a registry host (docs.<base>, deep.sub.<base>) is refused.
+  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  if (!hostsForCity(city).some((base) => host === base)) return null;
   const kept = new URLSearchParams();
   for (const [name, value] of url.searchParams) {
     if (PUBLIC_QUERY_PARAMS.has(name) && PUBLIC_QUERY_VALUE.test(value)) kept.append(name, value);

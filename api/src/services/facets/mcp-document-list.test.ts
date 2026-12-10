@@ -126,13 +126,19 @@ describe("MCP document sourceUrl exposure (allowlist)", () => {
   it.each([
     ["https://www.drummondville.ca/wp-content/uploads/2026/09/pv.pdf", "drummondville", "https://www.drummondville.ca/wp-content/uploads/2026/09/pv.pdf"],
     ["https://drummondville.ca/pv.pdf#page=2", "drummondville", "https://drummondville.ca/pv.pdf"],
-    ["https://docs.drummondville.ca/pv.pdf?X-Amz-Signature=abc&token=b&ver=1&utm_source=x", "drummondville", "https://docs.drummondville.ca/pv.pdf"],
+    ["https://www.drummondville.ca/pv.pdf?X-Amz-Signature=abc&token=b&ver=1&utm_source=x", "drummondville", "https://www.drummondville.ca/pv.pdf"],
     ["https://www.ville.lassomption.qc.ca/download.php?filename=pv20260512.pdf&token=zz", "lassomption", "https://www.ville.lassomption.qc.ca/download.php?filename=pv20260512.pdf"],
+    ["https://ville.lassomption.qc.ca/show.php?id=12345", "lassomption", "https://ville.lassomption.qc.ca/show.php?id=12345"],
   ])("keeps an https URL on the city's registry host, only allowlisted params: %s", (raw, city, expected) => {
     expect(publicSourceUrl(raw, city)).toBe(expected);
   });
   it.each([
     ["https://evil.example/pv.pdf", "drummondville"],
+    // Exact host match only: any subdomain of the registry host is refused.
+    ["https://docs.drummondville.ca/pv.pdf", "drummondville"],
+    ["https://www.docs.drummondville.ca/pv.pdf", "drummondville"],
+    ["https://deep.sub.drummondville.ca/pv.pdf", "drummondville"],
+    ["https://docs.ville.lassomption.qc.ca/download.php?filename=pv.pdf", "lassomption"],
     ["https://drummondville.ca.evil.example/pv.pdf", "drummondville"],
     ["https://notdrummondville.ca/pv.pdf", "drummondville"],
     ["https://www.drummondville.ca/pv.pdf", "unknown-city"],
