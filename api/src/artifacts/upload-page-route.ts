@@ -36,7 +36,7 @@ import { controlCacheHeaders } from "./control-cache.js";
  * the artifactId and the service refuses a cookie bound to another artifact.
  *
  * Auth/session rules mirror the control route (`control-route.ts` guard):
- * application session cookie only (MCP Bearer [REDACTED] refused), exact-Origin
+ * application session cookie only (MCP Bearer token refused), exact-Origin
  * check on writes, same-origin fetch metadata on reads, closed-by-default
  * admission reread (entry plus before every write), approved-account
  * fallback without activation. The page API additionally requires the

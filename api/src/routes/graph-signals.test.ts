@@ -1152,7 +1152,7 @@ describe("session wiring through protect (detail and by-city)", () => {
     expect(port.forViewer).toHaveBeenCalledWith("alice");
   });
 
-  it("resolves forViewer from a verified user Bearer [REDACTED] an approved account", async () => {
+  it("resolves forViewer from a verified user Bearer token and an approved account", async () => {
     const port = stubDiscarded([]);
     const { accessToken, getKey } = await makeBearerToken("bob");
     const app = authedApp({ port, bearerGetKey: getKey });
