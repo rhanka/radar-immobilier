@@ -1,16 +1,25 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
-import { expect, it } from "vitest";
-import { describeDb } from "../../src/services/facets/workspace-archive-fixture.js";
+import { describe, expect, it } from "vitest";
 import { networkFixture, networkSearch } from "./mcp-signal-search-network-fixture.js";
 
 const execute = promisify(execFile);
 const probe = process.env.DELIVERY_PROBE_SCRIPT ?? resolve("../tools/make/artefacts-delivery-probe.sh");
+/**
+ * Skip gate, not a skipped assertion: the probe runs the real script through a
+ * curl shim, so a runner image without a curl binary cannot execute it. The
+ * image keeps no /usr/bin/curl, so the shim resolves whichever curl exists.
+ */
+const realCurl = ["/usr/bin/curl", "/usr/local/bin/curl", "/bin/curl"]
+  .find((path) => existsSync(path)) ?? null;
+const noCurl = realCurl === null;
+const dbDisabled = process.env.LOT_MIGRATION_DB_TEST !== "1";
 
-describeDb("operator delivery probe over real MCP and API sockets", () => {
+describe.skipIf(dbDisabled || noCurl)("operator delivery probe over real MCP and API sockets", () => {
   it.each(["missing", "legacy", "scoped"] as const)(
     "should verify the %s workspace at the API boundary and reject invalid evidence", async (epoch) => {
       const f = await networkFixture("serving", true, epoch, true);
@@ -31,7 +40,7 @@ for arg; do
   esac
   args+=("$arg")
 done
-exec /usr/bin/curl "\${args[@]}"
+exec ${realCurl} "\${args[@]}"
 `, { mode: 0o700 });
         let sequence = 0;
         const run = async (overrides: NodeJS.ProcessEnv = {}) => {

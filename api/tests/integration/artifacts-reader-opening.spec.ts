@@ -11,6 +11,15 @@ import { createStoredReader } from "../../src/artifacts/reader-storage.js";
 import { createReaderContentApp } from "../../src/artifacts/content-serve.js";
 import { GRANT_SECRET, SESSION_SECRET, ISSUER } from "../../src/artifacts/reader-test-fixture.js";
 
+/** Lot I2: every well-formed content label 303s to the same control-origin opening. */
+function opening(response: Response) {
+  const location = new URL(response.headers.get("location")!);
+  return { path: location.origin + location.pathname,
+    origin: location.searchParams.get("origin"),
+    binding: location.searchParams.get("binding") };
+}
+const APPROVAL_PATH = "https://app.example.test/api/v1/artifacts/reader/approve";
+
 describeDb("stored reader approval and single-use exchange", () => {
   let h: Harness;
   beforeAll(async () => { h = await startHarness("l3opening", ["author-alice"]); });
@@ -58,13 +67,16 @@ describeDb("stored reader approval and single-use exchange", () => {
     expect((await request(resume.href)).status).toBe(404);
   });
 
-  it("should answer the same 404 for unknown, colliding and retired labels without leaking the kind", async () => {
+  it("should answer the same opening for unknown and colliding labels and refuse retired ones without leaking the kind", async () => {
     const f = await publishedBaskets(h), app = f.runtime();
     const unknownId = "123e4567-e89b-12d3-a456-426614174099";
     const unknown = await app.request(`https://${unknownId}.pages.example.test/__reader/start`, {
       headers: { host: `${unknownId}.pages.example.test` } });
-    expect(unknown.status).toBe(404);
-    expect(await unknown.json()).toEqual({ error: "not_found" });
+    expect(unknown.status).toBe(303);
+    // No existence check before authentication: an unknown label answers
+    // exactly like a known one, so the pre-auth response leaks nothing.
+    expect(opening(unknown)).toEqual({ path: APPROVAL_PATH,
+      origin: `https://${unknownId}.pages.example.test`, binding: expect.stringMatching(/^[0-9a-f]{64}$/) });
     // Manufacture an id collision: a release row reusing another artifact's id.
     const second = await h.control.handle("ensure", "author-alice",
       { bindingName: `collision-${f.releaseId}`, idempotencyKey: `collision-${f.releaseId}` });
@@ -76,8 +88,9 @@ describeDb("stored reader approval and single-use exchange", () => {
     try {
       const collided = await app.request(`https://${f.artifactId}.pages.example.test/__reader/start`, {
         headers: { host: `${f.artifactId}.pages.example.test` } });
-      expect(collided.status).toBe(404);
-      expect(await collided.json()).toEqual({ error: "not_found" });
+      expect(collided.status).toBe(303);
+      expect(opening(collided)).toEqual({ path: APPROVAL_PATH,
+        origin: `https://${f.artifactId}.pages.example.test`, binding: expect.stringMatching(/^[0-9a-f]{64}$/) });
     } finally {
       await h.pool.query("DELETE FROM artifacts.releases WHERE id=$1 AND artifact_id=$2", [f.artifactId, otherId]);
     }
@@ -132,7 +145,10 @@ describeDb("stored reader approval and single-use exchange", () => {
     expect(entry.headers.get("location")).toBe("/__reader/start");
     const start = await request(`https://${f.host}/__reader/start`);
     expect(start.status).toBe(303);
-    expect(start.headers.get("location")).toBe(`https://${contentHost}/__reader/start`);
+    // The label resolves AFTER authentication on the control origin; the
+    // opening no longer redirects to the version host pre-auth.
+    expect(opening(start)).toEqual({ path: APPROVAL_PATH, origin: `https://${f.host}`,
+      binding: expect.stringMatching(/^[0-9a-f]{64}$/) });
     const pinned = await request(`https://${f.releaseId}.pages.example.test/__reader/start`);
     expect(pinned.status).toBe(303);
     expect(new URL(pinned.headers.get("location")!).searchParams.get("artifactId")).toBe(f.artifactId);
