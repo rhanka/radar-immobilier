@@ -3,6 +3,7 @@ import { SIGNAL_TOOL_HANDLERS } from "./signal-tools.js";
 import { invalidateExchangedCallContext, resolveExchangedCallContext } from "./authorized-egress.js";
 import type { InvocationContext } from "./invocation-context.js";
 import { RadarSignalReadError } from "./signal-read-error.js";
+import { RadarDocumentReadError } from "./document-read-error.js";
 import { assertValidBbox } from "./raw-data.js";
 import { RAW_GEOJSON_DEFAULT_LIMIT } from "./raw-data.js";
 import type {
@@ -102,6 +103,8 @@ interface GetOpportunityDossierToolArgs {
 
 interface ListDocumentsToolArgs {
   city?: string;
+  workspaceId?: string;
+  cursor?: string;
   limit: number;
 }
 
@@ -179,8 +182,25 @@ async function listDocumentsHandler(
 ): Promise<ToolTextResult> {
   const args = rawArgs as unknown as ListDocumentsToolArgs;
   assertScope(ctx.auth, IMMO_SCOPES.documentsRead);
-  const documents = await ctx.data.listDocuments(args);
-  return jsonResult({ source: domainSource(ctx), count: documents.length, documents });
+  const callCtx = await resolveExchangedCallContext(ctx, "list_documents");
+  try {
+    const { documents, nextCursor, workspaceId } = await ctx.data.listDocuments(args, callCtx);
+    return jsonResult({
+      source: domainSource(ctx),
+      ...(workspaceId ? { workspaceId } : {}),
+      ...(args.city ? { city: args.city } : {}),
+      count: documents.length,
+      documents,
+      nextCursor,
+    });
+  } catch (error) {
+    if ((error instanceof RadarDocumentReadError &&
+      (error.upstreamStatus === 401 || error.upstreamStatus === 403)) ||
+      (error instanceof Error && error.message.startsWith("unauthenticated:"))) {
+      invalidateExchangedCallContext(ctx, callCtx.accessToken);
+    }
+    throw error;
+  }
 }
 
 async function readDocumentExcerptHandler(

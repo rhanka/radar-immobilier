@@ -1,12 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { assertScope, IMMO_SCOPES } from "./auth-context.js";
 import type { DataSourceCallContext } from "./data-source.js";
-import { EXCHANGE_REQUIRED_SCOPE, type ExchangeConfig } from "./exchange-config.js";
+import { EXCHANGE_DOCUMENTS_REQUIRED_SCOPE, EXCHANGE_REQUIRED_SCOPE, type ExchangeConfig } from "./exchange-config.js";
 import { requestTokenExchange } from "./exchange-client.js";
 import { fingerprintToken, validateExchangedToken, type ExchangeKeySource } from "./exchange-token.js";
 import { buildCacheKey, ExchangeCache, SingleFlightExchange } from "./exchange-cache.js";
 import type { InvocationContext } from "./invocation-context.js";
 export const EXCHANGE_TOOL_NAME = "search_signals";
+export const DOCUMENTS_EXCHANGE_TOOL_NAME = "list_documents";
 export interface ExchangeInput {
   readonly subjectToken: string;
   readonly subjectSub: string;
@@ -63,8 +64,10 @@ export async function resolveExchangedCallContext(
   ctx: InvocationContext,
   toolName: string,
 ): Promise<DataSourceCallContext> {
-  if (toolName !== EXCHANGE_TOOL_NAME) return {};
-  assertScope(ctx.auth, IMMO_SCOPES.search);
+  if (toolName !== EXCHANGE_TOOL_NAME && toolName !== DOCUMENTS_EXCHANGE_TOOL_NAME) return {};
+  const isDocuments = toolName === DOCUMENTS_EXCHANGE_TOOL_NAME;
+  const requiredScope = isDocuments ? EXCHANGE_DOCUMENTS_REQUIRED_SCOPE : EXCHANGE_REQUIRED_SCOPE;
+  assertScope(ctx.auth, isDocuments ? IMMO_SCOPES.documentsRead : IMMO_SCOPES.search);
   const input = inputByContext.get(ctx);
   const deps = getExchangeDeps();
   const http = isHttpTransport();
@@ -77,9 +80,9 @@ export async function resolveExchangedCallContext(
   if (input.subjectSub === deps.config.workloadSub) {
     throw new Error("exchange_service_user_refused");
   }
-  const effectiveScopes = EXCHANGE_REQUIRED_SCOPE;
-  if (!input.subjectScopes.includes(EXCHANGE_REQUIRED_SCOPE)) {
-    throw new Error("scope_denied:immo:search");
+  const effectiveScopes = requiredScope;
+  if (!input.subjectScopes.includes(requiredScope)) {
+    throw new Error(`scope_denied:${requiredScope}`);
   }
   const key = buildCacheKey({
     issuer: deps.config.issuer,
@@ -127,7 +130,7 @@ export async function resolveExchangedCallContext(
         apiAudience: deps.config.apiAudience,
         workloadSub: deps.config.workloadSub,
         workloadClientId: deps.config.workloadClientId,
-        requiredScope: EXCHANGE_REQUIRED_SCOPE,
+        requiredScope,
       },
       deps.keySource,
       Math.floor(clockMs() / 1000),

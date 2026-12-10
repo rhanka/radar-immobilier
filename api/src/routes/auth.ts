@@ -37,9 +37,9 @@ import {
 } from "../services/auth/oidc.js";
 import {
   isStrictArmingInvalid,
-  isStrictSearchRequest,
   isStrictWiringComplete,
   strictRequestPath,
+  strictRequiredScopeForRequest,
 } from "../artifacts/strict-receiver.js";
 import type { Database } from "../db/client.js";
 import { accountUsers, accountInvitations } from "../db/schema.js";
@@ -654,6 +654,23 @@ async function fetchAccountStatus(db: Database, sub: string): Promise<string | n
 }
 
 /**
+ * Session attached after an exchanged presentation is verified. The signals
+ * profile keeps the pre-existing shape byte for byte; `scopes` is set only
+ * on a profile whose scope differs from the configured signals scope (the
+ * documents route reads it as proof of its own delegated scope).
+ */
+function exchangedSession(
+  exchanged: { sub: string; scope: string },
+  profileScope: string | null,
+  signalsScope: string,
+): { sub: string; via: "exchanged"; scopes?: string[] } {
+  if (profileScope === null || profileScope === signalsScope) {
+    return { sub: exchanged.sub, via: "exchanged" };
+  }
+  return { sub: exchanged.sub, via: "exchanged", scopes: [exchanged.scope] };
+}
+
+/**
  * Session-protect middleware. When `auth.enabled` is false it is a no-op
  * (local dev / tests stay open). When enabled, every non-public route requires
  * an authenticated identity, resolved in this priority:
@@ -757,18 +774,26 @@ export function protect(
           return c.json({ error: "strict_receiver_receipt_invalid" }, 401);
         }
         try {
+          const rawPath = strictRequestPath(c.req.url) ?? "";
+          const query = new URL(c.req.url).searchParams;
+          // Each receiver profile keeps its own scope: the documents path
+          // (only when separately qualified) verifies `immo:documents:read`;
+          // every other request keeps exactly `auth.strict.requiredScope`
+          // and requests outside every profile are refused below.
+          const profileScope = strictRequiredScopeForRequest(
+            auth.strict, c.req.method, rawPath, query, c.req.header("accept"),
+          );
           const exchanged = await verifyExchangedSearchToken(bearer, {
             issuer: auth.strict.issuer,
             apiAudience: auth.strict.apiAudience,
             workloadSub: auth.strict.workloadSub,
             workloadClientId: auth.strict.workloadClientId,
-            requiredScope: auth.strict.requiredScope,
+            requiredScope: profileScope ?? auth.strict.requiredScope,
             maxLifetimeS: auth.strict.maxLifetimeS,
             getKey,
             now: nowFn(),
           });
-          const rawPath = strictRequestPath(c.req.url) ?? "";
-          if (!isStrictSearchRequest(c.req.method, rawPath, new URL(c.req.url).searchParams, c.req.header("accept"))) {
+          if (profileScope === null) {
             return c.json({ error: "delegated_scope_refused" }, 403);
           }
           if (!options.db) return c.json({ error: "unauthenticated" }, 401);
@@ -792,7 +817,7 @@ export function protect(
               );
               const retryStatus = await fetchAccountStatus(options.db, exchanged.sub);
               if (retryStatus === "approved") {
-                c.set("session" as never, { sub: exchanged.sub, via: "exchanged" } as never);
+                c.set("session" as never, exchangedSession(exchanged, profileScope, auth.strict.requiredScope) as never);
                 return next();
               }
               return c.json(
@@ -805,7 +830,7 @@ export function protect(
               403,
             );
           }
-          c.set("session" as never, { sub: exchanged.sub, via: "exchanged" } as never);
+          c.set("session" as never, exchangedSession(exchanged, profileScope, auth.strict.requiredScope) as never);
           return next();
         } catch (err) {
           if (err instanceof Error && err.message === "strict_scope_refused") {
