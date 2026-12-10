@@ -201,12 +201,18 @@ describeDb("stored reader approval and single-use exchange", () => {
       method: "POST", headers: { cookie: cookieHeader, origin, "content-type": "application/x-www-form-urlencoded" }, body,
     });
     expect((await approve("https://foreign.test")).status).toBe(403);
-    expect((await approve("https://app.example.test", "")).status).toBe(401);
+    // Lot I2 (ed177aa8b): the POST decision resolves its input through
+    // `approval()`, which yields nothing without a valid session or with a
+    // forged release; both answer the indistinct refusal (404 `not_found`).
+    const sessionless = await approve("https://app.example.test", "");
+    expect(sessionless.status).toBe(404);
+    expect(await sessionless.json()).toEqual({ error: "not_found" });
     const substituted = await request(new URL(approvalUrl).origin + new URL(approvalUrl).pathname, {
       method: "POST", headers: { cookie: appCookie, origin: "https://app.example.test",
         "content-type": "application/x-www-form-urlencoded" }, body: body.replace(f.releaseId, "forged-release"),
     });
-    expect(substituted.status).toBe(401);
+    expect(substituted.status).toBe(404);
+    expect(await substituted.json()).toEqual({ error: "not_found" });
     const confirmation = await approve("https://app.example.test");
     expect(confirmation.status).toBe(303);
     const exchangeUrl = confirmation.headers.get("location")!;
