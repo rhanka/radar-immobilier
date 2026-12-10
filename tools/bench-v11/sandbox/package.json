@@ -12,5 +12,11 @@
   "type": "commonjs",
   "dependencies": {
     "@sentropic/graphify": "^0.18.0"
+  },
+  "overrides": {
+    "@babel/core": "7.29.6",
+    "officeparser": {
+      "pdfjs-dist": "6.2.108"
+    }
   }
 }
