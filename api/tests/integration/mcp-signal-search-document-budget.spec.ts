@@ -13,7 +13,7 @@ describeDb("MCP request documentary budget across coherent retries", () => {
     const rawRef = "raw/synthetic/shared.pdf";
     await f.data.pool.query("UPDATE graph_nodes SET source_ref = $1 WHERE id = $2", [rawRef, f.signal.node.id]);
     const started = barrier(), resume = barrier();
-    const head = vi.fn(async () => { started.release(); await resume.waiting; return null; });
+    const head = vi.fn(async (_key: string, _options?: { signal?: AbortSignal }) => { started.release(); await resume.waiting; return null; });
     const store = { head } as unknown as ObjectStore;
     f.mount((sub, args) => readMcpSignalCards({ db: f.data.db, store }, sub, args));
     const beginning = Date.now();
@@ -30,7 +30,9 @@ describeDb("MCP request documentary budget across coherent retries", () => {
       expect(body.result.cards[0].label).toBe("After drift");
       expect(body.result.cards[0].docRefs).toHaveLength(2);
       expect(head).toHaveBeenCalledTimes(1);
-      expect(head).toHaveBeenCalledWith(rawRef + ".meta.json");
+      // The resolver forwards its abort options as a second argument; the
+      // resolved key is what the documentary budget must pin.
+      expect(head.mock.calls.map(([key]) => key)).toEqual([rawRef + ".meta.json"]);
       // One second accommodates request setup and PostgreSQL scheduling; a reset costs another 2s.
       expect(elapsed).toBeLessThan(DOC_ENRICHMENT_BUDGET_MS + 1_000);
       console.info("MCP_DOCUMENT_BUDGET", JSON.stringify({ elapsedMs: elapsed,
