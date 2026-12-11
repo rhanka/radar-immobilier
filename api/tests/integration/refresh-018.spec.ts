@@ -229,8 +229,10 @@ describe("refresh 0.18 real storage integration", () => {
       expect(outcomes).toHaveLength(2);
       expect(outcomes.find(({ status }) => status === "refused")).toMatchObject({
         pageCount: 2, attempts: 3, failureReason: "transport", skippedFallback: 1 });
+      // The restarted run tries the primary first (quota), then the fallback
+      // serves: two attempts, the primary refusal recorded as the reason.
       expect(outcomes.find(({ status }) => status === "accepted")).toMatchObject({
-        pageCount: 2, attempts: 1, failureReason: null, skippedFallback: 1 });
+        pageCount: 2, attempts: 2, failureReason: "quota", skippedFallback: 1 });
       expect(state.documentModels[fx.sha].at(-1)).toMatchObject({
         modelUsed: { model: "gpt-6-astra" }, status: "completed", fallbackReason: "quota",
       });
