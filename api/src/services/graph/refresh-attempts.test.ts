@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parseRefreshMaximumAttempts, refreshAccountLogFields } from "./refresh-attempts.js";
+import { parseRefreshMaximumAttempts, refreshAccountLogFields,
+  refreshAccountServedLogFields } from "./refresh-attempts.js";
 
 describe("parseRefreshMaximumAttempts", () => {
   it("should default to 2 when unset or blank", () => {
@@ -27,5 +28,16 @@ describe("refreshAccountLogFields", () => {
     expect(refreshAccountLogFields({ providerId: "muse", modelId: "m" })).toEqual({ providerId: "muse", modelId: "m" });
     expect(refreshAccountLogFields({ providerId: "muse", modelId: "m", auth: { accountId: null } }))
       .toEqual({ providerId: "muse", modelId: "m" });
+  });
+});
+
+describe("refreshAccountServedLogFields", () => {
+  it("should log the route and the opaque account id only", () => {
+    const fields = refreshAccountServedLogFields({ provider: "cloud-code", model: "gemini-3.8-flash" },
+      { type: "account-served", accountId: "acct-secondary", accountLabel: "someone@example.org",
+        accessToken: "secret-token", metadata: { email: "someone@example.org" } } as never);
+    expect(fields).toEqual({ provider: "cloud-code", model: "gemini-3.8-flash", accountId: "acct-secondary" });
+    expect(Object.keys(fields)).toEqual(["provider", "model", "accountId"]);
+    expect(JSON.stringify(fields)).not.toMatch(/@|secret|token/);
   });
 });
