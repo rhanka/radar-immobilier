@@ -139,8 +139,8 @@ spec:
                 - { name: REFRESH_PROVIDER, value: "openai" }
                 - { name: REFRESH_MODEL, value: "gpt-6.2-astra" }
                 - { name: REFRESH_REASONING_EFFORT, value: "low" }
-                - { name: REFRESH_FALLBACK_PROVIDER, value: "gemini" }
-                - { name: REFRESH_FALLBACK_MODEL, value: "gemini-4-hydrogen" }
+                - { name: REFRESH_FALLBACK_PROVIDER, value: "openai" }
+                - { name: REFRESH_FALLBACK_MODEL, value: "gpt-6.2-astra" }
                 - { name: REFRESH_FALLBACK_REASONING_EFFORT, value: "low" }
                 - { name: SENTROPIC_LLM_MESH_KEYRING_DIR, value: "/keyring/runtime" }
                 - name: REFRESH_PRINCIPAL_REF

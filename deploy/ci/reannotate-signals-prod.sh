@@ -12,8 +12,8 @@ SINCE_DAYS="${REANNOTATION_SINCE_DAYS:-30}"
 TEMPLATE_PATH="${TEMPLATE_PATH:-$ROOT/deploy/ci/reannotate-signals-prod.tmpl.yaml}"
 WAIT_SECONDS="${REANNOTATION_WAIT_SECONDS:-19800}"
 POLL_SECONDS="${REANNOTATION_POLL_SECONDS:-15}"
-FALLBACK_MAX_DOCUMENTS="${REFRESH_FALLBACK_MAX_DOCUMENTS-10}"
-FALLBACK_CONCURRENCY="${REFRESH_FALLBACK_CONCURRENCY-1}"
+FALLBACK_MAX_DOCUMENTS="${REFRESH_FALLBACK_MAX_DOCUMENTS-300}"
+FALLBACK_CONCURRENCY="${REFRESH_FALLBACK_CONCURRENCY-2}"
 
 [[ "$NAMESPACE" == "radar-immobilier" ]] \
   || { echo "::error::Refusing non-prod namespace '${NAMESPACE}'" >&2; exit 1; }
@@ -65,7 +65,7 @@ logs_file="$WORK/job.log"
 
 "$KUBECTL" -n "$NAMESPACE" create job "$JOB_NAME" --from=cronjob/radar-refresh-pv --dry-run=client -o json > "$base_json"
 
-# Fail closed unless CronJob/radar-refresh-pv already carries two-step B+C + Astra 6.2 low + Gemini 4 Hydrogen low fallback + Hydrogen fallback cap (10 documents / 1 concurrent).
+# Fail closed unless CronJob/radar-refresh-pv already carries two-step B+C + Astra 6.2 low primary and Astra 6.2 low fallback + fallback cap (300 documents / 2 concurrent).
 jq -e '
   (.spec.template.spec.containers | map(select(.name == "refresh-pv")) | .[0].env // []) as $env |
   def val($k): ($env | map(select(.name == $k)) | .[0].value // "");
@@ -74,13 +74,13 @@ jq -e '
   and val("REFRESH_CLASSIFY_PROVIDER") == "openai"
   and val("REFRESH_CLASSIFY_MODEL") == "gpt-6.2-astra"
   and val("REFRESH_CLASSIFY_REASONING_EFFORT") == "low"
-  and val("REFRESH_CLASSIFY_FALLBACK_PROVIDER") == "gemini"
-  and val("REFRESH_CLASSIFY_FALLBACK_MODEL") == "gemini-4-hydrogen"
+  and val("REFRESH_CLASSIFY_FALLBACK_PROVIDER") == "openai"
+  and val("REFRESH_CLASSIFY_FALLBACK_MODEL") == "gpt-6.2-astra"
   and val("REFRESH_CLASSIFY_FALLBACK_REASONING_EFFORT") == "low"
-  and val("REFRESH_FALLBACK_MAX_DOCUMENTS") == "10"
-  and val("REFRESH_FALLBACK_CONCURRENCY") == "1"
+  and val("REFRESH_FALLBACK_MAX_DOCUMENTS") == "300"
+  and val("REFRESH_FALLBACK_CONCURRENCY") == "2"
 ' "$base_json" >/dev/null || {
-  echo "::error title=CronJob contract mismatch::CronJob/radar-refresh-pv in ${NAMESPACE} must run REFRESH_CLASSIFY_MODE=two-step, REFRESH_SINGLE_PASS=0, openai/gpt-6.2-astra/low primary, gemini/gemini-4-hydrogen/low fallback, and REFRESH_FALLBACK_MAX_DOCUMENTS=10 / REFRESH_FALLBACK_CONCURRENCY=1 before prod reannotation." >&2
+  echo "::error title=CronJob contract mismatch::CronJob/radar-refresh-pv in ${NAMESPACE} must run REFRESH_CLASSIFY_MODE=two-step, REFRESH_SINGLE_PASS=0, openai/gpt-6.2-astra/low primary, openai/gpt-6.2-astra/low fallback, and REFRESH_FALLBACK_MAX_DOCUMENTS=300 / REFRESH_FALLBACK_CONCURRENCY=2 before prod reannotation." >&2
   exit 1
 }
 
