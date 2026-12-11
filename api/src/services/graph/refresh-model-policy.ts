@@ -147,6 +147,8 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
     throw new Error("Refresh primary quality attempts must be positive");
   }
   let circuitOpen = false;
+  // The primary is out for the cycle: forced off, or its quota circuit is open.
+  const primaryUnavailable = () => options.forceFallback || circuitOpen;
   const documents = new Map<string, {
     reason?: RefreshFallbackReason; counted: boolean; terminal?: boolean; attempts: number; primaryQualityCalls: number;
   }>();
@@ -212,11 +214,13 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
       options.signal?.throwIfAborted();
       return output;
     },
+    // A dry fallback stops only the fallback route while the primary still
+    // serves: the cycle-level halt needs BOTH routes out.
     fallbackQuotaExhausted() {
-      return consecutiveFallbackQuota >= REFRESH_QUOTA_THRESHOLD;
+      return primaryUnavailable() && consecutiveFallbackQuota >= REFRESH_QUOTA_THRESHOLD;
     },
     fallbackUnroutable() {
-      return consecutiveFallbackNoRoute >= REFRESH_QUOTA_THRESHOLD;
+      return primaryUnavailable() && consecutiveFallbackNoRoute >= REFRESH_QUOTA_THRESHOLD;
     },
     fallbackCapDefers(docSha, fallbackUnit) {
       if (!options.fallbackGate) return false;
@@ -239,13 +243,13 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
     },
     restoreDocument(docSha, receipts) {
       const extractionReceipts = receipts.filter((receipt) => receipt.transition !== "verification");
-      const primaryQualityCalls = extractionReceipts.filter((receipt) => receipt.modelUsed?.provider === options.primary.provider
-        && receipt.modelUsed.model === options.primary.model && receipt.status === "quality-refused").length;
-      const reason = extractionReceipts.find((receipt) => receipt.fallbackReason)?.fallbackReason
-        ?? extractionReceipts.find((receipt) => receipt.status === "failed")?.failureReason
-        ?? (primaryQualityCalls >= options.primaryQualityAttempts ? "quality" : undefined);
-      documents.set(docSha, { ...(reason ? { reason } : {}), counted: reason !== undefined,
-        terminal: extractionReceipts.some((receipt) => receipt.terminalFailure), attempts: receipts.length, primaryQualityCalls });
+      // Replay: stored history (earlier fallback, failures, quality refusals)
+      // must NOT skip the primary. Whether Astra or the fallback is available
+      // is unknown in a new cycle, so the document tries the primary first
+      // and falls through to the fallback inside this cycle. The quality
+      // budget (primaryQualityAttempts) is counted per cycle, not restored.
+      documents.set(docSha, { counted: false,
+        terminal: extractionReceipts.some((receipt) => receipt.terminalFailure), attempts: receipts.length, primaryQualityCalls: 0 });
     },
     forDocument(docSha, record, signal, fallbackUnit) {
       const requestSignal = AbortSignal.any([...(options.signal ? [options.signal] : []), ...(signal ? [signal] : [])]);
