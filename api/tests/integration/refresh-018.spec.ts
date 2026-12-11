@@ -137,7 +137,9 @@ describe("refresh 0.18 real storage integration", () => {
         const repeated = await db.select().from(refreshDocumentOutcomes).where(eq(refreshDocumentOutcomes.cycleId, cycleId));
         expect(repeated).toHaveLength(outcome === "accepted" ? 1 : 2);
         expect(repeated.find(({ id }) => id === rows[0]!.id)).toEqual(rows[0]);
-        if (outcome !== "accepted") expect(repeated.find(({ id }) => id !== rows[0]!.id)?.attempts).toBe(1);
+        // Replay tries the primary first again (owner rule 2026-12-10), so the
+        // retried refusal spends the same attempts as the first run.
+        if (outcome !== "accepted") expect(repeated.find(({ id }) => id !== rows[0]!.id)?.attempts).toBe(outcome === "quality" ? 3 : 2);
       } finally { await clean(city); }
     }, 60_000);
 
@@ -220,14 +222,17 @@ describe("refresh 0.18 real storage integration", () => {
       const state = JSON.parse(new TextDecoder().decode(await store.get(result.stateKey)));
       expect(Object.keys(state.completedChunks)).toHaveLength(2);
       expect(state.reservedCalls).toBe(9);
-      expect(primaryCalls).toBe(1);
+      // The restart replays the document: the primary is tried once more first.
+      expect(primaryCalls).toBe(2);
       expect(fallbackCalls).toBe(3);
       const outcomes = await db.select().from(refreshDocumentOutcomes).where(eq(refreshDocumentOutcomes.citySlug, city));
       expect(outcomes).toHaveLength(2);
       expect(outcomes.find(({ status }) => status === "refused")).toMatchObject({
         pageCount: 2, attempts: 3, failureReason: "transport", skippedFallback: 1 });
+      // The restarted run tries the primary first (quota), then the fallback
+      // serves: two attempts, the primary refusal recorded as the reason.
       expect(outcomes.find(({ status }) => status === "accepted")).toMatchObject({
-        pageCount: 2, attempts: 1, failureReason: null, skippedFallback: 1 });
+        pageCount: 2, attempts: 2, failureReason: "quota", skippedFallback: 1 });
       expect(state.documentModels[fx.sha].at(-1)).toMatchObject({
         modelUsed: { model: "gpt-6-astra" }, status: "completed", fallbackReason: "quota",
       });

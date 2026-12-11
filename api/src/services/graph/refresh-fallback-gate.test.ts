@@ -303,7 +303,7 @@ describe("refresh model policy with a fallback gate", () => {
     expect(run.calls).toHaveLength(before);
   });
 
-  it("should pre-defer under forced fallback and for a restored fallback affinity", async () => {
+  it("should pre-defer under forced fallback only, not for a restored fallback history", async () => {
     const forced = policyFixture({ gate: createRefreshFallbackGate({ maxDocuments: 1 }), forceFallback: true });
     expect(forced.policy.fallbackCapDefers("a")).toBe(false);
     await forced.generate("a");
@@ -314,7 +314,8 @@ describe("refresh model policy with a fallback gate", () => {
     gate.admit("other");
     resumed.policy.restoreDocument("restored", [{ modelUsed: primary, status: "failed", attempt: 1,
       transition: "primary", failureReason: "quota", latencyMs: 1 }]);
-    expect(resumed.policy.fallbackCapDefers("restored")).toBe(true);
+    // Replay: stored fallback history no longer sends the document straight to the fallback.
+    expect(resumed.policy.fallbackCapDefers("restored")).toBe(false);
     // A document restored WITHOUT a fallback affinity still belongs to the primary.
     resumed.policy.restoreDocument("clean", []);
     expect(resumed.policy.fallbackCapDefers("clean")).toBe(false);
