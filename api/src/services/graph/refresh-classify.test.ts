@@ -114,6 +114,38 @@ describe("post-publication classification isolation", () => {
     }));
   });
 
+  it("should keep retrying classification while only the fallback is unroutable, and stop when both routes are out", async () => {
+    const noRoute = Object.assign(new Error("No eligible route"), { name: "RoutePlanError", code: "no-route" });
+    const drive = async (primaryWorks: boolean) => {
+      const config = refreshClassifyConfig({ REFRESH_CLASSIFY_RETRY_LIMIT: "5" });
+      const models = createRefreshModelPolicy({ ...config, timeoutMs: 1000, primaryQualityAttempts: 1, forceFallback: false,
+        createClient: (model) => ({ mode: "mesh", provider: model.provider, model: model.model,
+          async generateJson(request) {
+            if (model.model === config.primary.model && primaryWorks) {
+              await request.validateResponse?.("bad");
+            }
+            throw model.model === config.primary.model ? Object.assign(new Error("quota"), { status: 429 }) : noRoute;
+          } }) });
+      for (const id of ["a", "b", "c"]) {
+        await models.forDocument(id, async () => {}).generateJson({ prompt: "p", schema: "{}",
+          validateResponse: () => { throw new Error("Invalid"); } }).catch(() => undefined);
+      }
+      return { config, models };
+    };
+    for (const [primaryWorks, expectedHalt] of [[true, false], [false, true]] as const) {
+      vi.clearAllMocks();
+      retryRepository.list.mockResolvedValue([]);
+      const { config, models } = await drive(primaryWorks);
+      expect(models.fallbackUnroutable()).toBe(expectedHalt);
+      await retryUnclassifiedRefreshSignals({
+        classification: { ...config, models, prompt: { id: "v2", sha256: "a".repeat(64), text: "v2" } },
+        db: {} as RunPvRefreshOptions["db"], citySlug: "city", pipelineRunId: "run-halt",
+        now: new Date("2026-11-20T17:00:00Z"), onNote: vi.fn(),
+      });
+      expect(retryScope).toHaveBeenCalledTimes(expectedHalt ? 0 : 1);
+    }
+  });
+
   it("should leave the acts of a document over the fallback cap unclassified, with no fallback call", async () => {
     vi.clearAllMocks();
     const onNote = vi.fn();
