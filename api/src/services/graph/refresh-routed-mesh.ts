@@ -168,6 +168,11 @@ class MeshResponseValidationFailure extends Error {
   }
 }
 
+/** The caller sees the validator's own error, as on the legacy path. */
+function unwrapValidationFailure(error: unknown): unknown {
+  return error instanceof MeshResponseValidationFailure ? error.validationError : error;
+}
+
 class MeshRequestCancellation extends Error {
   constructor(readonly reason: unknown) {
     super("Refresh mesh request was cancelled", { cause: reason });
@@ -245,10 +250,10 @@ export function createRefreshRoutedMesh(options: CreateRefreshRoutedMeshOptions)
         case "provider-failure":
           // No eligible account of this exact route group could serve: the
           // existing provider-fallback policy owns the other provider.
-          throw outcome.error;
+          throw unwrapValidationFailure(outcome.error);
         case "terminal":
           // Cancelled, committed, refused or unclassified: fail closed.
-          throw outcome.error;
+          throw unwrapValidationFailure(outcome.error);
         case "legacy":
           break;
       }
