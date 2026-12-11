@@ -525,7 +525,7 @@ describe("refresh priority account executor", () => {
       throw new Error("unreachable");
     });
     await expect(priorityMesh(planner).generateValidated(request, () => { throw failure; }))
-      .rejects.toMatchObject({ name: "MeshResponseValidationFailure", cause: failure });
+      .rejects.toBe(failure);
     expect(captured).toHaveLength(1);
   });
 });
