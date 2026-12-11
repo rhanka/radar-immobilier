@@ -33,6 +33,6 @@ spec:
               value: "${PIPELINE_RUN_ID}"
             # Owner decision 2026-12-04: Hydrogen fallback capped (10 documents per run, 1 at a time).
             - name: REFRESH_FALLBACK_MAX_DOCUMENTS
-              value: "${REFRESH_FALLBACK_MAX_DOCUMENTS:-300}"
+              value: "${REFRESH_FALLBACK_MAX_DOCUMENTS:-10}"
             - name: REFRESH_FALLBACK_CONCURRENCY
-              value: "${REFRESH_FALLBACK_CONCURRENCY:-2}"
+              value: "${REFRESH_FALLBACK_CONCURRENCY:-1}"

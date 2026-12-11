@@ -22,9 +22,7 @@
 #     pour le repli, du 04/12/2026) :
 #     détection B et classement C (two-step) sur `openai / gpt-6.2-astra / low`,
 #     vérification B sur `gemini / gemini-3.8-flash / low` (route CP+), repli
-#     B et C sur `openai / gpt-6.2-astra / low` (décision owner du 10/12/2026 :
-#     Hydrogen sans quota, plafond de repli 300 documents, concurrence 2) —
-#     identiques en préprod et prod ;
+#     B et C sur `gemini / gemini-4-hydrogen / low` — identiques en préprod et prod ;
 #   - `activeDeadlineSeconds: 19800` (5 h 30) et
 #     `REFRESH_SWEEP_DEADLINE_MS: 18900000` (5 h 15), pour que le balayage
 #     s'arrête de lui-même, curseur écrit, avant le SIGTERM du contrôleur ;
@@ -51,7 +49,7 @@
 #      plus proches (incident 2026-10-09 : même minute, même nœud, course à
 #      l'attachement des PVC keyring RWO).
 # Aucune autre divergence (notamment modèles, efforts, vérification et repli
-# Astra) n'est autorisée ; tout autre écart fait rougir la CI.
+# Gemini 4 Hydrogen) n'est autorisée ; tout autre écart fait rougir la CI.
 #
 # Le gardien `radar-refresh-pending-watchdog` (../34-refresh-pending-watchdog.yaml)
 # est rendu ici comme en préproduction : un pod de passage encore Pending 15 min
