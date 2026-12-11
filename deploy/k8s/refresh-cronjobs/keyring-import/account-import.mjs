@@ -6,9 +6,16 @@
 //   node account-import.mjs <transport> <runtime-dir> <import-dir>
 //
 // <transport> is `codex` (target openai), `cloud-code` (target gemini) or `muse` (target muse).
-// Every runtime account of the SAME transport and owner scope is replaced
-// (public record, envelope and owner claim deleted, index entry dropped), so a
-// re-authorization never leaves a stale, unroutable account behind. Accounts of
+// Priority (higher wins; Muse 1 = 100, secondary = 50): an explicit integer is written
+// into the account record; otherwise a re-import keeps the priority already stored on
+// the runtime for that accountId (a credential update never resets it); a new account
+// keeps the priority of its source record. Deletion is never done here; a removal
+// tombstone on the runtime refuses the import.
+//
+// The account is ADDED (upsert by accountId): the same accountId is updated in
+// place (re-authorization of one login), every OTHER runtime account of the same
+// transport is kept untouched, so several accounts of one transport can coexist
+// (e.g. two Muse logins, the second one a fallback of the first). Accounts of
 // any OTHER transport are left byte-for-byte untouched: their credentials were
 // refreshed on the PVC and are newer than any copy in the owner keyring.
 
@@ -32,14 +39,18 @@ async function readPublic(keyring, accountId) {
 }
 
 /**
- * @param {{ transport: string, source: KeyringLike, runtime: KeyringLike, ownerScopeRef: string }} input
+ * @param {{ priority?: number | null, transport: string, source: KeyringLike, runtime: KeyringLike, ownerScopeRef: string }} input
  * @typedef {{ getSecret(key: string): Promise<string | null | undefined>,
  *   setSecret(key: string, value: string): Promise<void>, deleteSecret(key: string): Promise<void> }} KeyringLike
  */
-export async function importAccount({ transport, source, runtime, ownerScopeRef }) {
+export async function importAccount({ transport, source, runtime, ownerScopeRef, priority }) {
   const target = IMPORT_TRANSPORTS[transport];
   if (!target) throw new Error(`unsupported import transport: ${transport}`);
   if (!ownerScopeRef) throw new Error("runtime owner scope is required");
+  const explicitPriority = priority ?? null;
+  if (explicitPriority !== null && !Number.isSafeInteger(explicitPriority)) {
+    throw new Error("priority must be a safe integer");
+  }
 
   const imported = [];
   for (const accountId of await readIndex(source, "source")) {
@@ -62,28 +73,39 @@ export async function importAccount({ transport, source, runtime, ownerScopeRef 
   }
 
   const runtimeIndex = await readIndex(runtime, "runtime");
-  const replaced = [];
+  // Same accountId only: updated in place below. Other accounts are never touched.
+  const replaced = runtimeIndex.includes(account.accountId) ? [account.accountId] : [];
+  // Other accounts of the same transport and owner scope that stay as they are.
+  let kept = 0;
   for (const accountId of runtimeIndex) {
     if (accountId === account.accountId) continue;
     const record = await readPublic(runtime, accountId);
     if (record?.parsed.account?.transportProviderId !== transport) continue;
     if (record.parsed.account?.ownerScopeRef !== ownerScopeRef) continue;
-    replaced.push(accountId);
+    kept += 1;
   }
 
-  // Write the new account first: an interruption leaves an extra account, never none.
+  // Explicit priority wins; else keep the runtime's stored priority; else the source's.
+  let publicRecord = account.publicRecord;
+  const existing = await readPublic(runtime, account.accountId);
+  const stored = existing?.parsed.account?.priority;
+  const effective = explicitPriority ?? (typeof stored === "number" ? stored : undefined);
+  if (effective !== undefined) {
+    const parsed = JSON.parse(publicRecord);
+    parsed.account = { ...parsed.account, priority: effective };
+    publicRecord = JSON.stringify(parsed);
+  }
+
+  // Overwrite in place; an interruption leaves the old or the new record, never none.
   await runtime.setSecret(recordKey(account.accountId, "envelope"), account.envelope);
   if (account.owner) await runtime.setSecret(recordKey(account.accountId, "owner"), account.owner);
-  await runtime.setSecret(recordKey(account.accountId, "public"), account.publicRecord);
-  const nextIndex = [...new Set([...runtimeIndex.filter((id) => !replaced.includes(id)), account.accountId])];
+  await runtime.setSecret(recordKey(account.accountId, "public"), publicRecord);
+  const nextIndex = [...new Set([...runtimeIndex, account.accountId])];
   await runtime.setSecret(ACCOUNT_INDEX_KEY, JSON.stringify(nextIndex));
-  for (const accountId of replaced) {
-    for (const kind of ["public", "envelope", "owner"]) await runtime.deleteSecret(recordKey(accountId, kind));
-  }
 
   const pseudonym = (accountId) => `acct-${createHash("sha256").update(accountId).digest("hex").slice(0, 10)}`;
   return { status: "imported", transport, account: pseudonym(account.accountId),
-    replaced: replaced.map(pseudonym), accounts: nextIndex.length };
+    replaced: replaced.map(pseudonym), priority: effective ?? null, kept, accounts: nextIndex.length };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -95,6 +117,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const result = await importAccount({ transport,
     source: new EncryptedFileKeyring(importDirectory),
     runtime: new EncryptedFileKeyring(runtimeDirectory),
-    ownerScopeRef: process.env.REFRESH_OWNER_SCOPE_REF ?? "" });
+    ownerScopeRef: process.env.REFRESH_OWNER_SCOPE_REF ?? "",
+    ...(process.env.IMPORT_PRIORITY?.trim() ? { priority: Number(process.env.IMPORT_PRIORITY) } : {}) });
   console.log(JSON.stringify(result));
 }

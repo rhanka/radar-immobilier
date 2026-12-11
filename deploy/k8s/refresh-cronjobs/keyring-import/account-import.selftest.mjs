@@ -20,10 +20,11 @@ function memoryKeyring(entries = {}) {
   };
 }
 
-function account(accountId, transportProviderId, targetProviderId, { owner = OWNER, secret = `${accountId}-token` } = {}) {
+function account(accountId, transportProviderId, targetProviderId, { owner = OWNER, secret = `${accountId}-token`, priority } = {}) {
   return {
     [`sentropic-llm-mesh:${accountId}:public`]: JSON.stringify({ accountId,
-      account: { accountId, transportProviderId, targetProviderId, ownerScopeRef: owner } }),
+      account: { accountId, transportProviderId, targetProviderId, ownerScopeRef: owner,
+        ...(priority === undefined ? {} : { priority }) } }),
     [`sentropic-llm-mesh:${accountId}:envelope`]: JSON.stringify({ sealed: secret }),
     [`sentropic-llm-mesh:${accountId}:owner`]: JSON.stringify({ v: 1, accountId, ownerScopeRef: owner }),
   };
@@ -31,27 +32,27 @@ function account(accountId, transportProviderId, targetProviderId, { owner = OWN
 
 const index = (...ids) => ({ [ACCOUNT_INDEX_KEY]: JSON.stringify(ids) });
 
-test("re-authorized cloud-code account replaces the stale one and keeps refreshed Codex untouched", async () => {
+test("a second cloud-code account is added next to the first and refreshed Codex stays untouched", async () => {
   const runtime = memoryKeyring({ ...index("codex-1", "cc-old"),
     ...account("codex-1", "codex", "openai", { secret: "codex-refreshed-on-pvc" }),
-    ...account("cc-old", "cloud-code", "gemini") });
+    ...account("cc-old", "cloud-code", "gemini", { secret: "cc-old-live" }) });
   const source = memoryKeyring({ ...index("codex-1", "cc-new"),
     ...account("codex-1", "codex", "openai", { secret: "codex-stale-owner-copy" }),
     ...account("cc-new", "cloud-code", "gemini") });
   const codexBefore = runtime.store.get("sentropic-llm-mesh:codex-1:envelope");
+  const oldBefore = Object.fromEntries([...runtime.store].filter(([k]) => k.includes(":cc-old:")));
 
   const result = await importAccount({ transport: "cloud-code", source, runtime, ownerScopeRef: OWNER });
 
-  assert.deepEqual(JSON.parse(runtime.store.get(ACCOUNT_INDEX_KEY)), ["codex-1", "cc-new"]);
+  assert.deepEqual(JSON.parse(runtime.store.get(ACCOUNT_INDEX_KEY)), ["codex-1", "cc-old", "cc-new"]);
   assert.equal(runtime.store.get("sentropic-llm-mesh:codex-1:envelope"), codexBefore);
   assert.equal(runtime.store.get("sentropic-llm-mesh:cc-new:envelope"), source.store.get("sentropic-llm-mesh:cc-new:envelope"));
   assert.ok(runtime.store.has("sentropic-llm-mesh:cc-new:owner"));
-  for (const kind of ["public", "envelope", "owner"]) {
-    assert.equal(runtime.store.has(`sentropic-llm-mesh:cc-old:${kind}`), false, `stale ${kind} removed`);
-  }
+  assert.deepEqual(Object.fromEntries([...runtime.store].filter(([k]) => k.includes(":cc-old:"))), oldBefore);
   assert.equal(result.transport, "cloud-code");
-  assert.equal(result.replaced.length, 1);
-  assert.equal(result.accounts, 2);
+  assert.deepEqual(result.replaced, []);
+  assert.equal(result.kept, 1);
+  assert.equal(result.accounts, 3);
   assert.doesNotMatch(JSON.stringify(result), /cc-new|cc-old|token/);
 });
 
@@ -61,7 +62,34 @@ test("re-importing the same account id overwrites it without duplicating the ind
   const result = await importAccount({ transport: "cloud-code", source, runtime, ownerScopeRef: OWNER });
   assert.deepEqual(JSON.parse(runtime.store.get(ACCOUNT_INDEX_KEY)), ["cc-1"]);
   assert.match(runtime.store.get("sentropic-llm-mesh:cc-1:envelope"), /fresh/);
+  assert.equal(result.replaced.length, 1);
+  assert.equal(result.kept, 0);
+});
+
+test("re-importing one id updates it in place and keeps a sibling of the same transport", async () => {
+  const runtime = memoryKeyring({ ...index("muse-1", "muse-2"),
+    ...account("muse-1", "muse", "muse", { secret: "expired" }), ...account("muse-2", "muse", "muse", { secret: "sibling-live" }) });
+  const source = memoryKeyring({ ...index("muse-1"), ...account("muse-1", "muse", "muse", { secret: "fresh" }) });
+  const siblingBefore = Object.fromEntries([...runtime.store].filter(([k]) => k.includes(":muse-2:")));
+  const result = await importAccount({ transport: "muse", source, runtime, ownerScopeRef: OWNER });
+  assert.deepEqual(JSON.parse(runtime.store.get(ACCOUNT_INDEX_KEY)), ["muse-1", "muse-2"]);
+  assert.match(runtime.store.get("sentropic-llm-mesh:muse-1:envelope"), /fresh/);
+  assert.deepEqual(Object.fromEntries([...runtime.store].filter(([k]) => k.includes(":muse-2:"))), siblingBefore);
+  assert.equal(result.replaced.length, 1);
+  assert.equal(result.kept, 1);
+});
+
+test("a second Muse account is added beside the first and other transports stay untouched", async () => {
+  const runtime = memoryKeyring({ ...index("muse-1", "codex-1"),
+    ...account("muse-1", "muse", "muse", { secret: "muse-1-live" }), ...account("codex-1", "codex", "openai") });
+  const source = memoryKeyring({ ...index("muse-2"), ...account("muse-2", "muse", "muse") });
+  const before = Object.fromEntries([...runtime.store].filter(([k]) => !k.endsWith(":index")));
+  const result = await importAccount({ transport: "muse", source, runtime, ownerScopeRef: OWNER });
+  assert.deepEqual(JSON.parse(runtime.store.get(ACCOUNT_INDEX_KEY)), ["muse-1", "codex-1", "muse-2"]);
+  for (const [k, v] of Object.entries(before)) assert.equal(runtime.store.get(k), v, k);
   assert.deepEqual(result.replaced, []);
+  assert.equal(result.kept, 1);
+  assert.equal(result.accounts, 3);
 });
 
 test("codex transport keeps its previous behaviour and leaves cloud-code untouched", async () => {
@@ -72,10 +100,11 @@ test("codex transport keeps its previous behaviour and leaves cloud-code untouch
   assert.ok(runtime.store.has("sentropic-llm-mesh:cc-1:envelope"));
 });
 
-test("an account of another owner scope in the runtime is never replaced", async () => {
+test("an account of another owner scope in the runtime is never replaced nor counted as kept", async () => {
   const runtime = memoryKeyring({ ...index("cc-other"), ...account("cc-other", "cloud-code", "gemini", { owner: "someone-else" }) });
   const source = memoryKeyring({ ...index("cc-new"), ...account("cc-new", "cloud-code", "gemini") });
-  await importAccount({ transport: "cloud-code", source, runtime, ownerScopeRef: OWNER });
+  const result = await importAccount({ transport: "cloud-code", source, runtime, ownerScopeRef: OWNER });
+  assert.equal(result.kept, 0);
   assert.deepEqual(JSON.parse(runtime.store.get(ACCOUNT_INDEX_KEY)), ["cc-other", "cc-new"]);
   assert.ok(runtime.store.has("sentropic-llm-mesh:cc-other:public"));
 });
@@ -107,7 +136,7 @@ test("picks the owner's account out of a shared owner keyring holding other owne
     ...account("cc-foreign", "cloud-code", "gemini", { owner: "another-project" }),
     ...account("cc-new", "cloud-code", "gemini") });
   await importAccount({ transport: "cloud-code", source, runtime, ownerScopeRef: OWNER });
-  assert.deepEqual(JSON.parse(runtime.store.get(ACCOUNT_INDEX_KEY)), ["cc-new"]);
+  assert.deepEqual(JSON.parse(runtime.store.get(ACCOUNT_INDEX_KEY)), ["cc-old", "cc-new"]);
   assert.equal(runtime.store.has("sentropic-llm-mesh:cc-foreign:public"), false);
 });
 
@@ -137,4 +166,55 @@ test("refuses an account that carries a removal tombstone in the runtime", async
   const source = memoryKeyring({ ...index("cc-new"), ...account("cc-new", "cloud-code", "gemini") });
   await assert.rejects(importAccount({ transport: "cloud-code", source, runtime, ownerScopeRef: OWNER }), /removed/);
   console.log("account-import selftest: ok");
+});
+
+const priorityOf = (keyring, id) => JSON.parse(keyring.store.get(`sentropic-llm-mesh:${id}:public`)).account.priority;
+
+test("a credential update keeps the priority stored on the runtime", async () => {
+  const runtime = memoryKeyring({ ...index("muse-1", "muse-2"),
+    ...account("muse-1", "muse", "muse", { priority: 100, secret: "old" }), ...account("muse-2", "muse", "muse", { priority: 50 }) });
+  const source = memoryKeyring({ ...index("muse-1"), ...account("muse-1", "muse", "muse", { secret: "fresh" }) });
+  const result = await importAccount({ transport: "muse", source, runtime, ownerScopeRef: OWNER });
+  assert.equal(priorityOf(runtime, "muse-1"), 100);
+  assert.equal(priorityOf(runtime, "muse-2"), 50);
+  assert.match(runtime.store.get("sentropic-llm-mesh:muse-1:envelope"), /fresh/);
+  assert.equal(result.priority, 100);
+});
+
+test("an explicit priority is written for a new account and overrides a stored one", async () => {
+  const runtime = memoryKeyring({ ...index("muse-1"), ...account("muse-1", "muse", "muse", { priority: 100 }) });
+  const second = memoryKeyring({ ...index("muse-2"), ...account("muse-2", "muse", "muse") });
+  await importAccount({ transport: "muse", source: second, runtime, ownerScopeRef: OWNER, priority: 50 });
+  assert.equal(priorityOf(runtime, "muse-2"), 50);
+  assert.equal(priorityOf(runtime, "muse-1"), 100);
+  const again = memoryKeyring({ ...index("muse-2"), ...account("muse-2", "muse", "muse") });
+  await importAccount({ transport: "muse", source: again, runtime, ownerScopeRef: OWNER, priority: 70 });
+  assert.equal(priorityOf(runtime, "muse-2"), 70);
+});
+
+test("without any priority the source record is imported as is", async () => {
+  const runtime = memoryKeyring({ ...index() });
+  const source = memoryKeyring({ ...index("muse-1"), ...account("muse-1", "muse", "muse") });
+  const result = await importAccount({ transport: "muse", source, runtime, ownerScopeRef: OWNER });
+  assert.equal(priorityOf(runtime, "muse-1"), undefined);
+  assert.equal(result.priority, null);
+});
+
+test("rejects a non-integer priority and never deletes anything", async () => {
+  for (const bad of [1.5, Number.NaN, Infinity]) {
+    const runtimeEntries = { ...index("muse-1"), ...account("muse-1", "muse", "muse", { priority: 100 }) };
+    const runtime = memoryKeyring(runtimeEntries);
+    const source = memoryKeyring({ ...index("muse-2"), ...account("muse-2", "muse", "muse") });
+    await assert.rejects(importAccount({ transport: "muse", source, runtime, ownerScopeRef: OWNER, priority: bad }), /safe integer/);
+    assert.deepEqual(Object.fromEntries(runtime.store), runtimeEntries);
+  }
+});
+
+test("a removal tombstone on the runtime refuses the import and leaves siblings untouched", async () => {
+  const runtimeEntries = { ...index("muse-1"), ...account("muse-1", "muse", "muse", { priority: 100 }),
+    "sentropic-llm-mesh:muse-2:removed": "{}" };
+  const runtime = memoryKeyring(runtimeEntries);
+  const source = memoryKeyring({ ...index("muse-2"), ...account("muse-2", "muse", "muse") });
+  await assert.rejects(importAccount({ transport: "muse", source, runtime, ownerScopeRef: OWNER, priority: 50 }), /removed/);
+  assert.deepEqual(Object.fromEntries(runtime.store), runtimeEntries);
 });
