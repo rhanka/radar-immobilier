@@ -14,9 +14,12 @@ import {
   MuseRuntimeClient,
   OpenAIAdapter,
   type GenerateRequest,
+  type LlmMeshHooks,
   type GeminiAdapterClient,
   type MuseAdapterClient,
   type OpenAIAdapterClient,
+  type RoutePolicy,
+  type AccountServedEvent,
   type VerifiedRoutingSubject,
 } from "@sentropic/llm-mesh-refresh";
 import {
@@ -40,6 +43,10 @@ export interface RefreshMeshOptions {
   readonly maximumAttempts: number;
   readonly reasoning?: GenerateRequest["reasoning"];
   readonly signal: AbortSignal;
+  /** Lifecycle hooks of the mesh (e.g. `onError` to log a failed call). */
+  readonly hooks?: LlmMeshHooks;
+  /** Observer of the account that SERVED the request (llm-mesh `account-served` event). */
+  readonly onAccountServed?: (event: AccountServedEvent) => void;
   readonly geminiClient?: GeminiAdapterClient;
   readonly openAiClient?: OpenAIAdapterClient;
   readonly museClient?: MuseAdapterClient;
@@ -57,10 +64,38 @@ export function createRefreshRoutePolicyProfiles(
   const profiles = new InMemoryRoutePolicyProfiles([{
     name: "refresh-run-budget",
     revision: "1",
-    policy: { ...DEFAULT_ROUTE_POLICY, maxAttempts: maximumAttempts, allowEquivalentModels: false },
+    policy: { ...DEFAULT_ROUTE_POLICY, ...priorityFailoverPolicyFields(maximumAttempts) },
   }]);
   profiles.activate("refresh-run-budget");
   return profiles;
+}
+
+/**
+ * The `RoutePolicy` fields priority account failover pins (llm-mesh 0.38.16
+ * contract, section 2). Every member comes from the package type, so a mesh
+ * change of that surface breaks this file at typecheck time.
+ */
+export type PriorityFailoverPolicyFields =
+  Pick<RoutePolicy, "strategy" | "rotateEquivalentAccounts" | "stickyAccount" | "allowEquivalentModels" | "maxAttempts">
+  & { readonly accountFailover: NonNullable<RoutePolicy["accountFailover"]> };
+
+/**
+ * Fixed-priority, account-by-account failover inside ONE exact transport of the
+ * requested model: the highest `priority` serves first, and a seat that is
+ * cooling down, refused or unauthenticated hands the same logical request to
+ * the next one. Transport-generic on purpose (a muse seat and a cloud-code
+ * seat fail over independently); `validateRoutePolicy` rejects any other
+ * combination of these fields.
+ */
+export function priorityFailoverPolicyFields(maxAttempts: number): PriorityFailoverPolicyFields {
+  return {
+    strategy: { kind: "last-enrolled" },
+    accountFailover: "priority",
+    rotateEquivalentAccounts: true,
+    stickyAccount: false,
+    allowEquivalentModels: false,
+    maxAttempts,
+  };
 }
 
 export function bindRefreshFetchSignal(
@@ -146,6 +181,8 @@ export function createRefreshMesh(options: RefreshMeshOptions): RefreshMeshBundl
   });
   const mesh = createRefreshRoutedMesh({
     routingSubject: options.routingSubject,
+    ...(options.hooks ? { hooks: options.hooks } : {}),
+    ...(options.onAccountServed ? { onAccountServed: options.onAccountServed } : {}),
     adapters: {
       gemini: new GeminiAdapter({
         client: options.geminiClient ?? new CloudCodeRuntimeClient(bindRefreshFetchSignal(fetch, options.signal)),

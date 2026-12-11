@@ -111,11 +111,16 @@ enroll-muse:
 	  /workspace/enroll-muse.mjs
 
 IMPORT_TRANSPORT ?= codex
+# Optional explicit account priority (integer; higher wins, e.g. Muse 1 = 100, secondary = 50).
+# Empty = keep the priority already stored for that account on the runtime keyring.
+IMPORT_PRIORITY ?=
 
 .PHONY: import-keyring-account
 import-keyring-account:
 	@[[ "$(IMPORT_TRANSPORT)" =~ ^(codex|cloud-code|muse)$$ ]] \
 	  || { echo "IMPORT_TRANSPORT must be codex, cloud-code or muse" >&2; exit 1; }
+	@echo "$(IMPORT_PRIORITY)" | grep -Eqx -- '(-?[0-9]{1,9})?' \
+	  || { echo "IMPORT_PRIORITY must be an integer or empty" >&2; exit 1; }
 	@[[ "$(IMPORT_IMAGE_REF)" =~ ^ghcr\.io/rhanka/radar-api@sha256:[0-9a-f]{64}$$ ]] \
 	  || { echo "IMPORT_IMAGE_REF must be the radar API immutable digest" >&2; exit 1; }
 	@test -d "$(IMPORT_SOURCE_DIR)" -a -f "$(IMPORT_SOURCE_DIR)/.key" \
@@ -146,12 +151,12 @@ import-keyring-account:
 	  { kubectl create secret generic radar-refresh-keyring-account-import -n "$$import_ns" \
 	      --from-file="$(IMPORT_SOURCE_DIR)" --dry-run=client -o yaml && echo --- && \
 	    kubectl kustomize --load-restrictor LoadRestrictionsNone "$$import_overlay" \
-	      | sed -e "s#$(PLACEHOLDER)#$(IMPORT_IMAGE_REF)#g" -e "s#IMPORT-TRANSPORT-SET-BY-RENDER#$(IMPORT_TRANSPORT)#g"; \
+	      | sed -e "s#$(PLACEHOLDER)#$(IMPORT_IMAGE_REF)#g" -e "s#IMPORT-TRANSPORT-SET-BY-RENDER#$(IMPORT_TRANSPORT)#g" -e "s#IMPORT-PRIORITY-SET-BY-RENDER#$(IMPORT_PRIORITY)#g"; \
 	  } > "$$out" || fail "render failed"; \
 	  test "$$(grep -c '^kind: Job$$' "$$out")" -eq 1 || fail "render must hold exactly one Job"; \
 	  test "$$(grep -c '^kind: Secret$$' "$$out")" -eq 1 || fail "render must hold exactly one Secret"; \
 	  grep -q "^  namespace: $$import_ns$$" "$$out" || fail "render does not target namespace $$import_ns"; \
-	  ! grep -q 'PINNED-BY-CI\|radar-api:latest\|IMPORT-TRANSPORT-SET-BY-RENDER' "$$out" || fail "render is not pinned"; \
+	  ! grep -q 'PINNED-BY-CI\|radar-api:latest\|IMPORT-TRANSPORT-SET-BY-RENDER\|IMPORT-PRIORITY-SET-BY-RENDER' "$$out" || fail "render is not pinned"; \
 	  grep -A1 -E 'name: IMPORT_TRANSPORT$$' "$$out" | grep -Eq 'value: "?$(IMPORT_TRANSPORT)"?$$' \
 	    || fail "rendered Job does not carry IMPORT_TRANSPORT=$(IMPORT_TRANSPORT)"
 
@@ -159,7 +164,7 @@ import-keyring-account:
 import-keyring-account-prod:
 	@test "$(ENV)" = "prod" || { echo "ENV=prod is required" >&2; exit 1; }
 	@$(MAKE) -s -f "$(lastword $(MAKEFILE_LIST))" import-keyring-account \
-	  IMPORT_TRANSPORT="$(IMPORT_TRANSPORT)" IMPORT_IMAGE_REF="$(IMPORT_IMAGE_REF)" \
+	  IMPORT_TRANSPORT="$(IMPORT_TRANSPORT)" IMPORT_PRIORITY="$(IMPORT_PRIORITY)" IMPORT_IMAGE_REF="$(IMPORT_IMAGE_REF)" \
 	  IMPORT_SOURCE_DIR="$(IMPORT_SOURCE_DIR)" IMPORT_RENDER_OUT="$(IMPORT_RENDER_OUT)" ENV=prod
 
 IMPORT_WAIT_SECONDS ?= 21600
