@@ -540,9 +540,10 @@ describe("refreshDocumentFailureReason and availability non-abandonment (#1177)"
     }
 
     expect(fallbackCalls).toBe(0);
-    // Pass 1 asks the primary (it might have served the document). Later passes
-    // restore the fallback affinity and are deferred before any call at all.
-    expect(primaryCalls).toBe(1);
+    // Replay is primary-first: every pass asks the primary again (it might serve
+    // the document now); stored fallback history no longer skips it. The capped
+    // fallback is then refused before any call.
+    expect(primaryCalls).toBe(4);
     const { ledger } = await readRefreshCoverage(store, "beloeil");
     expect(ledger?.documents[docSha]).toMatchObject({ state: "pending", failures: 0, lastReason: "fallback-cap" });
     const deferred = notes.filter((entry) => entry.note === "document-deferred-unavailable");
