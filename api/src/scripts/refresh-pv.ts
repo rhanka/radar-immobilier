@@ -56,7 +56,8 @@ import {
   type OpsFailureSink,
 } from "../services/graph/ops-failure.js";
 import type { LlmMeshHooks } from "@sentropic/llm-mesh-refresh";
-import { parseRefreshMaximumAttempts, refreshAccountLogFields } from "../services/graph/refresh-attempts.js";
+import { parseRefreshMaximumAttempts, refreshAccountLogFields,
+  refreshAccountServedLogFields } from "../services/graph/refresh-attempts.js";
 import { canonicalHash } from "../services/graph/replay/canonical-json.js";
 import { configOnlyCitySlugs } from "../services/sources/live-scrape.js";
 import type { RecueilSetAsideDocument } from "../services/sources/recueil.js";
@@ -167,7 +168,6 @@ export async function main(): Promise<void> {
     keyring: new EncryptedFileKeyring(required("SENTROPIC_LLM_MESH_KEYRING_DIR")),
     maximumAttempts,
     hooks: <LlmMeshHooks>{
-      onResponse(event) { logger.info(refreshAccountLogFields(event), "refresh-pv: mesh response"); },
       onError(event) { logger.warn(refreshAccountLogFields(event), "refresh-pv: mesh error"); },
     },
   };
@@ -187,7 +187,11 @@ export async function main(): Promise<void> {
     fallbackGate,
     createClient: (model, signal) => {
       const client = createRefreshMesh({ ...common, provider: model.provider, model: model.model,
-        reasoning: { effort: model.effort as "low" }, signal }).textClient;
+        reasoning: { effort: model.effort as "low" }, signal,
+        // The serving seat of the request, once llm-mesh accepted its response:
+        // the only place a failover that happened is visible afterwards.
+        onAccountServed: (event) => logger.info(refreshAccountServedLogFields(model, event),
+          "refresh-pv: account served") }).textClient;
       return classifyMode === "single-pass" ? runBudget!.wrap(client, signal) : client;
     },
   });
