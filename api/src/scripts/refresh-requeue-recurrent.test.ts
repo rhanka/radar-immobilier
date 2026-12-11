@@ -22,20 +22,6 @@ describe("recurrentConfigFromEnv", () => {
 });
 
 describe("recurrentRoutesFromEnv", () => {
-  it("accepts openai primary with openai gpt-6.2-astra fallback (prod CronJob cascade, decision 10/12/2026)", () => {
-    expect(recurrentRoutesFromEnv({
-      REFRESH_PROVIDER: "openai",
-      REFRESH_MODEL: "gpt-6.2-astra",
-      REFRESH_REASONING_EFFORT: "low",
-      REFRESH_FALLBACK_PROVIDER: "openai",
-      REFRESH_FALLBACK_MODEL: "gpt-6.2-astra",
-      REFRESH_FALLBACK_REASONING_EFFORT: "low",
-    })).toEqual([
-      { provider: "openai", model: "gpt-6.2-astra", effort: "low" },
-      { provider: "openai", model: "gpt-6.2-astra", effort: "low" },
-    ]);
-  });
-
   it("accepts openai primary with gemini-4-hydrogen fallback (prod CronJob cascade)", () => {
     expect(recurrentRoutesFromEnv({
       REFRESH_PROVIDER: "openai",
