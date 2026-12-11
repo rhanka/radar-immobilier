@@ -55,6 +55,9 @@ import {
   readOpsTarget,
   type OpsFailureSink,
 } from "../services/graph/ops-failure.js";
+import type { LlmMeshHooks } from "@sentropic/llm-mesh-refresh";
+import { parseRefreshMaximumAttempts, refreshAccountLogFields,
+  refreshAccountServedLogFields } from "../services/graph/refresh-attempts.js";
 import { canonicalHash } from "../services/graph/replay/canonical-json.js";
 import { configOnlyCitySlugs } from "../services/sources/live-scrape.js";
 import type { RecueilSetAsideDocument } from "../services/sources/recueil.js";
@@ -146,8 +149,9 @@ export async function main(): Promise<void> {
   const verifyEnabled = process.env.REFRESH_VERIFY_ENABLED ?? "0";
   if (verifyEnabled !== "0" && verifyEnabled !== "1") throw new Error("REFRESH_VERIFY_ENABLED must be 0 or 1");
   const verification = verifyEnabled === "1" && !singlePassPrompt ? selectedModel("REFRESH_VERIFY") : undefined;
-  // The explicit policy owns bounded quality retries; Graphify gets one route attempt.
-  const maximumAttempts = positive("REFRESH_MAXIMUM_ATTEMPTS", 1, 1);
+  // Route attempts per request: at least 2 so a refused seat fails over to the next account.
+  // The explicit policy still owns bounded quality retries.
+  const maximumAttempts = parseRefreshMaximumAttempts(process.env);
   const primaryQualityAttempts = positive("REFRESH_PRIMARY_QUALITY_ATTEMPTS", 2, 10);
   const profileContext = loadRefreshProfileContext({ root: process.cwd(), profilePath,
     unregisteredOnly: true });
@@ -163,6 +167,9 @@ export async function main(): Promise<void> {
     configResolver: { async resolveConfig() { return {}; } },
     keyring: new EncryptedFileKeyring(required("SENTROPIC_LLM_MESH_KEYRING_DIR")),
     maximumAttempts,
+    hooks: <LlmMeshHooks>{
+      onError(event) { logger.warn(refreshAccountLogFields(event), "refresh-pv: mesh error"); },
+    },
   };
   const controller = new AbortController();
   // ONE gate for the whole run, given to BOTH policies below: detection (B) and
@@ -180,7 +187,11 @@ export async function main(): Promise<void> {
     fallbackGate,
     createClient: (model, signal) => {
       const client = createRefreshMesh({ ...common, provider: model.provider, model: model.model,
-        reasoning: { effort: model.effort as "low" }, signal }).textClient;
+        reasoning: { effort: model.effort as "low" }, signal,
+        // The serving seat of the request, once llm-mesh accepted its response:
+        // the only place a failover that happened is visible afterwards.
+        onAccountServed: (event) => logger.info(refreshAccountServedLogFields(model, event),
+          "refresh-pv: account served") }).textClient;
       return classifyMode === "single-pass" ? runBudget!.wrap(client, signal) : client;
     },
   });

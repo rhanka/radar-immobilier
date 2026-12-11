@@ -17,12 +17,14 @@ import {
   createLlmMesh,
   normalizeProviderError,
   StaticProviderRegistry,
+  type AccountServedEvent,
   type AuthResolver,
   type GenerateRequest,
   type GenerateResponse,
   type LlmMesh,
   type LlmMeshHooks,
   type NormalizedProviderError,
+  type PreparedRouteAttempt,
   type ProviderAdapter,
   type RouteAttemptUsage,
   type RouteFailureClassification,
@@ -42,6 +44,8 @@ export interface CreateRefreshRoutedMeshOptions {
   readonly adapters?: Partial<Record<string, ProviderAdapter>>;
   readonly authResolver?: AuthResolver;
   readonly hooks?: LlmMeshHooks;
+  /** Observer of the account that served the request (llm-mesh `account-served` event). */
+  readonly onAccountServed?: (event: AccountServedEvent) => void;
   readonly createRoutePlanner: (runtime: Pick<LlmMesh, "generate" | "stream">) => RoutePlanner;
 }
 
@@ -164,6 +168,11 @@ class MeshResponseValidationFailure extends Error {
   }
 }
 
+/** The caller sees the validator's own error, as on the legacy path. */
+function unwrapValidationFailure(error: unknown): unknown {
+  return error instanceof MeshResponseValidationFailure ? error.validationError : error;
+}
+
 class MeshRequestCancellation extends Error {
   constructor(readonly reason: unknown) {
     super("Refresh mesh request was cancelled", { cause: reason });
@@ -207,6 +216,48 @@ export function createRefreshRoutedMesh(options: CreateRefreshRoutedMeshOptions)
     const plan = await planner.plan(options.routingSubject, routePlanInput(request));
     const metadata = (request as unknown as Record<string, unknown>)["metadata"] as { correlationId?: string } | undefined;
     const requestId = metadata?.correlationId?.trim() || randomUUID();
+    // llm-mesh owns the account-by-account failover of an active priority plan:
+    // preparation, classification, finalization, commitment and the served
+    // event. Dispatch below only generates, validates and latches commitment —
+    // never a retry, an outcome or a completion of its own.
+    const executePriority = planner.executePriorityAccountPlan;
+    if (executePriority) {
+      const outcome = await executePriority(options.routingSubject, plan.planRef, requestId, {
+        dispatch: async (attempt: PreparedRouteAttempt, controls) => {
+          const response = await attempt.generate(request);
+          if (request.signal?.aborted) throw abortReason(request.signal);
+          if (validateResponse) {
+            try {
+              await validateResponse(response);
+            } catch (error) {
+              if (request.signal?.aborted) throw abortReason(request.signal);
+              throw new MeshResponseValidationFailure(error, routeAttemptUsage(response));
+            }
+          }
+          if (request.signal?.aborted) throw abortReason(request.signal);
+          // Generation is not streamed: the response is exposed the moment this
+          // returns, so commitment is latched here and no account may be rotated.
+          await controls.markCommitted();
+          return response;
+        },
+        ...(request.signal ? { signal: request.signal } : {}),
+        ...(options.onAccountServed ? { onAccountServed: options.onAccountServed } : {}),
+      });
+      switch (outcome.kind) {
+        case "served":
+          return outcome.value;
+        case "accounts-exhausted":
+        case "provider-failure":
+          // No eligible account of this exact route group could serve: the
+          // existing provider-fallback policy owns the other provider.
+          throw unwrapValidationFailure(outcome.error);
+        case "terminal":
+          // Cancelled, committed, refused or unclassified: fail closed.
+          throw unwrapValidationFailure(outcome.error);
+        case "legacy":
+          break;
+      }
+    }
     for (const [attemptIndex, candidateRef] of plan.candidateRefs.entries()) {
       const attempt = await planner.prepareAttempt(options.routingSubject, plan.planRef, candidateRef, requestId, attemptIndex);
       if (request.signal?.aborted) {
