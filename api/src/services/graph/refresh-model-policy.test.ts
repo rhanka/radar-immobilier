@@ -1,7 +1,7 @@
 import type { TextJsonGenerationClient } from "@sentropic/engram";
 import { describe, expect, it, vi } from "vitest";
 
-import { createRefreshModelPolicy, isRefreshModelUnavailable, isRefreshNoRoute, refreshFallbackReason,
+import { createRefreshModelPolicy, isRefreshModelUnavailable, isRefreshNoRoute, refreshFailureCode, refreshFallbackReason, refreshRetryAfterMs,
   type RefreshModel, type RefreshModelReceipt } from "./refresh-model-policy.js";
 
 const primary: RefreshModel = { provider: "gemini", model: "gemini-3.8-flash", effort: "low" };
@@ -339,6 +339,18 @@ describe("refresh model policy", () => {
       .every((receipt) => receipt.modelUsed?.provider === "muse"
         && receipt.modelUsed?.effort === "provider-default"
         && receipt.failureReason === "quota")).toBe(true);
+  });
+
+  it("should expose a sanitized failure code behind quota-class refusals", () => {
+    const limited = Object.assign(new Error("limited"), { status: 429, retryAfterMs: 4200 });
+    expect(refreshFailureCode(limited)).toBe("http-429");
+    expect(refreshRetryAfterMs(new Error("x", { cause: limited }))).toBe(4200);
+    expect(refreshFailureCode(Object.assign(new Error("none"), { name: "RoutePlanError", code: "no-route" }))).toBe("no-route");
+    expect(refreshFailureCode(Object.assign(new Error("x"), { diagnostic: { reason: "reauth-required" } }))).toBe("reauth-required");
+    const leaky = Object.assign(new Error("user@example.com token sk-abc"), { code: "user@example.com" });
+    expect(refreshFailureCode(leaky)).toBe("unknown");
+    expect(refreshFailureCode(new Error("boom"))).toBe("unknown");
+    expect(refreshRetryAfterMs(new Error("boom"))).toBeUndefined();
   });
 
   it("should classify model unavailability without confusing it with transport or empty-output", () => {
