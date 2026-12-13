@@ -24,6 +24,13 @@ describe("refreshAccountLogFields", () => {
     expect(fields).toEqual({ providerId: "muse", modelId: "m", accountId: "acct-1" });
     expect(JSON.stringify(fields)).not.toMatch(/@|secret|fp/);
   });
+  it("should keep the onRequest log shape to provider, model and account id", () => {
+    const fields = refreshAccountLogFields({ providerId: "openai", modelId: "gpt-6.2-astra",
+      auth: { accountId: "acct-1", accountLabel: "someone@example.org", label: "someone@example.org" } as never,
+      request: { prompt: "secret" } } as never);
+    expect(Object.keys(fields)).toEqual(["providerId", "modelId", "accountId"]);
+    expect(JSON.stringify(fields)).not.toMatch(/@|secret|label/i);
+  });
   it("should omit accountId when the descriptor carries none", () => {
     expect(refreshAccountLogFields({ providerId: "muse", modelId: "m" })).toEqual({ providerId: "muse", modelId: "m" });
     expect(refreshAccountLogFields({ providerId: "muse", modelId: "m", auth: { accountId: null } }))
