@@ -220,9 +220,11 @@ export function createRefreshRoutedMesh(options: CreateRefreshRoutedMeshOptions)
     // preparation, classification, finalization, commitment and the served
     // event. Dispatch below only generates, validates and latches commitment —
     // never a retry, an outcome or a completion of its own.
-    const executePriority = planner.executePriorityAccountPlan;
-    if (executePriority) {
-      const outcome = await executePriority(options.routingSubject, plan.planRef, requestId, {
+    // Called ON the planner: llm-mesh's RoutePlanner is a class whose method reads
+    // `this` (its plan store). A detached reference threw "Cannot read properties
+    // of undefined (reading 'plans')" before any upstream call (prod, 13/12/2026).
+    if (typeof planner.executePriorityAccountPlan === "function") {
+      const outcome = await planner.executePriorityAccountPlan(options.routingSubject, plan.planRef, requestId, {
         dispatch: async (attempt: PreparedRouteAttempt, controls) => {
           const response = await attempt.generate(request);
           if (request.signal?.aborted) throw abortReason(request.signal);
