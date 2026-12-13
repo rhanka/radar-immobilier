@@ -478,6 +478,26 @@ describe("refresh priority account executor", () => {
     expect(served).toEqual([{ type: "account-served", accountId: "acct-secondary" }]);
   });
 
+  it("should call executePriorityAccountPlan ON the planner (a class method that reads this)", async () => {
+    // Prod 13/12/2026: llm-mesh's RoutePlanner is a class; a detached method
+    // reference threw "Cannot read properties of undefined (reading 'plans')".
+    const base = priorityPlanner(async () => { throw new Error("unused"); });
+    class ClassPlanner {
+      readonly plans = new Map<string, string>([["plan:priority", "acct-primary"]]);
+      plan = base.plan;
+      prepareAttempt = base.prepareAttempt;
+      async executePriorityAccountPlan(_subject: VerifiedRoutingSubject, planRef: string, _requestId: string,
+        options: PriorityAccountExecutionOptions<GenerateResponse>): Promise<PriorityAccountExecutionResult<GenerateResponse>> {
+        const accountId = this.plans.get(planRef)!;
+        const value = await options.dispatch(executorAttempt(accountId, []), { async markCommitted() {} });
+        return { kind: "served", value, accountId } as PriorityAccountExecutionResult<GenerateResponse>;
+      }
+      describeAffinity = () => null;
+    }
+    const planner = new ClassPlanner() as unknown as RoutePlanner;
+    await expect(priorityMesh(planner).generate(request)).resolves.toEqual(response);
+  });
+
   it.each([
     ["accounts-exhausted", classification, "both seats refused"],
     ["provider-failure", { reason: "provider-5xx", retryable: true, healthScope: "provider-model" },
