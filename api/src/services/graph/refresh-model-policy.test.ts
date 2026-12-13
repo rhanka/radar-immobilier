@@ -1,7 +1,7 @@
 import type { TextJsonGenerationClient } from "@sentropic/engram";
 import { describe, expect, it, vi } from "vitest";
 
-import { createRefreshModelPolicy, isRefreshModelUnavailable, isRefreshNoRoute, refreshFailureCode, refreshFallbackReason, refreshRetryAfterMs,
+import { createRefreshModelPolicy, isRefreshModelUnavailable, isRefreshNoRoute, refreshFailureCode, refreshFailureDetail, refreshFallbackReason, refreshRetryAfterMs,
   type RefreshModel, type RefreshModelReceipt } from "./refresh-model-policy.js";
 
 const primary: RefreshModel = { provider: "gemini", model: "gemini-3.8-flash", effort: "low" };
@@ -24,6 +24,29 @@ function fixture(generate: (model: RefreshModel, signal: AbortSignal) => Promise
   const document = (id: string) => policy.forDocument(id, async (receipt) => { receipts.push(receipt); });
   return { policy, document, calls, receipts };
 }
+describe("refresh failureDetail", () => {
+  it("should record the sanitized cause chain on a failed receipt only", async () => {
+    const token = "abcdefghijklmnopqrstuvwxyz0123456789";
+    const deep = Object.assign(new Error("root for someone@example.org with " + token), { name: "Root", code: "ECONNRESET" });
+    const mid = Object.assign(new Error("mid Bearer " + token), { cause: deep, status: 502 });
+    const top = Object.assign(new TypeError("fetch failed " + "x".repeat(400)), { cause: mid });
+    const run = fixture(async (model) => { if (model === primary) throw top; return "{}"; });
+    await run.document("one").generateJson(input);
+    const detail = run.receipts[0]!.failureDetail!;
+    expect(detail.map((d) => d.name)).toEqual(["TypeError", "Error", "Root"]);
+    expect(detail[0]!.message!.length).toBeLessThanOrEqual(200);
+    expect(detail[1]).toMatchObject({ status: 502, message: "mid Bearer <redacted>" });
+    expect(detail[2]).toMatchObject({ code: "ECONNRESET", message: "root for <email> with <redacted>" });
+    expect(JSON.stringify(detail)).not.toMatch(/@|abcdefghij/);
+    expect(run.receipts[1]!.failureDetail).toBeUndefined();
+  });
+  it("should cap the chain at 4 levels", () => {
+    let error: Error = new Error("l5");
+    for (const m of ["l4", "l3", "l2", "l1"]) error = Object.assign(new Error(m), { cause: error });
+    expect(refreshFailureDetail(error).map((d) => d.message)).toEqual(["l1", "l2", "l3", "l4"]);
+  });
+});
+
 describe("refresh model policy", () => {
   it.each([
     [Object.assign(new Error("limited"), { status: 429 }), "quota"],

@@ -29,6 +29,8 @@ export interface RefreshModelReceipt {
   readonly failureCode?: string;
   /** Retry-After hint (ms) carried by the failing error or its causes. */
   readonly retryAfterMs?: number;
+  /** Sanitized error + cause chain (max 4 levels) of a failed receipt; never headers, bodies, tokens or labels. */
+  readonly failureDetail?: readonly RefreshFailureDetail[];
   readonly terminalFailure?: true;
   readonly latencyMs: number;
   readonly verification?: RefreshVerificationSummary;
@@ -122,6 +124,47 @@ export function refreshFallbackReason(error: unknown, seen = new Set<unknown>())
 }
 
 const FAILURE_CODE_PATTERN = /^[a-z0-9_.:-]{1,64}$/i;
+
+export interface RefreshFailureDetail {
+  readonly name?: string;
+  readonly code?: string;
+  readonly status?: number;
+  readonly message?: string;
+}
+
+function sanitizeDetailText(value: string, max: number): string {
+  return value
+    .replace(/Bearer\s+\S+/gi, "Bearer <redacted>")
+    .replace(/[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g, "<email>")
+    .replace(/[A-Za-z0-9_-]{24,}/g, "<redacted>")
+    .slice(0, max);
+}
+
+/**
+ * Sanitized view of an error and its cause chain (max 4 levels): name, code,
+ * status and a truncated, redacted message. Diagnostic only; no headers/bodies.
+ */
+export function refreshFailureDetail(error: unknown): RefreshFailureDetail[] {
+  const out: RefreshFailureDetail[] = [];
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (out.length < 4 && current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const record = current as Record<string, unknown>;
+    const status = record["status"] ?? record["statusCode"];
+    out.push({
+      ...(typeof record["name"] === "string" ? { name: sanitizeDetailText(record["name"], 80) } : {}),
+      ...(typeof record["code"] === "string" ? { code: sanitizeDetailText(record["code"], 80) } : {}),
+      ...(typeof status === "number" && Number.isInteger(status) ? { status } : {}),
+      ...(typeof record["message"] === "string" ? { message: sanitizeDetailText(record["message"], 200) } : {}),
+    });
+    current = record["cause"];
+  }
+  if (out.length === 0 && error !== undefined && error !== null) {
+    out.push({ message: sanitizeDetailText(String(error), 200) });
+  }
+  return out;
+}
 
 /**
  * Sanitized raw cause of a failure, from the same error walk as
@@ -228,6 +271,7 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
       let failureReason: RefreshFallbackReason | undefined;
       let failureCode: string | undefined;
       let retryAfterMs: number | undefined;
+      let failureDetail: RefreshFailureDetail[] | undefined;
       try {
         const verified = await Promise.race([deadline, verifyRefreshProfile(input, {
           client: options.createClient(model, controller.signal), model, signal: controller.signal, maxOutputTokens,
@@ -239,6 +283,7 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
         failureReason = error instanceof SyntaxError ? "quality" : refreshFallbackReason(error);
         failureCode = refreshFailureCode(error);
         retryAfterMs = refreshRetryAfterMs(error);
+        failureDetail = refreshFailureDetail(error);
         if (error && typeof error === "object" && "code" in error && error.code === "REFRESH_MODEL_MISMATCH") modelUsed = null;
       } finally {
         clearTimeout(timeout);
@@ -249,7 +294,8 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
       // still stop the run; neither may masquerade as a completed durable chunk.
       await record({ modelUsed, status: summary.status === "completed" ? "completed" : "failed",
         attempt, transition: "verification", latencyMs: Date.now() - startedAt, verification: summary,
-        ...(failureReason ? { failureReason, ...(failureCode ? { failureCode } : {}), ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) } : {}) });
+        ...(failureReason ? { failureReason, ...(failureCode ? { failureCode } : {}), ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+          ...(failureDetail?.length ? { failureDetail } : {}) } : {}) });
       options.signal?.throwIfAborted();
       return output;
     },
@@ -380,7 +426,8 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
               ...(terminalFailure ? { terminalFailure: true as const } : {}),
               ...(fallbackReason ? { fallbackReason } : {}),
               ...(failed && !qualityRefused ? { failureReason: reason, failureCode: refreshFailureCode(failure),
-                ...(refreshRetryAfterMs(failure) !== undefined ? { retryAfterMs: refreshRetryAfterMs(failure)! } : {}) } : {}), latencyMs: Date.now() - startedAt });
+                ...(refreshRetryAfterMs(failure) !== undefined ? { retryAfterMs: refreshRetryAfterMs(failure)! } : {}),
+                ...(refreshFailureDetail(failure).length ? { failureDetail: refreshFailureDetail(failure) } : {}) } : {}), latencyMs: Date.now() - startedAt });
             requestSignal.throwIfAborted();
             return { failed, failure, qualityRefused, terminalFailure, reason, result, text };
           };
