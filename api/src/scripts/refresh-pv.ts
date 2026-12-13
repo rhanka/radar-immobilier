@@ -168,6 +168,7 @@ export async function main(): Promise<void> {
     keyring: new EncryptedFileKeyring(required("SENTROPIC_LLM_MESH_KEYRING_DIR")),
     maximumAttempts,
     hooks: <LlmMeshHooks>{
+      onRequest(event) { logger.info(refreshAccountLogFields(event), "refresh-pv: mesh request"); },
       onError(event) { logger.warn(refreshAccountLogFields(event), "refresh-pv: mesh error"); },
     },
   };
