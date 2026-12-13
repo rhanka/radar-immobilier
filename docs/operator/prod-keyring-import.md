@@ -138,6 +138,64 @@ What `run-keyring-import-prod` enforces:
   Muse fallback entirely, revert the CronJob env via normal GitHub Actions CD
   (`refresh-cronjobs-prod`).
 
+## Re-enrolling the prod Codex account (standard procedure)
+
+**When.** The prod `codex` account was tombstoned/removed, or its token is stale.
+Symptoms: route `reauth-required` / `no-route`, or transport failures on the
+Codex route.
+
+**1. Source directory.** Use a dedicated `0700` directory (`KEYRING_SOURCE_DIR`)
+holding a copy of the keyring master `.key` whose hash matches the prod key.
+Check the key hash prefix before importing; never print the key. The local
+default keyring (`~/.sentropic/llm-mesh-keyring`) shares the master key but must
+not be the import source when it holds other accounts.
+
+**2. Enroll a fresh account** (device flow; the human owner completes the login,
+including any Cloudflare human check):
+
+```sh
+make -f deploy/k8s/refresh-cronjobs/refresh-018.mk enroll-codex \
+  LOCAL_IMAGE=ghcr.io/rhanka/radar-api@sha256:<prod-digest> \
+  KEYRING_SOURCE_DIR=<dir> \
+  REFRESH_OWNER_SCOPE_REF=<from Secret radar-refresh-runtime, never echoed> \
+  ENV=test-refresh-018
+```
+
+**3. Render the import** (`IMPORT_PRIORITY` left empty: a value such as `100`
+was rejected with `BadRequest`; the render dir must be `0700`, outside any git
+work tree):
+
+```sh
+make -f deploy/k8s/refresh-cronjobs/refresh-018.mk import-keyring-account-prod \
+  IMPORT_TRANSPORT=codex IMPORT_IMAGE_REF=ghcr.io/rhanka/radar-api@sha256:<prod-digest> \
+  IMPORT_SOURCE_DIR=<dir> IMPORT_PRIORITY= \
+  IMPORT_RENDER_OUT=<0700 dir>/import-codex-prod.yaml ENV=prod
+```
+
+**4. Run it** (refuses while a refresh pod runs; cleans up on exit):
+
+```sh
+make -f deploy/k8s/refresh-cronjobs/refresh-018.mk run-keyring-import-prod \
+  KUBECONFIG=<prod tenant-admin kubeconfig> \
+  IMPORT_RENDER_OUT=<0700 dir>/import-codex-prod.yaml PROD_CONFIRM=1 ENV=prod
+```
+
+**Pitfalls.**
+- The importer refuses a tombstoned `accountId`: an old backup of a removed
+  account cannot be re-imported; enroll fresh.
+- The source must hold exactly one account of the transport with a matching
+  `ownerScope`.
+- After import, remove stale codex accounts in prod. Otherwise priority failover
+  fails with `invalid-plan` when eligible accounts exceed `maxAttempts`.
+- Keyring dir `0700` / files `0600`, otherwise `keyring_insecure_permissions`.
+- The RWO keyring PVC allows one pod at a time: a requeue or import Job waits for
+  the running refresh; the pending watchdog kills a scheduled run that cannot
+  mount it.
+
+**Verify.** Run one city (e.g. `saint-colomban`) and check the
+`refresh-pv: model receipt` shows `gpt-6.2-astra` with status `completed`.
+Failed receipts carry `failureDetail` (v1.2.38+).
+
 ## Mandatory entry template for `docs/operator/manual-operations-log.md`
 
 Append an entry on the same day after running Step 3:
