@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { containsNormalizedPdfExcerpt, materializeRefreshCorpus } from "./refresh-corpus.js";
 
@@ -171,6 +171,53 @@ describe("refresh corpus", () => {
       citySlug: "waterloo", manifestKey: "manifest.tsv", reader: input.reader,
       extractPdf: async () => "  \f",
     })).rejects.toMatchObject({ code: "REFRESH_PDF_EXTRACT" });
+  });
+
+  it("should not transcribe a PDF that already has a text layer", async () => {
+    const input = fixture(encoder.encode("pdf-text"));
+    const transcribeScannedPdf = vi.fn(async () => "transcribed\f");
+    const corpus = await materializeRefreshCorpus({
+      citySlug: "waterloo", manifestKey: "manifest.tsv", reader: input.reader,
+      extractPdf: input.extractPdf, transcribeScannedPdf,
+    });
+    expect(transcribeScannedPdf).not.toHaveBeenCalled();
+    expect(corpus.documents[0]?.pages).toEqual([{ page: 1, text: "page one" }, { page: 2, text: "page two" }]);
+  });
+
+  it("should transcribe a scanned PDF and fill pageTexts from the transcription", async () => {
+    const bytes = encoder.encode("pdf-scanned");
+    const input = fixture(bytes);
+    const transcribeScannedPdf = vi.fn(async () => "Séance ordinaire\fPage deux\f");
+    const corpus = await materializeRefreshCorpus({
+      citySlug: "waterloo", manifestKey: "manifest.tsv", reader: input.reader,
+      extractPdf: async () => "  \f", transcribeScannedPdf,
+    });
+    expect(transcribeScannedPdf).toHaveBeenCalledTimes(1);
+    expect(transcribeScannedPdf).toHaveBeenCalledWith(bytes, "https://ville.waterloo.qc.ca/pv.pdf");
+    expect(corpus.documents[0]?.pages).toEqual([
+      { page: 1, text: "Séance ordinaire" },
+      { page: 2, text: "Page deux" },
+    ]);
+    expect(corpus.chunks[0]?.text).toContain("[PDF PAGE 2]\nPage deux");
+  });
+
+  it("should code a transcription failure as REFRESH_PDF_TRANSCRIBE and keep the cause", async () => {
+    const input = fixture(encoder.encode("pdf-scanned"));
+    const boom = new Error("model seat refused");
+    await expect(materializeRefreshCorpus({
+      citySlug: "waterloo", manifestKey: "manifest.tsv", reader: input.reader,
+      extractPdf: async () => "\f",
+      transcribeScannedPdf: async () => { throw boom; },
+    })).rejects.toMatchObject({ code: "REFRESH_PDF_TRANSCRIBE", cause: boom });
+  });
+
+  it("should code a blank transcription as REFRESH_PDF_TRANSCRIBE", async () => {
+    const input = fixture(encoder.encode("pdf-scanned"));
+    await expect(materializeRefreshCorpus({
+      citySlug: "waterloo", manifestKey: "manifest.tsv", reader: input.reader,
+      extractPdf: async () => "\f",
+      transcribeScannedPdf: async () => "  \f",
+    })).rejects.toMatchObject({ code: "REFRESH_PDF_TRANSCRIBE" });
   });
 
   it("should code an S3 read failure as REFRESH_CORPUS_READ", async () => {
