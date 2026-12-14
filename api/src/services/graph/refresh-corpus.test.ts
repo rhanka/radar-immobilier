@@ -141,6 +141,47 @@ describe("refresh corpus", () => {
     })).rejects.toThrow("Checksum mismatch");
   });
 
+  it("should code a checksum mismatch as REFRESH_CORPUS_READ", async () => {
+    const input = fixture(encoder.encode("pdf-a"));
+    const otherDigest = sha(encoder.encode("pdf-b"));
+    const badManifest = input.manifest.replaceAll(input.digest, otherDigest);
+    const reader = {
+      async get(key: string) {
+        if (key === "manifest.tsv") return encoder.encode(badManifest);
+        return input.reader.get(key.replace(otherDigest, input.digest));
+      },
+    };
+    await expect(materializeRefreshCorpus({
+      citySlug: "waterloo", manifestKey: "manifest.tsv", reader, extractPdf: input.extractPdf,
+    })).rejects.toMatchObject({ code: "REFRESH_CORPUS_READ" });
+  });
+
+  it("should code a pdftotext failure as REFRESH_PDF_EXTRACT and keep the cause", async () => {
+    const input = fixture(encoder.encode("pdf-a"));
+    const boom = new Error("pdftotext timed out");
+    await expect(materializeRefreshCorpus({
+      citySlug: "waterloo", manifestKey: "manifest.tsv", reader: input.reader,
+      extractPdf: async () => { throw boom; },
+    })).rejects.toMatchObject({ code: "REFRESH_PDF_EXTRACT", message: "pdftotext timed out", cause: boom });
+  });
+
+  it("should code an empty (scanned) extraction as REFRESH_PDF_EXTRACT", async () => {
+    const input = fixture(encoder.encode("pdf-a"));
+    await expect(materializeRefreshCorpus({
+      citySlug: "waterloo", manifestKey: "manifest.tsv", reader: input.reader,
+      extractPdf: async () => "  \f",
+    })).rejects.toMatchObject({ code: "REFRESH_PDF_EXTRACT" });
+  });
+
+  it("should code an S3 read failure as REFRESH_CORPUS_READ", async () => {
+    const input = fixture(encoder.encode("pdf-a"));
+    await expect(materializeRefreshCorpus({
+      citySlug: "waterloo", manifestKey: "manifest.tsv",
+      reader: { async get(key: string) { if (key === "manifest.tsv") return input.reader.get(key); throw new Error("S3 down"); } },
+      extractPdf: input.extractPdf,
+    })).rejects.toMatchObject({ code: "REFRESH_CORPUS_READ" });
+  });
+
   it("should reject a CAS path outside its declared source and digest", async () => {
     const input = fixture(encoder.encode("pdf-a"));
     const invalid = input.manifest.replace("raw/pv-waterloo/", "raw/pv-other/");
