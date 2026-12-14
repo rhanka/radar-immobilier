@@ -27,6 +27,17 @@
 # `@sentropic/oauth-verify`, `@hono/node-server`, `jose`) must be installed and
 # its dist/ must exist here — sharing the CI job/matrix row rather than
 # standing up a dedicated Dockerfile+pipeline for a low-traffic POC surface.
+#
+# Two final targets share this Dockerfile (platform decision 2026-12-14):
+#  - `service`: long-running Deployments on ghcr.io/rhanka/base/node-poppler
+#    (Node 26 + poppler, NO shell). Built by the `build26` stage below
+#    (node-dev, Node 26). Exec-form `node` ENTRYPOINT, no shell script.
+#  - `jobs`: Jobs/CronJobs on the unchanged Node 24 runtime (shell, flock,
+#    util-linux). Built by the `build` stage below (node:24-bookworm-slim)
+#    so its native addons keep the Node 24 ABI. KEEP `jobs` LAST in this
+#    file: a build without `--target` produces `jobs`, i.e. today's image,
+#    until CI passes `--target` explicitly (see INVENTORY.md in the
+#    hardened-base-images worktree, section 6, for the CI/CD split).
 
 FROM node:24-bookworm-slim AS build
 WORKDIR /workspace
@@ -53,80 +64,14 @@ RUN npm run typecheck --workspace=api
 # see the second esbuild call below); not part of the api workspace's own
 # typecheck.
 RUN npm run typecheck --workspace=packages/immo-mcp
-# Bundle ALL runtime entrypoints, not just the API server. K8s Jobs/CronJobs
-# (deploy/k8s/3x-*.yaml) invoke the DB migrator, the object-store→PG projector, the
-# 0004 tracking backfill, the live scraper, populate-geo and pull-geo-ogc as
-# standalone `node` processes.
-# esbuild with `outdir` + multiple `entryPoints` mirrors the source tree under
-# `api/dist/` (entryNames=[dir]/[name]) so each Job's `node api/dist/<path>.js`
-# resolves to a real file — the previous single-entry build only emitted
-# `api/dist/index.js`, so `dist/scripts/project-graph-from-s3.js` was MISSING
-# and the projection Job died with MODULE_NOT_FOUND (douleur D1).
-# Guard: deploy/ci/check-image-entrypoints.sh (run by `make k8s-validate`) fails
-# when a manifest/workflow runs a `dist/<path>.js` that is not listed here (GH #812).
+# Bundle ALL runtime entrypoints via the shared, versioned program
+# api/scripts/build-bundle.mjs (see that file for the entrypoint list,
+# the content-deny guard and the separate immo-mcp build). Guard:
+# deploy/ci/check-image-entrypoints.sh (run by `make k8s-validate`) fails
+# when a manifest/workflow runs a `dist/<path>.js` that is not listed
+# there (GH #812).
 RUN npm install --no-save esbuild@0.25.12 \
- && printf '%s\n' \
-  "import { build } from 'esbuild';" \
-  "const apiBuild = await build({" \
-  "  entryPoints: [" \
-  "    'api/src/index.ts'," \
-  "    'api/src/artifacts/content-deny-server.ts'," \
-  "    'api/src/artifacts/content-reader-server.ts'," \
-  "    'api/src/db/migrate.ts'," \
-  "    'api/src/db/scripts/backfill-0004-tracking.ts'," \
-  "    'api/src/scripts/project-graph-from-s3.ts'," \
-  "    'api/src/scripts/purge-avis-bylaws.ts'," \
-  "    'api/src/scripts/recover-document-dates.ts'," \
-  "    'api/src/scripts/worker-live.ts'," \
-  "    'api/src/scripts/collect-exploit-source.ts'," \
-  "    'api/src/scripts/populate-geo.ts'," \
-  "    'api/src/scripts/pull-geo-ogc.ts'," \
-  "    'api/src/scripts/graphify-34-enrich.ts'," \
-  "    'api/src/scripts/emit-graphify34-candidates.ts'," \
-  "    'api/src/scripts/refresh-pv.ts'," \
-  "    'api/src/scripts/reannotate-signals.ts'," \
-  "    'api/src/scripts/refresh-pending-watchdog.ts'," \
-  "    'api/src/scripts/refresh-requeue-abandoned.ts'," \
-  "    'api/src/scripts/refresh-requeue-recurrent.ts'," \
-  "    'api/src/scripts/repair-graph-city-key.ts'," \
-  "    'api/src/scripts/init-workspace-authority.ts'," \
-  "    'api/src/scripts/attach-personal-history.ts'," \
-  "    'api/src/scripts/chaperon-reprise-apply.ts'," \
-  "    'api/src/scripts/base-api-personal-activation.ts'," \
-"    'api/src/scripts/database-cutover.ts'," \
-  "    'api/src/scripts/base-preprod-job.ts'," \
-  "    'api/src/services/geo/run-geo-mapper.ts'," \
-  "    'api/src/services/geo/run-populate-geo.ts'," \
-  "    'api/src/services/consistency/run-consistency-snapshot.ts'," \
-  "  ]," \
-  "  bundle: true, platform: 'node', format: 'esm', target: 'node24'," \
-  "  outdir: 'api/dist', outbase: 'api/src', entryNames: '[dir]/[name]'," \
-  "  logLevel: 'info'," \
-  "  metafile: true," \
-  "  plugins: [{ name: 'ext', setup(b){ b.onResolve({ filter: /^[^.\/]/ }, a => a.path.startsWith('@radar/') ? null : ({ path: a.path, external: true })); } }]," \
-  "});" \
-  "const deny = apiBuild.metafile.outputs['api/dist/artifacts/content-deny-server.js'];" \
-  "const allowedInputs = ['api/src/artifacts/content-deny-server.ts', 'api/src/artifacts/content-deny.ts'];" \
-  "if (Object.keys(deny.inputs).some(p => !allowedInputs.includes(p)) || deny.imports.some(i => !['hono', '@hono/node-server', 'node:http'].includes(i.path))) throw new Error('content-deny application dependency detected');" \
-  "// SECOND, separate build call for packages/immo-mcp: its outbase ('src')" \
-  "// is NOT under api/src, so it cannot share the entryPoints array above" \
-  "// (outbase/entryNames there assume everything lives under api/src)." \
-  "// UNLIKE the api build, this bundles EVERY dependency INTO the output" \
-  "// (only node: builtins stay external via platform:'node'). Rationale: the" \
-  "// previous external-everything variant crash-looped in prod with" \
-  "// ERR_MODULE_NOT_FOUND @sentropic/mcp-auth — the runtime stage's hoisted" \
-  "// node_modules did not carry immo-mcp's deps. A self-contained bundle" \
-  "// removes the runtime node_modules dependency entirely (and the boot" \
-  "// smoke below fails the IMAGE BUILD, not prod, if resolution regresses)." \
-  "await build({" \
-  "  entryPoints: ['packages/immo-mcp/src/server-http.ts']," \
-  "  external: ['@sentropic/cluster-mesh', '@sentropic/cluster-mesh/*']," \
-  "  bundle: true, platform: 'node', format: 'esm', target: 'node24'," \
-  "  outdir: 'packages/immo-mcp/dist', outbase: 'packages/immo-mcp/src'," \
-  "  logLevel: 'info'," \
-  "  banner: { js: 'import { createRequire as __cr } from \"node:module\"; const require = __cr(import.meta.url);' }," \
-  "});" > /workspace/esbuild.mjs \
- && node /workspace/esbuild.mjs
+ && node api/scripts/build-bundle.mjs node24
 # Fail-fast boot smoke for the immo-mcp bundle: run it with mock env; exit 124
 # (killed by timeout ⇒ the server booted and stayed listening) is SUCCESS, any
 # early exit (e.g. ERR_MODULE_NOT_FOUND at import time) fails the image build.
@@ -134,7 +79,91 @@ RUN IMMO_MCP_OAUTH_ISSUER=https://idp.example IMMO_MCP_OAUTH_RESOURCE=https://im
     IMMO_MCP_HTTP_PORT=18848 IMMO_MCP_DATA_MODE=mock \
     timeout 5 node packages/immo-mcp/dist/server-http.js; test $? -eq 124
 
-FROM node:24-bookworm-slim AS runtime
+# Node 26 build stage for the `service` target: same steps as `build`
+# above, but on node-dev (Node 26) so native addons in node_modules match
+# the Node 26 runtime. Both stages run the shared, versioned bundle
+# program api/scripts/build-bundle.mjs (only its esbuild target differs:
+# node24 for `build`, node26 in this stage); deploy/ci/
+# check-image-entrypoints.sh parses that single file. node-dev defaults
+# to uid 65532; build as root so COPY/RUN ownership behaves exactly like
+# the node:24 stage (the `service` runtime stage then COPYs with
+# --chown=65532). No `timeout` boot smoke in this stage: node-dev's
+# timeout does not fire like GNU timeout (see INVENTORY.md section 5),
+# and the `build` stage smoke already covers the bundle logic.
+FROM ghcr.io/rhanka/base/node-dev@sha256:c5040cd55a12d3a71cda6e9cdab192daf9df12f084959d41b5cde687e2fc5b51 AS build26
+USER 0:0
+WORKDIR /workspace
+COPY package.json package-lock.json* tsconfig.base.json ./
+COPY packages/artifacts-host/package.json packages/artifacts-host/
+COPY packages/radar-domain/package.json packages/radar-domain/
+COPY packages/radar-scoring/package.json packages/radar-scoring/
+COPY packages/radar-sources/package.json packages/radar-sources/
+COPY packages/immo-mcp/package.json packages/immo-mcp/
+COPY api/package.json api/
+RUN npm ci --ignore-scripts --strict-peer-deps --workspaces --include-workspace-root
+COPY packages/artifacts-host packages/artifacts-host
+COPY packages/radar-domain packages/radar-domain
+COPY packages/radar-scoring packages/radar-scoring
+COPY packages/radar-sources packages/radar-sources
+COPY packages/immo-mcp packages/immo-mcp
+COPY api api
+# Typecheck (fail fast on type errors), then bundle the API entrypoint with
+# esbuild. A tiny esbuild plugin marks any bare specifier that is NOT @radar/*
+# as external (resolved from node_modules at runtime) so only the @radar/*
+# workspace TS sources get inlined — robust to transitive deps, small bundle.
+RUN npm run typecheck --workspace=api
+# Also fail fast on packages/immo-mcp type errors (own tsconfig, own dist —
+# see the second esbuild call below); not part of the api workspace's own
+# typecheck.
+RUN npm run typecheck --workspace=packages/immo-mcp
+# Bundle ALL runtime entrypoints via the shared, versioned program
+# api/scripts/build-bundle.mjs (see that file for the entrypoint list,
+# the content-deny guard and the separate immo-mcp build). Guard:
+# deploy/ci/check-image-entrypoints.sh (run by `make k8s-validate`) fails
+# when a manifest/workflow runs a `dist/<path>.js` that is not listed
+# there (GH #812). No timeout boot smoke in this stage (see header).
+RUN npm install --no-save esbuild@0.25.12 \
+ && node api/scripts/build-bundle.mjs node26
+
+# `service` target: long-running Deployments on node-poppler (Node 26 +
+# poppler, no shell, no package manager — nothing can be installed or
+# scripted at build or run time). Same payload as `jobs` below, sourced
+# from the Node 26 `build26` stage. Differences from `jobs`, all forced
+# by the missing shell: no apt/useradd layer, no release-sha RUN layer
+# (only the jobs-only base-preprod-job script reads that file; /health
+# reads the GIT_SHA env below), no docker-entrypoint.sh dispatch — the
+# entrypoint is exec-form `node` on the API bundle, so the
+# content-reader/content-deny modes are NOT selectable by argument on
+# this target (their manifests must set `command:` directly, see
+# INVENTORY.md section 6). Image user is the base's 65532.
+FROM ghcr.io/rhanka/base/node-poppler@sha256:5712027d54199d8d788d250fda1179addb9b514e0f250c74b980de5a13690866 AS service
+ENV NODE_ENV=production
+WORKDIR /workspace
+COPY --chown=65532:65532 --from=build26 /workspace/node_modules ./node_modules
+COPY --chown=65532:65532 --from=build26 /workspace/package.json ./package.json
+COPY --chown=65532:65532 --from=build26 /workspace/api/dist ./api/dist
+COPY --chown=65532:65532 --from=build26 /workspace/api/package.json ./api/package.json
+COPY --chown=65532:65532 --from=build26 /workspace/packages/immo-mcp/dist ./packages/immo-mcp/dist
+COPY --chown=65532:65532 --from=build26 /workspace/packages/immo-mcp/package.json ./packages/immo-mcp/package.json
+COPY --chown=65532:65532 --from=build26 /workspace/packages/immo-mcp/node_modules ./packages/immo-mcp/node_modules
+COPY --chown=65532:65532 --from=build26 /workspace/api/drizzle ./api/drizzle
+COPY --chown=65532:65532 --from=build26 /workspace/api/src/services/geo/fixtures ./api/fixtures
+COPY --chown=65532:65532 --from=build26 /workspace/api/src/artifacts/design-assets ./api/dist/artifacts/design-assets
+COPY --chown=65532:65532 radar/ontology ./radar/ontology
+COPY --chown=65532:65532 radar/prompts ./radar/prompts
+ENV RADAR_ONTOLOGY_PROFILE_PATH=/workspace/radar/ontology/ontology-profile.yaml
+ARG GIT_SHA=unknown
+ENV GIT_SHA=$GIT_SHA
+USER 65532:65532
+EXPOSE 3000
+ENTRYPOINT ["/usr/bin/node", "/workspace/api/dist/index.js"]
+
+# `jobs` target: the previous (only) runtime, unchanged — Node 24, shell,
+# poppler-utils + util-linux (flock), system user radar (1001), shell
+# entrypoint dispatch. Jobs/CronJobs keep running on this image until the
+# future base/node-poppler-jobs (busybox) exists. LAST stage on purpose:
+# a build without `--target` keeps producing this image (see header).
+FROM node:24-bookworm-slim AS jobs
 ENV NODE_ENV=production
 WORKDIR /workspace
 # poppler-utils ships `pdftotext`, which the live-scrape worker shells out to in
