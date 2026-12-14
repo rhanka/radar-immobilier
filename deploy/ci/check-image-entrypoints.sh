@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # check-image-entrypoints.sh — every `node dist/<path>.js` (or `node api/dist/<path>.js`)
 # that a deploy manifest or a workflow runs against the radar-api image must be an
-# esbuild entrypoint of api/Dockerfile. esbuild only emits the files listed in its
+# esbuild entrypoint of api/scripts/build-bundle.mjs. esbuild only emits the files listed in its
 # `entryPoints`; a script that is not listed is ABSENT from the image and the Job dies
 # with MODULE_NOT_FOUND (GH #812: graph-city-key-repair, run 37872994587).
 #
-# Entrypoints: the ACTIVE entries of the API build only. The esbuild program is rebuilt
-# from the `printf '%s\n' "<line>"...` RUN of api/Dockerfile (Dockerfile `#` comment lines
-# dropped, as Docker does), JS `//` and `/* */` comments are stripped outside strings, and
-# the build call whose `outdir` is 'api/dist' is selected: its `entryPoints` map to
+# Entrypoints: the ACTIVE entries of the API build only. Both build stages of
+# api/Dockerfile (`build` for the Node 24 `jobs` target, `build26` for the
+# Node 26 `service` target) run the single shared, versioned program
+# api/scripts/build-bundle.mjs, differing only by the esbuild target argument
+# (node24 / node26); this script requires both invocations in the Dockerfile
+# and parses that one file (no duplicated inline program to diverge). JS `//`
+# and `/* */` comments are stripped outside strings, and the build call whose
+# `outdir` is 'api/dist' is selected: its `entryPoints` map to
 # dist/<path relative to outbase>.js (entryNames [dir]/[name]). outdir, outbase and a present
 # entryNames must be complete string literals: any other expression fails (mapping unknown).
 # Any other build call (packages/immo-mcp) is an independent build and contributes nothing;
@@ -25,73 +29,20 @@ set -uo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/../.." && pwd)}"
 DOCKERFILE="$ROOT/api/Dockerfile"
+BUNDLE_SCRIPT="$ROOT/api/scripts/build-bundle.mjs"
 API_OUTDIR="api/dist"
 FAIL=0
 fail() { echo "FAIL: $*" >&2; FAIL=$((FAIL + 1)); }
 die() { echo "FAIL: $*" >&2; exit 1; }
 
 [ -f "$DOCKERFILE" ] || die "$DOCKERFILE not found"
+[ -f "$BUNDLE_SCRIPT" ] || die "$BUNDLE_SCRIPT not found"
+grep -Fq 'node api/scripts/build-bundle.mjs node24' "$DOCKERFILE" \
+  || die "api/Dockerfile does not run the shared bundle program for node24 (node api/scripts/build-bundle.mjs node24)"
+grep -Fq 'node api/scripts/build-bundle.mjs node26' "$DOCKERFILE" \
+  || die "api/Dockerfile does not run the shared bundle program for node26 (node api/scripts/build-bundle.mjs node26)"
 
-# Stage 1 — api/Dockerfile -> the esbuild program, one JS line per printf argument.
-read -r -d '' DOCKERFILE_TO_PROGRAM <<'AWK'
-function word_error(msg) { print msg > "/dev/stderr"; err = msg; exit 1 }
-function emit_program(   i, n, c, d, j, w, nword) {
-  i = index(inst, "printf") + 6; n = length(inst); nword = 0
-  while (i <= n) {
-    c = substr(inst, i, 1)
-    if (c == " " || c == "\t") { i++; continue }
-    if (c == ">" || c == "|" || c == "&" || c == ";") break
-    w = ""
-    while (i <= n) {
-      c = substr(inst, i, 1)
-      if (c == " " || c == "\t" || c == ">" || c == "|" || c == "&" || c == ";") break
-      if (c == "'") {
-        j = index(substr(inst, i + 1), "'")
-        if (!j) word_error("unterminated single quote in the esbuild printf")
-        w = w substr(inst, i + 1, j - 1); i += j + 1; continue
-      }
-      if (c == "\"") {
-        i++
-        while (i <= n) {
-          c = substr(inst, i, 1)
-          if (c == "\\" && i < n) {
-            d = substr(inst, i + 1, 1)
-            if (d == "\"" || d == "\\" || d == "$" || d == "`") { w = w d; i += 2; continue }
-          }
-          if (c == "\"") break
-          w = w c; i++
-        }
-        if (i > n) word_error("unterminated double quote in the esbuild printf")
-        i++; continue
-      }
-      if (c == "\\" && i < n) { w = w substr(inst, i + 1, 1); i += 2; continue }
-      w = w c; i++
-    }
-    nword++
-    if (nword == 1) { if (w != "%s\\n") word_error("esbuild printf format is not '%s\\n'"); continue }
-    print w
-  }
-  if (nword < 2) word_error("esbuild printf has no program line")
-}
-function flush() {
-  if (inst != "" && index(inst, "esbuild.mjs") && index(inst, "printf")) { found++; emit_program() }
-  inst = ""
-}
-{
-  line = $0; sub(/\r$/, "", line)
-  if (line ~ /^[ \t]*#/) next              # comment line: Docker drops it, even inside a continuation
-  if (cont && line ~ /^[ \t]*$/) next      # empty continuation line: ignored by Docker
-  if (line ~ /\\[ \t]*$/) { sub(/\\[ \t]*$/, "", line); inst = inst line; cont = 1; next }
-  inst = inst line; cont = 0; flush()
-}
-END {
-  if (err != "") exit 1
-  flush()
-  if (err != "") exit 1
-  if (found != 1) { print "expected exactly one RUN writing esbuild.mjs with printf, found " found + 0 > "/dev/stderr"; exit 1 }
-}
-AWK
-
+# Stage 1 — the esbuild program is api/scripts/build-bundle.mjs itself.
 # Stage 2 — esbuild program -> per build( call, one record
 #   build|<n>|<outdir>|<outbase>|<entryNames>|<opaque reason>
 # where each option is `A|` (absent), `L|<value>` (a complete, escape-free string literal)
@@ -222,21 +173,22 @@ END {
 }
 AWK
 
-program="$(awk "$DOCKERFILE_TO_PROGRAM" "$DOCKERFILE")" || die "cannot rebuild the esbuild program from api/Dockerfile"
-builds="$(printf '%s\n' "$program" | awk "$PROGRAM_TO_BUILDS")" || die "cannot parse the esbuild program of api/Dockerfile"
+program="$(cat "$BUNDLE_SCRIPT")" || die "cannot read the esbuild program from api/scripts/build-bundle.mjs"
+[ -n "$program" ] || die "api/scripts/build-bundle.mjs is empty"
+builds="$(printf '%s\n' "$program" | awk "$PROGRAM_TO_BUILDS")" || die "cannot parse the esbuild program of api/scripts/build-bundle.mjs"
 
 # Every build call must have a known output tree; only the api/dist one is then checked further.
-API="the '$API_OUTDIR' esbuild build call of api/Dockerfile"
+API="the '$API_OUTDIR' esbuild build call of api/scripts/build-bundle.mjs"
 API_BUILD="" OUTBASE_STATE="" OUTBASE="" NAMES_STATE="" NAMES=""
 while IFS='|' read -r kind idx od_state od ob_state ob en_state en opaque; do
   [ "$kind" = build ] || continue
-  [ -z "$opaque" ] || die "esbuild build call $idx of api/Dockerfile: $opaque (output tree unknown)"
-  [ "$od_state" != X ] || die "esbuild build call $idx of api/Dockerfile: outdir is not a plain string literal (output tree unknown)"
+  [ -z "$opaque" ] || die "esbuild build call $idx of api/scripts/build-bundle.mjs: $opaque (output tree unknown)"
+  [ "$od_state" != X ] || die "esbuild build call $idx of api/scripts/build-bundle.mjs: outdir is not a plain string literal (output tree unknown)"
   [ "$od_state" = L ] && [ "$od" = "$API_OUTDIR" ] || continue
-  [ -z "$API_BUILD" ] || die "more than one esbuild build call has outdir '$API_OUTDIR' in api/Dockerfile"
+  [ -z "$API_BUILD" ] || die "more than one esbuild build call has outdir '$API_OUTDIR' in api/scripts/build-bundle.mjs"
   API_BUILD="$idx" OUTBASE_STATE="$ob_state" OUTBASE="$ob" NAMES_STATE="$en_state" NAMES="$en"
 done <<<"$builds"
-[ -n "$API_BUILD" ] || die "no esbuild build call with outdir '$API_OUTDIR' in api/Dockerfile"
+[ -n "$API_BUILD" ] || die "no esbuild build call with outdir '$API_OUTDIR' in api/scripts/build-bundle.mjs"
 case "$OUTBASE_STATE" in
   A) die "$API has no outbase: emitted paths are unknown" ;;
   X) die "$API: outbase is not a plain string literal (emitted paths unknown)" ;;
@@ -254,10 +206,10 @@ declare -A EMITTED=()
 for src in "${ENTRY_SOURCES[@]}"; do
   case "$src" in
     "$OUTBASE"/*.ts) ;;
-    "$OUTBASE"/*) fail "api/Dockerfile entrypoint $src is not a .ts source"; continue ;;
-    *) fail "api/Dockerfile entrypoint $src is outside outbase $OUTBASE"; continue ;;
+    "$OUTBASE"/*) fail "api/scripts/build-bundle.mjs entrypoint $src is not a .ts source"; continue ;;
+    *) fail "api/scripts/build-bundle.mjs entrypoint $src is outside outbase $OUTBASE"; continue ;;
   esac
-  [ -f "$ROOT/$src" ] || fail "api/Dockerfile entrypoint $src does not exist"
+  [ -f "$ROOT/$src" ] || fail "api/scripts/build-bundle.mjs entrypoint $src does not exist"
   rel="${src#"$OUTBASE"/}"
   EMITTED["${API_OUTDIR#api/}/${rel%.ts}.js"]=1
 done
@@ -285,7 +237,7 @@ for file in "${SCANNED[@]}"; do
       [ -n "${EMITTED[$ref]:-}" ] && continue
       src="$OUTBASE/${ref#"${API_OUTDIR#api/}"/}"; src="${src%.js}.ts"
       if [ -f "$ROOT/$src" ]; then
-        fail "$file:$line runs $ref but $src is not an esbuild entrypoint in api/Dockerfile"
+        fail "$file:$line runs $ref but $src is not an esbuild entrypoint in api/scripts/build-bundle.mjs"
       else
         fail "$file:$line runs $ref but no source $src exists"
       fi
