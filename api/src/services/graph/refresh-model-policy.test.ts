@@ -1,7 +1,7 @@
 import type { TextJsonGenerationClient } from "@sentropic/engram";
 import { describe, expect, it, vi } from "vitest";
 
-import { createRefreshModelPolicy, isRefreshModelUnavailable, isRefreshNoRoute, refreshFallbackReason,
+import { createRefreshModelPolicy, isRefreshModelUnavailable, isRefreshNoRoute, refreshFailureCode, refreshFailureDetail, refreshFallbackReason, refreshRetryAfterMs,
   type RefreshModel, type RefreshModelReceipt } from "./refresh-model-policy.js";
 
 const primary: RefreshModel = { provider: "gemini", model: "gemini-3.8-flash", effort: "low" };
@@ -24,6 +24,29 @@ function fixture(generate: (model: RefreshModel, signal: AbortSignal) => Promise
   const document = (id: string) => policy.forDocument(id, async (receipt) => { receipts.push(receipt); });
   return { policy, document, calls, receipts };
 }
+describe("refresh failureDetail", () => {
+  it("should record the sanitized cause chain on a failed receipt only", async () => {
+    const token = "abcdefghijklmnopqrstuvwxyz0123456789";
+    const deep = Object.assign(new Error("root for someone@example.org with " + token), { name: "Root", code: "ECONNRESET" });
+    const mid = Object.assign(new Error("mid Bearer " + token), { cause: deep, status: 502 });
+    const top = Object.assign(new TypeError("fetch failed " + "x".repeat(400)), { cause: mid });
+    const run = fixture(async (model) => { if (model === primary) throw top; return "{}"; });
+    await run.document("one").generateJson(input);
+    const detail = run.receipts[0]!.failureDetail!;
+    expect(detail.map((d) => d.name)).toEqual(["TypeError", "Error", "Root"]);
+    expect(detail[0]!.message!.length).toBeLessThanOrEqual(200);
+    expect(detail[1]).toMatchObject({ status: 502, message: "mid Bearer <redacted>" });
+    expect(detail[2]).toMatchObject({ code: "ECONNRESET", message: "root for <email> with <redacted>" });
+    expect(JSON.stringify(detail)).not.toMatch(/@|abcdefghij/);
+    expect(run.receipts[1]!.failureDetail).toBeUndefined();
+  });
+  it("should cap the chain at 4 levels", () => {
+    let error: Error = new Error("l5");
+    for (const m of ["l4", "l3", "l2", "l1"]) error = Object.assign(new Error(m), { cause: error });
+    expect(refreshFailureDetail(error).map((d) => d.message)).toEqual(["l1", "l2", "l3", "l4"]);
+  });
+});
+
 describe("refresh model policy", () => {
   it.each([
     [Object.assign(new Error("limited"), { status: 429 }), "quota"],
@@ -128,17 +151,99 @@ describe("refresh model policy", () => {
     ]);
   });
 
-  it("should retain the bounded Gemini quality retry after durable resume", async () => {
+  it("should try the primary first for a replayed document with a high stored attempt count", async () => {
     const run = fixture(async () => "{}");
     run.policy.restoreDocument("one", [
       { modelUsed: primary, status: "quality-refused", attempt: 1, transition: "primary", latencyMs: 1 },
       { modelUsed: primary, status: "quality-refused", attempt: 2, transition: "same-model-retry", latencyMs: 1 },
+      { modelUsed: fallback, status: "failed", attempt: 3, transition: "fallback", fallbackReason: "quality",
+        failureReason: "quota", latencyMs: 1 },
+      ...[4, 5, 6].map((attempt) => ({ modelUsed: fallback, status: "failed" as const, attempt,
+        transition: "fallback" as const, fallbackReason: "quota" as const, failureReason: "quota" as const, latencyMs: 1 })),
     ]);
     await run.document("one").generateJson(input);
-    expect(run.calls).toEqual([fallback.model]);
-    expect(run.receipts).toMatchObject([
-      { modelUsed: fallback, attempt: 3, transition: "fallback", fallbackReason: "quality", status: "completed" },
+    expect(run.calls).toEqual([primary.model]);
+    expect(run.receipts).toMatchObject([{ modelUsed: primary, attempt: 7, status: "completed" }]);
+  });
+
+  it("should fall back for a replayed document when the primary is unavailable", async () => {
+    const run = fixture(async (model) => {
+      if (model === primary) throw Object.assign(new Error("quota"), { status: 429 });
+      return "{}";
+    });
+    run.policy.restoreDocument("one", [{ modelUsed: fallback, status: "failed", attempt: 1, transition: "fallback",
+      fallbackReason: "quota", failureReason: "quota", latencyMs: 1 }]);
+    await run.document("one").generateJson(input);
+    expect(run.calls).toEqual([primary.model, fallback.model]);
+    expect(run.receipts[1]).toMatchObject({ modelUsed: fallback, fallbackReason: "quota", status: "completed" });
+  });
+
+  it("should restart the per-cycle quality budget for a replayed document", async () => {
+    const run = fixture(async () => "bad output");
+    run.policy.restoreDocument("one", [
+      { modelUsed: primary, status: "quality-refused", attempt: 1, transition: "primary", latencyMs: 1 },
+      { modelUsed: primary, status: "quality-refused", attempt: 2, transition: "same-model-retry", latencyMs: 1 },
     ]);
+    await expect(run.document("one").generateJson({ ...input,
+      validateResponse() { throw new Error("Invalid profile extraction"); } })).rejects.toThrow("Invalid profile extraction");
+    expect(run.calls).toEqual([primary.model, primary.model, fallback.model]);
+  });
+
+  describe("halt signals", () => {
+    const noRoute = Object.assign(new Error("No eligible route"), { name: "RoutePlanError", code: "no-route" });
+    const quota = Object.assign(new Error("quota"), { status: 429 });
+    const failing = (model: RefreshModel, primaryError: unknown) => {
+      if (model === fallback) throw noRoute;
+      if (primaryError) throw primaryError;
+      return "{}";
+    };
+
+    it("should not halt on an unroutable fallback while the primary serves", async () => {
+      const run = fixture(async (model) => {
+        if (model === primary) return "bad output";
+        throw noRoute;
+      });
+      const bad = { ...input, validateResponse() { throw new Error("Invalid"); } };
+      for (const id of ["a", "b", "c", "d"]) await expect(run.document(id).generateJson(bad)).rejects.toThrow();
+      expect(run.policy.fallbackUnroutable()).toBe(false);
+      expect(run.policy.fallbackQuotaExhausted()).toBe(false);
+      // Another document keeps being served by the primary.
+      const ok = fixture(async (model) => failing(model, undefined));
+      await ok.document("x").generateJson(input);
+      expect(ok.calls).toEqual([primary.model]);
+    });
+
+    it("should keep serving new documents on the primary after the fallback went unroutable", async () => {
+      let primaryDown = false;
+      const run = fixture(async (model) => {
+        if (model === fallback) throw noRoute;
+        if (primaryDown) throw quota;
+        return "{}";
+      });
+      primaryDown = true;
+      await expect(run.document("a").generateJson(input)).rejects.toThrow();
+      primaryDown = false;
+      await run.document("b").generateJson(input);
+      expect(run.policy.fallbackUnroutable()).toBe(false);
+    });
+
+    it("should halt when both the primary and the fallback are unavailable", async () => {
+      const run = fixture(async (model) => { throw model === primary ? quota : noRoute; });
+      for (const id of ["a", "b", "c"]) await expect(run.document(id).generateJson(input)).rejects.toThrow();
+      expect(run.policy.fallbackUnroutable()).toBe(true);
+    });
+
+    it("should halt on fallback quota exhaustion only when the primary is also out", async () => {
+      const run = fixture(async () => { throw quota; });
+      for (const id of ["a", "b", "c"]) await expect(run.document(id).generateJson(input)).rejects.toThrow();
+      expect(run.policy.fallbackQuotaExhausted()).toBe(true);
+    });
+
+    it("should halt under forced fallback when the fallback is unroutable", async () => {
+      const run = fixture(async () => { throw noRoute; }, true);
+      for (const id of ["a", "b", "c"]) await expect(run.document(id).generateJson(input)).rejects.toThrow();
+      expect(run.policy.fallbackUnroutable()).toBe(true);
+    });
   });
 
   it("should open the quota circuit after three distinct documents, not chunks", async () => {
@@ -259,6 +364,18 @@ describe("refresh model policy", () => {
         && receipt.failureReason === "quota")).toBe(true);
   });
 
+  it("should expose a sanitized failure code behind quota-class refusals", () => {
+    const limited = Object.assign(new Error("limited"), { status: 429, retryAfterMs: 4200 });
+    expect(refreshFailureCode(limited)).toBe("http-429");
+    expect(refreshRetryAfterMs(new Error("x", { cause: limited }))).toBe(4200);
+    expect(refreshFailureCode(Object.assign(new Error("none"), { name: "RoutePlanError", code: "no-route" }))).toBe("no-route");
+    expect(refreshFailureCode(Object.assign(new Error("x"), { diagnostic: { reason: "reauth-required" } }))).toBe("reauth-required");
+    const leaky = Object.assign(new Error("user@example.com token sk-abc"), { code: "user@example.com" });
+    expect(refreshFailureCode(leaky)).toBe("unknown");
+    expect(refreshFailureCode(new Error("boom"))).toBe("unknown");
+    expect(refreshRetryAfterMs(new Error("boom"))).toBeUndefined();
+  });
+
   it("should classify model unavailability without confusing it with transport or empty-output", () => {
     const unavailableCases: unknown[] = [
       Object.assign(new Error("limited"), { status: 429 }),
@@ -359,7 +476,7 @@ describe("refresh model policy", () => {
     expect(run.calls).toEqual([primary.model]);
   });
 
-  it("should restore fallback affinity for an incomplete document in a new cycle", async () => {
+  it("should not restore fallback affinity for an incomplete document in a new cycle", async () => {
     const initial = fixture(async (model) => {
       if (model === primary) throw Object.assign(new Error("quota"), { status: 429 });
       return "{}";
@@ -368,8 +485,8 @@ describe("refresh model policy", () => {
     const resumed = fixture(async () => "{}");
     resumed.policy.restoreDocument("one", initial.receipts);
     await resumed.document("one").generateJson(input);
-    expect(resumed.calls).toEqual([fallback.model]);
-    expect(resumed.receipts[0]?.fallbackReason).toBe("quota");
+    expect(resumed.calls).toEqual([primary.model]);
+    expect(resumed.receipts[0]?.fallbackReason).toBeUndefined();
     await resumed.document("two").generateJson(input);
     expect(resumed.calls.at(-1)).toBe(primary.model);
   });

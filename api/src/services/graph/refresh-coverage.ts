@@ -28,6 +28,7 @@
  */
 
 import type { ObjectStore } from "../../storage/object-store.js";
+import { REFRESH_FALLBACK_CAP_REASON } from "./refresh-fallback-gate.js";
 
 export type RefreshCoverageState =
   /** Seen, owed: the retry queue. */
@@ -254,6 +255,9 @@ export const REFRESH_AVAILABILITY_REASONS: readonly string[] = [
   "reauth-required",
   "fallback-no-route",
   "fallback-quota-exhausted",
+  // Run-wide fallback cap reached (REFRESH_FALLBACK_MAX_DOCUMENTS): the document
+  // was not sent at all and waits for the next run.
+  REFRESH_FALLBACK_CAP_REASON,
   "empty-output",
   "refresh-empty-output",
 ];
@@ -275,7 +279,7 @@ export function isRefreshAvailabilityReason(reason: string | undefined): boolean
  * it and pays primary plus fallback on every rotation.
  *
  * Model unavailability and model-side empty output (`quota`, `no-route`,
- * `cooldown`, `reauth-required`, fallback halts, `empty-output` /
+ * `cooldown`, `reauth-required`, fallback halts, `fallback-cap`, `empty-output` /
  * `refresh-empty-output`) NEVER count toward abandonment: the document stays
  * `pending` with its failure counter unchanged and is retried once models
  * recover.

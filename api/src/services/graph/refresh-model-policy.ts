@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 
 import type { TextJsonGenerationClient } from "@sentropic/engram";
 
+import { refreshFallbackCapError, type RefreshFallbackGate } from "./refresh-fallback-gate.js";
 import type { RefreshProvider } from "./refresh-mesh.js";
 import type { RefreshProfileChunk } from "./refresh-profile.js";
 import { refreshVerificationActs, verifyRefreshProfile,
@@ -24,6 +25,12 @@ export interface RefreshModelReceipt {
   readonly transition: RefreshModelTransition;
   readonly fallbackReason?: RefreshFallbackReason;
   readonly failureReason?: RefreshFallbackReason;
+  /** Sanitized raw cause behind failureReason (e.g. http-429, no-route); never message text. */
+  readonly failureCode?: string;
+  /** Retry-After hint (ms) carried by the failing error or its causes. */
+  readonly retryAfterMs?: number;
+  /** Sanitized error + cause chain (max 4 levels) of a failed receipt; never headers, bodies, tokens or labels. */
+  readonly failureDetail?: readonly RefreshFailureDetail[];
   readonly terminalFailure?: true;
   readonly latencyMs: number;
   readonly verification?: RefreshVerificationSummary;
@@ -43,12 +50,26 @@ export interface RefreshModelPolicyOptions {
    */
   readonly citySlug?: string;
   readonly signal?: AbortSignal;
+  /**
+   * Run-wide limiter of the fallback route: a per-run cap of documents and a
+   * limit of in-flight calls. The SAME instance is given to every policy of a
+   * run (detection and classification), which is what makes both limits shared.
+   * It is deliberately absent from the `policy` identity string: a change of
+   * cap must not orphan the durable run states keyed on it.
+   */
+  readonly fallbackGate?: RefreshFallbackGate;
   readonly createClient: (model: RefreshModel, signal: AbortSignal) => TextJsonGenerationClient;
 }
 export interface RefreshDocumentModels {
   readonly policy: string;
   readonly maximumAttempts: number;
-  forDocument(docSha: string, record: (receipt: RefreshModelReceipt) => Promise<void>, signal?: AbortSignal): TextJsonGenerationClient;
+  /**
+   * `fallbackUnit` names the DOCUMENT a fallback call is charged to in the
+   * run-wide fallback cap. It defaults to `docSha`; classification passes the
+   * source document of the act, so the acts of one document share one slot.
+   */
+  forDocument(docSha: string, record: (receipt: RefreshModelReceipt) => Promise<void>, signal?: AbortSignal,
+    fallbackUnit?: string): TextJsonGenerationClient;
   verify(input: RefreshProfileChunk, maxOutputTokens: number,
     record: (receipt: RefreshModelReceipt) => Promise<void>,
     citySlug?: string): Promise<RefreshProfileChunk>;
@@ -69,6 +90,14 @@ export interface RefreshDocumentModels {
    * heal within a run, so a caller that sees it must stop extracting.
    */
   fallbackUnroutable(): boolean;
+  /**
+   * True when this document is already known to go STRAIGHT to the fallback
+   * (forced, primary circuit open, or a fallback affinity restored from an
+   * earlier cycle) and the run-wide fallback cap has no slot left for it. The
+   * caller defers it before reserving or sending anything. A document the
+   * primary may still serve is never refused here.
+   */
+  fallbackCapDefers(docSha: string, fallbackUnit?: string): boolean;
 }
 
 /** Consecutive documents refused on quota before a seat is declared exhausted. */
@@ -92,6 +121,78 @@ export function refreshFallbackReason(error: unknown, seen = new Set<unknown>())
   if (record["code"] === "REFRESH_EMPTY_OUTPUT") return "empty-output";
   if (record["cause"]) return refreshFallbackReason(record["cause"], seen);
   return "transport";
+}
+
+const FAILURE_CODE_PATTERN = /^[a-z0-9_.:-]{1,64}$/i;
+
+export interface RefreshFailureDetail {
+  readonly name?: string;
+  readonly code?: string;
+  readonly status?: number;
+  readonly message?: string;
+}
+
+function sanitizeDetailText(value: string, max: number): string {
+  return value
+    .replace(/Bearer\s+\S+/gi, "Bearer <redacted>")
+    .replace(/[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g, "<email>")
+    .replace(/[A-Za-z0-9_-]{24,}/g, "<redacted>")
+    .slice(0, max);
+}
+
+/**
+ * Sanitized view of an error and its cause chain (max 4 levels): name, code,
+ * status and a truncated, redacted message. Diagnostic only; no headers/bodies.
+ */
+export function refreshFailureDetail(error: unknown): RefreshFailureDetail[] {
+  const out: RefreshFailureDetail[] = [];
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (out.length < 4 && current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const record = current as Record<string, unknown>;
+    const status = record["status"] ?? record["statusCode"];
+    out.push({
+      ...(typeof record["name"] === "string" ? { name: sanitizeDetailText(record["name"], 80) } : {}),
+      ...(typeof record["code"] === "string" ? { code: sanitizeDetailText(record["code"], 80) } : {}),
+      ...(typeof status === "number" && Number.isInteger(status) ? { status } : {}),
+      ...(typeof record["message"] === "string" ? { message: sanitizeDetailText(record["message"], 200) } : {}),
+    });
+    current = record["cause"];
+  }
+  if (out.length === 0 && error !== undefined && error !== null) {
+    out.push({ message: sanitizeDetailText(String(error), 200) });
+  }
+  return out;
+}
+
+/**
+ * Sanitized raw cause of a failure, from the same error walk as
+ * refreshFallbackReason: first short token among status/statusCode, code,
+ * diagnostic.code, diagnostic.reason, reason. Never message text or bodies.
+ */
+export function refreshFailureCode(error: unknown, seen = new Set<unknown>()): string {
+  if (!error || typeof error !== "object" || seen.has(error)) return "unknown";
+  seen.add(error);
+  const record = error as Record<string, unknown>;
+  const diagnostic = record["diagnostic"] && typeof record["diagnostic"] === "object"
+    ? record["diagnostic"] as Record<string, unknown> : {};
+  for (const status of [record["status"], record["statusCode"]]) {
+    if (typeof status === "number" && Number.isInteger(status) && status > 0) return `http-${status}`;
+  }
+  for (const value of [record["code"], diagnostic["code"], diagnostic["reason"], record["reason"]]) {
+    if (typeof value === "string" && FAILURE_CODE_PATTERN.test(value)) return value;
+  }
+  return record["cause"] ? refreshFailureCode(record["cause"], seen) : "unknown";
+}
+
+/** Retry-After hint (ms) on the error or its cause chain, if any. */
+export function refreshRetryAfterMs(error: unknown, seen = new Set<unknown>()): number | undefined {
+  if (!error || typeof error !== "object" || seen.has(error)) return undefined;
+  seen.add(error);
+  const value = (error as Record<string, unknown>)["retryAfterMs"];
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) return value;
+  return refreshRetryAfterMs((error as Record<string, unknown>)["cause"], seen);
 }
 
 /** True when the mesh found no eligible account at all, on the error or its cause chain. */
@@ -124,6 +225,8 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
     throw new Error("Refresh primary quality attempts must be positive");
   }
   let circuitOpen = false;
+  // The primary is out for the cycle: forced off, or its quota circuit is open.
+  const primaryUnavailable = () => options.forceFallback || circuitOpen;
   const documents = new Map<string, {
     reason?: RefreshFallbackReason; counted: boolean; terminal?: boolean; attempts: number; primaryQualityCalls: number;
   }>();
@@ -166,6 +269,9 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
       let summary: RefreshVerificationSummary = { status: "failed" };
       let modelUsed: RefreshModel | null = model;
       let failureReason: RefreshFallbackReason | undefined;
+      let failureCode: string | undefined;
+      let retryAfterMs: number | undefined;
+      let failureDetail: RefreshFailureDetail[] | undefined;
       try {
         const verified = await Promise.race([deadline, verifyRefreshProfile(input, {
           client: options.createClient(model, controller.signal), model, signal: controller.signal, maxOutputTokens,
@@ -175,6 +281,9 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
         summary = verified.summary;
       } catch (error) {
         failureReason = error instanceof SyntaxError ? "quality" : refreshFallbackReason(error);
+        failureCode = refreshFailureCode(error);
+        retryAfterMs = refreshRetryAfterMs(error);
+        failureDetail = refreshFailureDetail(error);
         if (error && typeof error === "object" && "code" in error && error.code === "REFRESH_MODEL_MISMATCH") modelUsed = null;
       } finally {
         clearTimeout(timeout);
@@ -185,15 +294,29 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
       // still stop the run; neither may masquerade as a completed durable chunk.
       await record({ modelUsed, status: summary.status === "completed" ? "completed" : "failed",
         attempt, transition: "verification", latencyMs: Date.now() - startedAt, verification: summary,
-        ...(failureReason ? { failureReason } : {}) });
+        ...(failureReason ? { failureReason, ...(failureCode ? { failureCode } : {}), ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+          ...(failureDetail?.length ? { failureDetail } : {}) } : {}) });
       options.signal?.throwIfAborted();
       return output;
     },
+    // A dry fallback stops only the fallback route while the primary still
+    // serves: the cycle-level halt needs BOTH routes out.
     fallbackQuotaExhausted() {
-      return consecutiveFallbackQuota >= REFRESH_QUOTA_THRESHOLD;
+      return primaryUnavailable() && consecutiveFallbackQuota >= REFRESH_QUOTA_THRESHOLD;
     },
     fallbackUnroutable() {
-      return consecutiveFallbackNoRoute >= REFRESH_QUOTA_THRESHOLD;
+      return primaryUnavailable() && consecutiveFallbackNoRoute >= REFRESH_QUOTA_THRESHOLD;
+    },
+    fallbackCapDefers(docSha, fallbackUnit) {
+      if (!options.fallbackGate) return false;
+      const known = documents.get(docSha);
+      const straightToFallback = known ? known.reason !== undefined : options.forceFallback || circuitOpen;
+      const unit = fallbackUnit ?? docSha;
+      if (straightToFallback && options.fallbackGate.wouldRefuse(unit)) {
+        options.fallbackGate.notePredeferred(unit);
+        return true;
+      }
+      return false;
     },
     completeDocument(docSha) {
       const document = documents.get(docSha);
@@ -205,15 +328,15 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
     },
     restoreDocument(docSha, receipts) {
       const extractionReceipts = receipts.filter((receipt) => receipt.transition !== "verification");
-      const primaryQualityCalls = extractionReceipts.filter((receipt) => receipt.modelUsed?.provider === options.primary.provider
-        && receipt.modelUsed.model === options.primary.model && receipt.status === "quality-refused").length;
-      const reason = extractionReceipts.find((receipt) => receipt.fallbackReason)?.fallbackReason
-        ?? extractionReceipts.find((receipt) => receipt.status === "failed")?.failureReason
-        ?? (primaryQualityCalls >= options.primaryQualityAttempts ? "quality" : undefined);
-      documents.set(docSha, { ...(reason ? { reason } : {}), counted: reason !== undefined,
-        terminal: extractionReceipts.some((receipt) => receipt.terminalFailure), attempts: receipts.length, primaryQualityCalls });
+      // Replay: stored history (earlier fallback, failures, quality refusals)
+      // must NOT skip the primary. Whether Astra or the fallback is available
+      // is unknown in a new cycle, so the document tries the primary first
+      // and falls through to the fallback inside this cycle. The quality
+      // budget (primaryQualityAttempts) is counted per cycle, not restored.
+      documents.set(docSha, { counted: false,
+        terminal: extractionReceipts.some((receipt) => receipt.terminalFailure), attempts: receipts.length, primaryQualityCalls: 0 });
     },
-    forDocument(docSha, record, signal) {
+    forDocument(docSha, record, signal, fallbackUnit) {
       const requestSignal = AbortSignal.any([...(options.signal ? [options.signal] : []), ...(signal ? [signal] : [])]);
       let document = documents.get(docSha);
       if (!document) {
@@ -302,7 +425,9 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
                 ? { verification: { status: transition === "fallback" ? "skipped-fallback" as const : "disabled" as const } } : {}),
               ...(terminalFailure ? { terminalFailure: true as const } : {}),
               ...(fallbackReason ? { fallbackReason } : {}),
-              ...(failed && !qualityRefused ? { failureReason: reason } : {}), latencyMs: Date.now() - startedAt });
+              ...(failed && !qualityRefused ? { failureReason: reason, failureCode: refreshFailureCode(failure),
+                ...(refreshRetryAfterMs(failure) !== undefined ? { retryAfterMs: refreshRetryAfterMs(failure)! } : {}),
+                ...(refreshFailureDetail(failure).length ? { failureDetail: refreshFailureDetail(failure) } : {}) } : {}), latencyMs: Date.now() - startedAt });
             requestSignal.throwIfAborted();
             return { failed, failure, qualityRefused, terminalFailure, reason, result, text };
           };
@@ -330,7 +455,15 @@ export function createRefreshModelPolicy(options: RefreshModelPolicyOptions): Re
               if (consecutiveQuotaDocuments >= REFRESH_QUOTA_THRESHOLD) circuitOpen = true;
             }
           }
-          const fallback = await attempt(options.fallback, "fallback", selected.reason);
+          // The cap is checked BEFORE the call: a refused document costs the
+          // fallback seat nothing, and it does not move the quota or no-route
+          // streaks, so reaching the cap never halts extraction.
+          const gate = options.fallbackGate;
+          if (gate && !gate.admit(fallbackUnit ?? docSha)) throw refreshFallbackCapError();
+          // Waiting for a place is outside `attempt`, so it is not billed to the
+          // model timeout; an aborted request leaves the queue.
+          const callFallback = () => attempt(options.fallback, "fallback", selected.reason);
+          const fallback = gate ? await gate.run(callFallback, requestSignal) : await callFallback();
           if (fallback.failed) {
             const noRoute = isRefreshNoRoute(fallback.failure);
             consecutiveFallbackNoRoute = noRoute ? consecutiveFallbackNoRoute + 1 : 0;

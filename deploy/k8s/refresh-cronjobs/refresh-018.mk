@@ -111,11 +111,16 @@ enroll-muse:
 	  /workspace/enroll-muse.mjs
 
 IMPORT_TRANSPORT ?= codex
+# Optional explicit account priority (integer; higher wins, e.g. Muse 1 = 100, secondary = 50).
+# Empty = keep the priority already stored for that account on the runtime keyring.
+IMPORT_PRIORITY ?=
 
 .PHONY: import-keyring-account
 import-keyring-account:
 	@[[ "$(IMPORT_TRANSPORT)" =~ ^(codex|cloud-code|muse)$$ ]] \
 	  || { echo "IMPORT_TRANSPORT must be codex, cloud-code or muse" >&2; exit 1; }
+	@echo "$(IMPORT_PRIORITY)" | grep -Eqx -- '(-?[0-9]{1,9})?' \
+	  || { echo "IMPORT_PRIORITY must be an integer or empty" >&2; exit 1; }
 	@[[ "$(IMPORT_IMAGE_REF)" =~ ^ghcr\.io/rhanka/radar-api@sha256:[0-9a-f]{64}$$ ]] \
 	  || { echo "IMPORT_IMAGE_REF must be the radar API immutable digest" >&2; exit 1; }
 	@test -d "$(IMPORT_SOURCE_DIR)" -a -f "$(IMPORT_SOURCE_DIR)/.key" \
@@ -146,12 +151,12 @@ import-keyring-account:
 	  { kubectl create secret generic radar-refresh-keyring-account-import -n "$$import_ns" \
 	      --from-file="$(IMPORT_SOURCE_DIR)" --dry-run=client -o yaml && echo --- && \
 	    kubectl kustomize --load-restrictor LoadRestrictionsNone "$$import_overlay" \
-	      | sed -e "s#$(PLACEHOLDER)#$(IMPORT_IMAGE_REF)#g" -e "s#IMPORT-TRANSPORT-SET-BY-RENDER#$(IMPORT_TRANSPORT)#g"; \
+	      | sed -e "s#$(PLACEHOLDER)#$(IMPORT_IMAGE_REF)#g" -e "s#IMPORT-TRANSPORT-SET-BY-RENDER#$(IMPORT_TRANSPORT)#g" -e "s#IMPORT-PRIORITY-SET-BY-RENDER#$(IMPORT_PRIORITY)#g"; \
 	  } > "$$out" || fail "render failed"; \
 	  test "$$(grep -c '^kind: Job$$' "$$out")" -eq 1 || fail "render must hold exactly one Job"; \
 	  test "$$(grep -c '^kind: Secret$$' "$$out")" -eq 1 || fail "render must hold exactly one Secret"; \
 	  grep -q "^  namespace: $$import_ns$$" "$$out" || fail "render does not target namespace $$import_ns"; \
-	  ! grep -q 'PINNED-BY-CI\|radar-api:latest\|IMPORT-TRANSPORT-SET-BY-RENDER' "$$out" || fail "render is not pinned"; \
+	  ! grep -q 'PINNED-BY-CI\|radar-api:latest\|IMPORT-TRANSPORT-SET-BY-RENDER\|IMPORT-PRIORITY-SET-BY-RENDER' "$$out" || fail "render is not pinned"; \
 	  grep -A1 -E 'name: IMPORT_TRANSPORT$$' "$$out" | grep -Eq 'value: "?$(IMPORT_TRANSPORT)"?$$' \
 	    || fail "rendered Job does not carry IMPORT_TRANSPORT=$(IMPORT_TRANSPORT)"
 
@@ -159,7 +164,7 @@ import-keyring-account:
 import-keyring-account-prod:
 	@test "$(ENV)" = "prod" || { echo "ENV=prod is required" >&2; exit 1; }
 	@$(MAKE) -s -f "$(lastword $(MAKEFILE_LIST))" import-keyring-account \
-	  IMPORT_TRANSPORT="$(IMPORT_TRANSPORT)" IMPORT_IMAGE_REF="$(IMPORT_IMAGE_REF)" \
+	  IMPORT_TRANSPORT="$(IMPORT_TRANSPORT)" IMPORT_PRIORITY="$(IMPORT_PRIORITY)" IMPORT_IMAGE_REF="$(IMPORT_IMAGE_REF)" \
 	  IMPORT_SOURCE_DIR="$(IMPORT_SOURCE_DIR)" IMPORT_RENDER_OUT="$(IMPORT_RENDER_OUT)" ENV=prod
 
 IMPORT_WAIT_SECONDS ?= 21600
@@ -398,6 +403,14 @@ render-prod:
 #   - l'enveloppe mémoire de production reste épinglée en toutes lettres, avec
 #     le message d'erreur qui manquait.
 #
+# PLAFOND DU SECOURS (décision owner 2026-12-04). Exception assumée à la règle
+# « pas de valeur d'exploitation figée » : `REFRESH_FALLBACK_MAX_DOCUMENTS=10`
+# et `REFRESH_FALLBACK_CONCURRENCY=1` sont EXIGÉS dans les deux rendus. Le
+# secours Hydrogen passe par un compte cloud-code unique ; sans plafond, une
+# panne de quota du primaire lui envoie tous les documents en rafale. Retirer
+# ou relever ces valeurs est une décision owner, pas un réglage : la garde la
+# rend visible en revue.
+#
 # Depuis l'incident du 2026-10-09 (prod et préprod lancées à la même minute sur
 # le même nœud, PVC keyring RWO bloqués à l'attachement, 4 h 30 de Pending),
 # deux blocs s'ajoutent, eux aussi relationnels :
@@ -452,9 +465,13 @@ verify-renders:
 	        || $$0 !~ /name: REFRESH_VERIFY_MODEL\n[ ]+value: gemini-3.8-flash\n/ \
 	        || $$0 !~ /name: REFRESH_VERIFY_REASONING_EFFORT\n[ ]+value: low\n/ \
 	        || $$0 !~ /name: REFRESH_MAX_OUTPUT_TOKENS\n[ ]+value: "32768"/)) exit 1; \
-	      if ($$0 !~ /name: REFRESH_FALLBACK_PROVIDER\n[ ]+value: muse\n/ || $$0 !~ /name: REFRESH_FALLBACK_MODEL\n[ ]+value: muse-wonder-1\.0\n/) exit 1; \
-	      if ($$0 !~ /name: REFRESH_CLASSIFY_FALLBACK_PROVIDER\n[ ]+value: muse\n/ || $$0 !~ /name: REFRESH_CLASSIFY_FALLBACK_MODEL\n[ ]+value: muse-wonder-1\.0\n/) exit 1; \
+	      if ($$0 !~ /name: REFRESH_FALLBACK_PROVIDER\n[ ]+value: gemini\n/ || $$0 !~ /name: REFRESH_FALLBACK_MODEL\n[ ]+value: gemini-4-hydrogen\n/) exit 1; \
+	      if ($$0 !~ /name: REFRESH_CLASSIFY_FALLBACK_PROVIDER\n[ ]+value: gemini\n/ || $$0 !~ /name: REFRESH_CLASSIFY_FALLBACK_MODEL\n[ ]+value: gemini-4-hydrogen\n/) exit 1; \
 	    } END { if (!pv) exit 1 }' "$$render" || { echo "refresh activation/model contract failed: $$render" >&2; exit 1; }; \
+	    awk 'BEGIN{RS="\n---\n"} /kind: CronJob/ && /\n  name: radar-refresh-pv\n/ { pv=1; \
+	      if ($$0 !~ /name: REFRESH_FALLBACK_MAX_DOCUMENTS\n[ ]+value: "10"\n/) exit 1; \
+	      if ($$0 !~ /name: REFRESH_FALLBACK_CONCURRENCY\n[ ]+value: "1"\n/) exit 1; \
+	    } END { if (!pv) exit 1 }' "$$render" || { echo "refresh fallback cap contract failed: the Hydrogen fallback must stay capped at REFRESH_FALLBACK_MAX_DOCUMENTS=10 and REFRESH_FALLBACK_CONCURRENCY=1 (owner decision 2026-12-04): $$render" >&2; exit 1; }; \
 	    awk 'BEGIN{RS="\n---\n"} /kind: CronJob/ && /\n  name: radar-refresh-pv\n/ { pv=1; \
 	      if ($$0 !~ /- dist\/scripts\/refresh-pv\.js\n[ ]+- --all\n[ ]+env:/) exit 1; \
 	      if ($$0 ~ /refresh-pv\.js\n[ ]+- [a-z]/) exit 1; \
@@ -510,7 +527,7 @@ verify-renders:
 	      if ($$0 !~ /suspend: false/) exit 1; \
 	      if ($$0 !~ /backoffLimit: 0/) exit 1; \
 	      if ($$0 !~ /\/usr\/bin\/flock/ || $$0 !~ /\/keyring\/runtime\/.refresh.lock/) exit 1; \
-	      if ($$0 !~ /name: REFRESH_FALLBACK_MODEL\n[ ]+value: gemini-3.8-flash\n/ && $$0 !~ /name: REFRESH_FALLBACK_MODEL\n[ ]+value: muse-wonder-1.0\n/) exit 1; \
+	      if ($$0 !~ /name: REFRESH_FALLBACK_PROVIDER\n[ ]+value: gemini\n/ || $$0 !~ /name: REFRESH_FALLBACK_MODEL\n[ ]+value: gemini-4-hydrogen\n/) exit 1; \
 	      if ($$0 !~ /name: REQUEUE_MAX_AGE_DAYS\n/) exit 1; \
 	      if ($$0 !~ /name: REQUEUE_MAX_PER_RUN\n/) exit 1; \
 	      if ($$0 !~ /name: REQUEUE_MAX_PER_CITY\n/) exit 1; \

@@ -9,6 +9,8 @@ mode="${REANNOTATION_MODE:-dry-run}"
 case "$mode" in dry-run|apply) ;; *) echo 'Expected dry-run or apply' >&2; exit 1;; esac
 operation=reannotate
 args=("--$mode")
+fallback_max_documents="${REFRESH_FALLBACK_MAX_DOCUMENTS-10}"
+fallback_concurrency="${REFRESH_FALLBACK_CONCURRENCY-1}"
 if [[ "${PURGE_AI_ANNOTATIONS:-0}" == 1 ]]; then
   operation=purge-ai
   args=(--purge-ai-annotations "--$mode")
@@ -27,6 +29,11 @@ if [[ "${PURGE_AI_ANNOTATIONS:-0}" == 1 ]]; then
     [[ "$PROMPT_SHA256" =~ ^[a-f0-9]{64}$ ]] || { echo 'Invalid prompt SHA-256' >&2; exit 1; }
     args+=(--prompt-sha256 "$PROMPT_SHA256")
   fi
+else
+  [[ "$fallback_max_documents" =~ ^[1-9][0-9]*$ ]] && (( fallback_max_documents <= 100000 )) \
+    || { echo "REFRESH_FALLBACK_MAX_DOCUMENTS must be an integer 1..100000 (got '${fallback_max_documents}')" >&2; exit 1; }
+  [[ "$fallback_concurrency" =~ ^[1-9][0-9]*$ ]] && (( fallback_concurrency <= 16 )) \
+    || { echo "REFRESH_FALLBACK_CONCURRENCY must be an integer 1..16 (got '${fallback_concurrency}')" >&2; exit 1; }
 fi
 args_json="$(printf '%s\n' "${args[@]}" | jq -R . | jq -s .)"
 namespace=radar-immobilier-preprod
@@ -53,10 +60,23 @@ cleanup() {
 trap cleanup EXIT
 lock_acquire writer
 "${k[@]}" create job "$job" --from=cronjob/radar-refresh-pv --dry-run=client -o json |
-  jq --argjson args "$args_json" '
+  jq --argjson args "$args_json" \
+    --arg operation "$operation" \
+    --arg fallbackMaxDocuments "$fallback_max_documents" \
+    --arg fallbackConcurrency "$fallback_concurrency" '
     .spec.template.spec.containers |= map(if .name == "refresh-pv" then
       .command = ["/usr/bin/flock", "-n", "/keyring/runtime/.refresh.lock", "node",
-        "dist/scripts/reannotate-signals.js"] + $args | del(.args) else . end)
+        "dist/scripts/reannotate-signals.js"] + $args | del(.args)
+      | if $operation == "reannotate" then
+          .env = ((.env // []) | map(select(
+            .name != "REFRESH_FALLBACK_MAX_DOCUMENTS"
+            and .name != "REFRESH_FALLBACK_CONCURRENCY"
+          ))) + [
+            { name: "REFRESH_FALLBACK_MAX_DOCUMENTS", value: $fallbackMaxDocuments },
+            { name: "REFRESH_FALLBACK_CONCURRENCY", value: $fallbackConcurrency }
+          ]
+        else . end
+    else . end)
     | .spec.template.metadata.labels["app.kubernetes.io/instance"] = "radar-reannotate-signals"
     | .spec.ttlSecondsAfterFinished = 86400' > "$manifest"
 "${k[@]}" create -f "$manifest"
