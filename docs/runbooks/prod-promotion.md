@@ -80,6 +80,16 @@ after the first successful rehearsed promotion is reviewed.
      from `deploy/k8s/immo-mcp` (`IMMO_MCP_SIGNALS_WRITE_ENABLED: "0"` kept
      inert, standard `app.kubernetes.io/*` labels reconciled) before the drift
      check;
+   - `Apply declared Deployment bindings (prod)`: the cutover changes images
+     only, so every `env`/`envFrom` entry declared in the prod manifests
+     (`radar-api`, `radar-ui`, `radar-immo-mcp`) is merged into the live
+     Deployments by name (`deploy/ci/apply-prod-deployment-bindings.sh`). The
+     image, live-only entries and the operator-owned `radar-mcp-receiver`
+     ConfigMap are untouched; a rollout that does not complete is undone and
+     the job fails;
+   - `MCP search capability gate (prod, live)`: the served API must report
+     the capability state the operator declared in `radar-mcp-receiver`
+     (`deploy/ci/check-prod-mcp-search-capability.sh`, read-only);
    - `Check production non-Deployment drift against main (read-only)`.
 4. Check the job summary and `https://immo.sent-tech.ca/health`.
 

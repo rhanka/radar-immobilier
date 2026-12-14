@@ -7,7 +7,7 @@ import { applyPlanKey } from "./graphify-34-snapshot.js";
 import { withinReannotationDeadline } from "./reannotate-deadline.js";
 import type { RefreshProfileChunk } from "./refresh-profile.js";
 import { createReannotationRepository, createUnclassifiedCityRepository } from "./reannotate-repository.js";
-import { createReannotationClassifier, reannotationInputSha256, runReannotation } from "./reannotate-signals.js";
+import { createReannotationClassifier, reannotationFallbackUnit, reannotationInputSha256, runReannotation } from "./reannotate-signals.js";
 import { DEFAULT_REFRESH_CLASSIFY_RETRY_LIMIT, DEFAULT_REFRESH_CLASSIFY_RETRY_WINDOW_DAYS } from "./refresh-classify-config.js";
 import type { SinglePassPrompt } from "./refresh-single-pass.js";
 import { readCompletedRefreshChunk, type RefreshStateHandle } from "./refresh-state.js";
@@ -57,12 +57,18 @@ export async function classifyPublishedRefresh(options: {
     const changed = new Set(options.snapshot.nodes.filter((node) => before.get(node.id) !== inputHash(node))
       .map((node) => node.id));
     const nodeIds = new Set<string>();
+    // Source document of each act: the run-wide fallback cap counts DOCUMENTS,
+    // so the acts of a document share the slot its extraction may already hold.
+    const documentOf = new Map<string, string>();
     for (const id of Object.keys(options.handle.state.completedChunks)) {
       const chunk = await withinReannotationDeadline(
         readCompletedRefreshChunk<RefreshProfileChunk>(options.store, options.handle, id), signal);
       signal.throwIfAborted();
       for (const node of chunk.extraction.nodes) {
-        if (changed.has(node.id) && (node.node_type === "Signal" || node.node_type === "DesignationEvent")) nodeIds.add(node.id);
+        if (changed.has(node.id) && (node.node_type === "Signal" || node.node_type === "DesignationEvent")) {
+          nodeIds.add(node.id);
+          if (!documentOf.has(node.id)) documentOf.set(node.id, chunk.chunk.docSha);
+        }
       }
     }
     if (options.attemptedNodeIds) for (const id of nodeIds) options.attemptedNodeIds.add(id);
@@ -71,7 +77,8 @@ export async function classifyPublishedRefresh(options: {
       { citySlug: options.citySlug, nodeIds: [...nodeIds] }),
     prompt, primary, fallback, concurrency, changedInputOnly: true, apply: true,
     pipelineRunId: options.pipelineRunId, now: options.now,
-    classify: createReannotationClassifier(models, prompt, options.classification.onReceipt),
+    classify: createReannotationClassifier(models, prompt, options.classification.onReceipt,
+      (signal) => documentOf.get(signal.id)),
     shouldStop: () => options.classification.budget?.haltedBy !== undefined,
     signal, ...(actTimeoutMs ? { actTimeoutMs } : {}), ...(runTimeoutMs ? { runTimeoutMs } : {}) });
     options.onNote?.("classification-completed", { ...report, failed: report.failures.length,
@@ -119,7 +126,11 @@ export async function retryUnclassifiedRefreshSignals(options: {
       }),
       prompt, primary, fallback, concurrency, missingOnly: true, apply: true,
       pipelineRunId: options.pipelineRunId, now: options.now,
-      classify: createReannotationClassifier(models, prompt, options.classification.onReceipt),
+      // A retried act is charged to its source document in the fallback cap.
+      // The v2.3 projection leaves source_ref null with the docSha in
+      // props.refs[].docSha; an act without either counts on its own.
+      classify: createReannotationClassifier(models, prompt, options.classification.onReceipt,
+        reannotationFallbackUnit),
       shouldStop: () => options.classification.budget?.haltedBy !== undefined
         || models.fallbackQuotaExhausted()
         || models.fallbackUnroutable(),

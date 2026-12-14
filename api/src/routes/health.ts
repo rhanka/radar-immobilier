@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { mcpSignalSearchAvailable, type McpSignalSearchCapabilityDeps } from "./mcp-signal-search-capability.js";
 
 /**
  * Deployed build identity — the short git sha, injected at image build time
@@ -22,7 +23,7 @@ export interface ProbeResult {
 
 export type HealthProbe = () => Promise<ProbeResult>;
 
-export interface HealthDeps {
+export interface HealthDeps extends McpSignalSearchCapabilityDeps {
   checkDb: HealthProbe;
   checkObjectStore: HealthProbe;
 }
@@ -61,6 +62,10 @@ export function healthRoute(deps: HealthDeps): Hono {
         sha: deployedSha(),
         db,
         objectStore,
+        // Served capability state, read by the prod CD live gate
+        // (deploy/ci/check-prod-mcp-search-capability.sh). A boolean only:
+        // the same predicate decides the facade's 503 capability_unavailable.
+        capabilities: { mcpSignalSearch: mcpSignalSearchAvailable(deps) },
       },
       ok ? 200 : 503,
     );

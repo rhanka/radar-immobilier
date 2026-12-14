@@ -39,7 +39,8 @@ import { createLogger } from "../logger.js";
 import {
   createRefreshMesh, refreshErrorDiagnostic, type RefreshProvider,
 } from "../services/graph/refresh-mesh.js";
-import { createRefreshModelPolicy, type RefreshModel } from "../services/graph/refresh-model-policy.js";
+import { createRefreshFallbackGate, refreshFallbackGateOptions } from "../services/graph/refresh-fallback-gate.js";
+import { createRefreshModelPolicy, refreshFailureDetail, type RefreshModel } from "../services/graph/refresh-model-policy.js";
 import { loadRefreshProfileContext } from "../services/graph/refresh-profile.js";
 import { loadSinglePassPrompt } from "../services/graph/refresh-single-pass.js";
 import { refreshClassifyConfig, refreshClassifyMode } from "../services/graph/refresh-classify-config.js";
@@ -54,6 +55,9 @@ import {
   readOpsTarget,
   type OpsFailureSink,
 } from "../services/graph/ops-failure.js";
+import type { LlmMeshHooks } from "@sentropic/llm-mesh-refresh";
+import { parseRefreshMaximumAttempts, refreshAccountLogFields,
+  refreshAccountServedLogFields } from "../services/graph/refresh-attempts.js";
 import { canonicalHash } from "../services/graph/replay/canonical-json.js";
 import { configOnlyCitySlugs } from "../services/sources/live-scrape.js";
 import type { RecueilSetAsideDocument } from "../services/sources/recueil.js";
@@ -145,8 +149,9 @@ export async function main(): Promise<void> {
   const verifyEnabled = process.env.REFRESH_VERIFY_ENABLED ?? "0";
   if (verifyEnabled !== "0" && verifyEnabled !== "1") throw new Error("REFRESH_VERIFY_ENABLED must be 0 or 1");
   const verification = verifyEnabled === "1" && !singlePassPrompt ? selectedModel("REFRESH_VERIFY") : undefined;
-  // The explicit policy owns bounded quality retries; Graphify gets one route attempt.
-  const maximumAttempts = positive("REFRESH_MAXIMUM_ATTEMPTS", 1, 1);
+  // Route attempts per request: at least 2 so a refused seat fails over to the next account.
+  // The explicit policy still owns bounded quality retries.
+  const maximumAttempts = parseRefreshMaximumAttempts(process.env);
   const primaryQualityAttempts = positive("REFRESH_PRIMARY_QUALITY_ATTEMPTS", 2, 10);
   const profileContext = loadRefreshProfileContext({ root: process.cwd(), profilePath,
     unregisteredOnly: true });
@@ -162,8 +167,17 @@ export async function main(): Promise<void> {
     configResolver: { async resolveConfig() { return {}; } },
     keyring: new EncryptedFileKeyring(required("SENTROPIC_LLM_MESH_KEYRING_DIR")),
     maximumAttempts,
+    hooks: <LlmMeshHooks>{
+      onRequest(event) { logger.info(refreshAccountLogFields(event), "refresh-pv: mesh request"); },
+      onError(event) { logger.warn(refreshAccountLogFields(event), "refresh-pv: mesh error"); },
+    },
   };
   const controller = new AbortController();
+  // ONE gate for the whole run, given to BOTH policies below: detection (B) and
+  // classification (C) share its document cap and its in-flight limit. Both
+  // knobs are optional; unset, the gate limits nothing.
+  const fallbackLimits = refreshFallbackGateOptions();
+  const fallbackGate = createRefreshFallbackGate(fallbackLimits);
   // ONE instance for the whole run: the quota circuit it carries is what spares
   // the cities that follow a primary call already known to be refused.
   const documentModels = createRefreshModelPolicy({ primary, fallback, primaryQualityAttempts, timeoutMs,
@@ -171,9 +185,14 @@ export async function main(): Promise<void> {
     ...(city ? { citySlug: city } : {}),
     ...(verification ? { verification } : {}),
     forceFallback: process.env.REFRESH_FORCE_FALLBACK === "1",
+    fallbackGate,
     createClient: (model, signal) => {
       const client = createRefreshMesh({ ...common, provider: model.provider, model: model.model,
-        reasoning: { effort: model.effort as "low" }, signal }).textClient;
+        reasoning: { effort: model.effort as "low" }, signal,
+        // The serving seat of the request, once llm-mesh accepted its response:
+        // the only place a failover that happened is visible afterwards.
+        onAccountServed: (event) => logger.info(refreshAccountServedLogFields(model, event),
+          "refresh-pv: account served") }).textClient;
       return classifyMode === "single-pass" ? runBudget!.wrap(client, signal) : client;
     },
   });
@@ -244,6 +263,7 @@ export async function main(): Promise<void> {
     },
     models: createRefreshModelPolicy({ primary: classifyConfig!.primary, fallback: classifyConfig!.fallback,
       primaryQualityAttempts: 1, timeoutMs, signal: controller.signal, forceFallback: false,
+      fallbackGate,
       createClient: (model, signal) => runBudget!.wrap(createRefreshMesh({ ...common,
         provider: model.provider, model: model.model,
         reasoning: { effort: model.effort as "low" }, signal }).textClient, signal) }),
@@ -295,14 +315,17 @@ export async function main(): Promise<void> {
 
   logger.info({ mode: target.all ? "all" : "city", city, cities: cities.length, cycleId,
     modelPolicy: documentModels.policy, maximumAttempts, primaryQualityAttempts, timeoutMs,
-    maxDocumentBytes: runOptions.maxDocumentBytes, documentTimeoutMs: runOptions.documentTimeoutMs },
+    maxDocumentBytes: runOptions.maxDocumentBytes, documentTimeoutMs: runOptions.documentTimeoutMs,
+    fallbackMaxDocuments: fallbackLimits.maxDocuments ?? null,
+    fallbackConcurrency: fallbackLimits.concurrency ?? null },
   "refresh-pv: starting");
   const startedAt = new Date().toISOString();
   try {
     if (!target.all) {
       // `status` carries the outcome: `up-to-date` when the index answered and
       // the city owed nothing — no document downloaded, no model called, exit 0.
-      logger.info({ ...await refreshCity(city!), modelCalls, submissions }, "refresh-pv: completed");
+      logger.info({ ...await refreshCity(city!), modelCalls, submissions, fallback: fallbackGate.stats() },
+        "refresh-pv: completed");
       return;
     }
     const report = await runRefreshSweep({
@@ -313,7 +336,8 @@ export async function main(): Promise<void> {
         } catch (error) {
           // The sweep keeps only a reason code; the redacted diagnostic is
           // logged here, where the error is still in hand.
-          logger.warn({ citySlug, ...refreshErrorDiagnostic(error) }, "refresh-pv: city refused");
+          logger.warn({ citySlug, ...refreshErrorDiagnostic(error), failureDetail: refreshFailureDetail(error) },
+            "refresh-pv: city refused");
           throw error;
         }
       },
@@ -338,7 +362,8 @@ export async function main(): Promise<void> {
     // enough to read in one log line even with 528 cities.
     const { entries: _entries, ...summary } = report;
     const health = assessRefreshSweepHealth(report, sweepOptions.maxFailureRate);
-    logger.info({ cycleId, ...summary, modelCalls, ...health }, "refresh-pv: sweep completed");
+    logger.info({ cycleId, ...summary, modelCalls, ...health, fallback: fallbackGate.stats() },
+      "refresh-pv: sweep completed");
     // The pod's logs are collected for a day; the rotation they describe takes
     // longer than that to come round. Persist the report or the question "which
     // cities were visited, and when" has no answer.
