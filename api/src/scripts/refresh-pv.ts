@@ -40,7 +40,7 @@ import {
   createRefreshMesh, refreshErrorDiagnostic, type RefreshProvider,
 } from "../services/graph/refresh-mesh.js";
 import { createRefreshFallbackGate, refreshFallbackGateOptions } from "../services/graph/refresh-fallback-gate.js";
-import { createRefreshModelPolicy, type RefreshModel } from "../services/graph/refresh-model-policy.js";
+import { createRefreshModelPolicy, refreshFailureDetail, type RefreshModel } from "../services/graph/refresh-model-policy.js";
 import { loadRefreshProfileContext } from "../services/graph/refresh-profile.js";
 import { loadSinglePassPrompt } from "../services/graph/refresh-single-pass.js";
 import { refreshClassifyConfig, refreshClassifyMode } from "../services/graph/refresh-classify-config.js";
@@ -336,7 +336,8 @@ export async function main(): Promise<void> {
         } catch (error) {
           // The sweep keeps only a reason code; the redacted diagnostic is
           // logged here, where the error is still in hand.
-          logger.warn({ citySlug, ...refreshErrorDiagnostic(error) }, "refresh-pv: city refused");
+          logger.warn({ citySlug, ...refreshErrorDiagnostic(error), failureDetail: refreshFailureDetail(error) },
+            "refresh-pv: city refused");
           throw error;
         }
       },

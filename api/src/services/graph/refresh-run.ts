@@ -24,7 +24,7 @@ import { coverRefreshDocument, failRefreshDocument, planRefreshCoverage, readRef
 import { appendRefreshDocumentOutcome } from "./refresh-document-outcomes.js";
 import { isRefreshFallbackCap, REFRESH_FALLBACK_CAP_REASON, refreshFallbackCapError } from "./refresh-fallback-gate.js";
 import { isRefreshNoRoute, refreshFallbackReason, type RefreshDocumentModels,
-  type RefreshModelReceipt } from "./refresh-model-policy.js";
+  refreshFailureDetail, type RefreshModelReceipt } from "./refresh-model-policy.js";
 import { extractRefreshProfile, refreshSourceDocumentDate, type RefreshProfileChunk,
   type RefreshProfileContext } from "./refresh-profile.js";
 import { canonicalHash } from "./replay/canonical-json.js";
@@ -473,6 +473,8 @@ export async function runPvRefresh(options: RunPvRefreshOptions) {
   // eventually sets a document aside instead of letting it hide, for ever, the
   // documents queued behind it and pay primary plus fallback on every rotation.
   let submissions = 0;
+  // Last pre-model step entered, so a failure that never reached a model is locatable.
+  let stage: "manifest" | "corpus" | "state" | "extract" = "manifest";
   try {
     const result = await extractAndPublish();
     ledger = coverRefreshDocument(ledger, selected.sha, now);
@@ -493,7 +495,8 @@ export async function runPvRefresh(options: RunPvRefreshOptions) {
     catch { note("coverage-ledger-write-failed", { documentSha: selected.sha }); }
     note(failed.abandoned ? "document-abandoned"
       : failed.deferred ? "document-deferred-unavailable" : "document-failed",
-    { documentSha: selected.sha, reason, failures: failed.failures, submissions });
+    { documentSha: selected.sha, reason, failures: failed.failures, submissions, stage,
+      failureDetail: refreshFailureDetail(error) });
     if (capped) {
       return { cycleId, citySlug: options.citySlug, inputHash: selected.inputHash,
         documentSha: selected.sha, candidates: candidates.length, status: "deferred" as const,
@@ -507,7 +510,9 @@ export async function runPvRefresh(options: RunPvRefreshOptions) {
   // published bytes are still the canonical ones, finish the projection instead
   // of paying for the extraction a second time.
   const prior = matchPublishedRefreshState(states, { ...scope, publishedHash: baselineHash });
+  stage = "manifest";
   const manifestKey = await writeRefreshPdfManifest(options.store, selected);
+  stage = "corpus";
   if (prior) {
     const resumed = baselineJson as Graphify34Snapshot;
     if (canonicalHash(resumed) !== baselineHash) throw new Error("Published refresh state no longer matches canonical bytes");
@@ -520,13 +525,15 @@ export async function runPvRefresh(options: RunPvRefreshOptions) {
     publishedAtByKey: new Map(selected.publishedAt ? [[selected.representationKey, selected.publishedAt]] : []) }),
   baseline);
   if (corpus.inputHash !== selected.inputHash) {
-    throw new Error(`Refresh input identity diverged for ${options.citySlug}`);
+    throw coded(`Refresh input identity diverged for ${options.citySlug}`, "REFRESH_CORPUS_READ");
   }
+  stage = "state";
   let handle = await openRefreshState(options.store, { ...scope, baselineHash }, options.budgetLimit, now);
   handle = await completeStage(options.store, handle, "corpus", `sha256:${corpus.inputHash}`, now);
   for (const [docSha, receipts] of Object.entries(handle.state.documentModels ?? {})) {
     options.documentModels?.restoreDocument(docSha, receipts);
   }
+  stage = "extract";
   const profiled: RefreshProfileChunk[] = [];
   for (const document of corpus.documents) {
     if (document.documentDate?.status === "known") {

@@ -664,4 +664,31 @@ describe("refreshDocumentFailureReason and availability non-abandonment (#1177)"
     });
     expect(notes).toContain("document-abandoned");
   });
+
+  it("maps pre-model failures to dedicated reasons and logs stage and failureDetail", async () => {
+    const store = fakeGraphStore();
+    const { docSha, acquire, profileContext } = await seedSingleDoc(store, "delson");
+    const notes: { note: string; detail?: Record<string, unknown> }[] = [];
+    await expect(runPvRefresh({
+      citySlug: "delson", store, db: fakeDb(), profileContext,
+      onNote: (note, detail) => notes.push({ note, ...(detail ? { detail } : {}) }),
+      extractPdf: async () => { throw new Error("pdftotext exited 1"); },
+      profileHash: "sha256:profile", registryHash: "sha256:registry", packageVersion: "0.18.0",
+      modelPolicy: "test", budgetLimit: 100, maximumAttempts: 1, maxOutputTokens: 512,
+      maxDocumentFailures: 3, acquire,
+    })).rejects.toThrow("pdftotext exited 1");
+    const { ledger } = await readRefreshCoverage(store, "delson");
+    expect(ledger?.documents[docSha]).toMatchObject({ lastReason: "refresh-pdf-extract" });
+    const failed = notes.find((entry) => entry.note === "document-failed");
+    expect(failed?.detail).toMatchObject({ reason: "refresh-pdf-extract", stage: "corpus", submissions: 0 });
+    expect(failed?.detail?.["failureDetail"]).toEqual(expect.arrayContaining([
+      expect.objectContaining({ message: "pdftotext exited 1" })]));
+  });
+
+  it("keeps the previous reasons for model-path failures", () => {
+    expect(refreshDocumentFailureReason(new Error("socket hang up"))).toBe("transport");
+    expect(refreshDocumentFailureReason(Object.assign(new Error("x"), { statusCode: 429 }))).toBe("quota");
+    expect(refreshDocumentFailureReason(Object.assign(new Error("x"), { name: "TimeoutError" }))).toBe("timeout");
+    expect(refreshDocumentFailureReason(Object.assign(new Error("x"), { code: "REFRESH_EMPTY_OUTPUT" }))).toBe("refresh-empty-output");
+  });
 });
