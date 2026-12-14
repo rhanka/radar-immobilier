@@ -149,7 +149,7 @@ spec:
             seccompProfile: { type: RuntimeDefault }
           initContainers:
             - name: seed-keyring-once
-              image: ghcr.io/rhanka/radar-api:latest
+              image: ghcr.io/rhanka/radar-api-jobs:latest
               imagePullPolicy: IfNotPresent
               securityContext:
                 allowPrivilegeEscalation: false
@@ -180,7 +180,7 @@ spec:
                 - { name: keyring-bootstrap, mountPath: /bootstrap, readOnly: true }
           containers:
             - name: refresh-pv
-              image: ghcr.io/rhanka/radar-api:latest
+              image: ghcr.io/rhanka/radar-api-jobs:latest
               imagePullPolicy: IfNotPresent
               workingDir: /workspace/api
               securityContext:

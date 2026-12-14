@@ -43,9 +43,10 @@ function judge( i, key, v, expected, keys, image, ef) {
   }
   if (kind == "Deployment" && name == "radar-artifact-content-deny") {
     deny++; denyImage = field("^[ \t]*(- )?image:")
-    if (count("^[ \t]*command:")) fail("command bypasses entrypoint validation")
-    if (!index(doc, "      - args:\n        - content-deny\n")) fail("exact content-deny args missing")
-    for (i = 1; i <= n; i++) if (buf[i] == "      - args:" && buf[i + 2] ~ /^        -/) fail("exact content-deny args missing")
+    # The `service` image has no shell entrypoint dispatch: the denial mode is
+    # selected by an explicit exec command, and `args` would land on node.
+    if (count("^[ \t]*args:")) fail("args are not selectable on the service image: use an exec command")
+    if (!index(doc, "- node\n        - api/dist/artifacts/content-deny-server.js\n")) fail("exact content-deny command missing")
     if (count("^[ \t]*(- )?image:") != 1 || count("^[ \t]*initContainers:")) fail("only one denial container allowed")
     if (field("^      automountServiceAccountToken:") != "false") fail("ServiceAccount token mount forbidden")
     if (count("valueFrom:")) fail("valueFrom forbidden on denial container")

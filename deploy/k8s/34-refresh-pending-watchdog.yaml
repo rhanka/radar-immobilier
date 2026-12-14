@@ -33,7 +33,7 @@
 # owner-side (cluster-admin, poc-k8s); until they exist, the watchdog Job cannot
 # create its pod (FailedCreate) and stops at its own activeDeadlineSeconds.
 #
-# Image: the release radar-api image, pinned with the refresh CronJob by the same
+# Image: the release radar-api-jobs image, pinned with the refresh CronJob by the same
 # overlay step (0 new image, Node only, no dependency). Base dormant
 # (suspend: true); both refresh overlays activate it.
 ---
@@ -90,7 +90,7 @@ spec:
             seccompProfile: { type: RuntimeDefault }
           containers:
             - name: refresh-pending-watchdog
-              image: ghcr.io/rhanka/radar-api:latest
+              image: ghcr.io/rhanka/radar-api-jobs:latest
               imagePullPolicy: IfNotPresent
               workingDir: /workspace/api
               securityContext:

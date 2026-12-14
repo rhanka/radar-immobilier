@@ -6,7 +6,7 @@ render_template() {
     return
   fi
   export NAMESPACE=$NS IMAGE DUMP_IMAGE=postgis/postgis:16-3.4 TTL_SECONDS=86400
-  IMAGE=$(jq -r .release.apiImage "$WORK/record.json")
+  IMAGE=$(jq -r '.release.jobsImage//.release.apiImage' "$WORK/record.json")
   export PGHOST=radar-postgres DB_SECRET S3_ENDPOINT S3_REGION EXPECTED_BACKUP_BUCKET READER_SECRET COPY_SECRET
   DB_SECRET=$(jq -r .storage.dbSecret "$CONFIG")
   S3_ENDPOINT=$(jq -r .storage.endpoint "$CONFIG"); S3_REGION=$(jq -r .storage.region "$CONFIG")
