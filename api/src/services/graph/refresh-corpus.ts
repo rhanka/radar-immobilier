@@ -91,6 +91,13 @@ export interface MaterializeRefreshCorpusOptions {
   readonly manifestKey: string;
   readonly reader: Pick<ObjectReader, "get">;
   readonly extractPdf: (bytes: Uint8Array, sourceUrl: string) => Promise<string>;
+  /**
+   * Reads a scanned PDF (no text layer) through a model and returns its
+   * text with the same form-feed page separator as `extractPdf`. Called
+   * only when `extractPdf` yields no non-whitespace page; without it, a
+   * scanned PDF keeps being refused as `REFRESH_PDF_EXTRACT`.
+   */
+  readonly transcribeScannedPdf?: (bytes: Uint8Array, sourceUrl: string) => Promise<string>;
 }
 
 function parseManifest(bytes: Uint8Array): ManifestEntry[] {
@@ -200,9 +207,20 @@ export async function materializeRefreshCorpus(options: MaterializeRefreshCorpus
     let text: string;
     try { text = await options.extractPdf(bytes, sidecar.sourceUrl); }
     catch (error) { throw codedCorpusError(error, "REFRESH_PDF_EXTRACT"); }
-    const pageTexts = text.split("\f");
+    let pageTexts = text.split("\f");
     if (pageTexts.at(-1) === "") pageTexts.pop();
-    if (!pageTexts.some((page) => page.trim())) throw codedCorpusError(new Error(`Unsupported scanned PDF ${entry.representationKey}`), "REFRESH_PDF_EXTRACT");
+    if (!pageTexts.some((page) => page.trim())) {
+      if (!options.transcribeScannedPdf) {
+        throw codedCorpusError(new Error(`Unsupported scanned PDF ${entry.representationKey}`), "REFRESH_PDF_EXTRACT");
+      }
+      try { text = await options.transcribeScannedPdf(bytes, sidecar.sourceUrl); }
+      catch (error) { throw codedCorpusError(error, "REFRESH_PDF_TRANSCRIBE"); }
+      pageTexts = text.split("\f");
+      if (pageTexts.at(-1) === "") pageTexts.pop();
+      if (!pageTexts.some((page) => page.trim())) {
+        throw codedCorpusError(new Error(`Scanned PDF transcription returned no text ${entry.representationKey}`), "REFRESH_PDF_TRANSCRIBE");
+      }
+    }
     let documentDate = resolveDocumentDate(sidecar);
     if (documentDate.status === "unknown") documentDate = documentDateFromPublishedAt(
       options.publishedAtByKey?.get(entry.representationKey), "manifest", "session");
