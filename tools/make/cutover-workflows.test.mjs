@@ -25,9 +25,12 @@ test('main deployment rehearses preparation without gating the preprod rollout o
 });
 test('releases carry no data hook and production promotion requires none', () => {
   const generated = spawnSync('bash', ['-ec', 'fail(){ exit 42; }; source tools/make/cutover-release.sh; out=$(mktemp); generate_release "$out"; cat "$out"'],
-    { env: { PATH: process.env.PATH, GIT_SHA: 'a'.repeat(40), API_DIGEST: `sha256:${'b'.repeat(64)}`, UI_DIGEST: `sha256:${'c'.repeat(64)}` }, encoding: 'utf8' });
+    { env: { PATH: process.env.PATH, GIT_SHA: 'a'.repeat(40), API_DIGEST: `sha256:${'b'.repeat(64)}`, JOBS_DIGEST: `sha256:${'d'.repeat(64)}`, UI_DIGEST: `sha256:${'c'.repeat(64)}` }, encoding: 'utf8' });
   assert.equal(generated.status, 0, generated.stderr);
-  assert.equal(JSON.parse(generated.stdout).dataMigration, null);
+  const release = JSON.parse(generated.stdout);
+  assert.equal(release.dataMigration, null);
+  assert.equal(release.version, 2);
+  assert.equal(release.jobsImage, `ghcr.io/rhanka/radar-api-jobs@sha256:${'d'.repeat(64)}`);
   const promote = readFileSync('.github/workflows/build-push-images.yml', 'utf8');
   assert.ok(promote.includes(`'.gitSha==$sha and .dataMigration==null'`));
   assert.equal(promote.includes('.dataMigration=="6h"'), false);
@@ -107,8 +110,8 @@ test('promote-prod applies the refresh prod overlay at the release digest after 
   assert.ok(run >= 0 && refresh > run, 'refresh apply runs after the cutover, never during the drain');
   const step = steps[refresh];
   assert.equal(step.if, "${{ vars.REFRESH_CRONJOB_PROD_ENABLED == 'true' }}");
-  assert.ok(step.run.includes("jq -er '.apiImage' cutover-release/release.json"), 'image comes from the release manifest');
-  assert.ok(step.run.includes('refresh-018.mk render-prod') && step.run.includes('IMAGE_REF="$api_image"'), 'render pins the release digest');
+  assert.ok(step.run.includes("jq -er '.jobsImage//.apiImage' cutover-release/release.json"), 'jobs image comes from the release manifest');
+  assert.ok(step.run.includes('refresh-018.mk render-prod') && step.run.includes('IMAGE_REF="$jobs_image"'), 'render pins the release jobs digest');
   assert.ok(step.run.includes('kubectl -n "$NAMESPACE" apply -f "$tmp/prod.yaml"'), 'rendered overlay is applied');
   assert.ok(step.run.includes('fsGroupChangePolicy') && step.run.includes('OnRootMismatch'), 'post-apply control checks fsGroupChangePolicy');
   assert.ok(step.run.includes('live_image') && step.run.includes('!= promoted digest'), 'post-apply control checks the live image');

@@ -15,6 +15,9 @@ services:
     build:
       context: .
       dockerfile: api/Dockerfile
+      # The entrypoint override below needs the shell dispatch of `jobs`
+      # (the default last stage, made explicit after the image split).
+      target: jobs
     image: radar-immobilier-api:${API_VERSION:-local}
     entrypoint: ["/workspace/api/docker-entrypoint.sh"]
     command: ["api"]

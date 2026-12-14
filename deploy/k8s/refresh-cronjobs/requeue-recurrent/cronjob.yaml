@@ -84,7 +84,7 @@ spec:
             seccompProfile: { type: RuntimeDefault }
           initContainers:
             - name: seed-keyring-once
-              image: ghcr.io/rhanka/radar-api:PINNED-BY-CI-AT-RELEASE-DO-NOT-APPLY-UNEDITED
+              image: ghcr.io/rhanka/radar-api-jobs:PINNED-BY-CI-AT-RELEASE-DO-NOT-APPLY-UNEDITED
               imagePullPolicy: IfNotPresent
               securityContext:
                 allowPrivilegeEscalation: false
@@ -113,7 +113,7 @@ spec:
                 - { name: keyring-bootstrap, mountPath: /bootstrap, readOnly: true }
           containers:
             - name: requeue-recurrent
-              image: ghcr.io/rhanka/radar-api:PINNED-BY-CI-AT-RELEASE-DO-NOT-APPLY-UNEDITED
+              image: ghcr.io/rhanka/radar-api-jobs:PINNED-BY-CI-AT-RELEASE-DO-NOT-APPLY-UNEDITED
               imagePullPolicy: IfNotPresent
               workingDir: /workspace
               securityContext:

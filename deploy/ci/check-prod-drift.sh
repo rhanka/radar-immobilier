@@ -30,12 +30,24 @@ served_api="$(jq -er '.spec.template.spec.containers[0].image // empty' "$tmp/se
   || { echo "::error title=Unpinned served API::live deploy/radar-api image '${served_api}' is not @sha256"; exit 1; }
 echo "pre-flight OK — host=${expected} namespace=${NAMESPACE} served=${served_api}"
 
+# Jobs image: EXPECTED_JOBS_IMAGE (promote-prod tail, from release jobsImage)
+# or the digest the live refresh CronJob carries. The legacy pre-split
+# radar-api@ ref is accepted during the transition (live CronJob not yet
+# repointed); render-prod accepts it for the same reason.
+jobs_ref="${EXPECTED_JOBS_IMAGE:-}"
+if [ -z "$jobs_ref" ]; then
+  jobs_ref="$(kubectl -n "$NAMESPACE" get cronjob radar-refresh-pv -o jsonpath='{.spec.jobTemplate.spec.template.spec.containers[0].image}' 2>/dev/null || true)"
+  echo "INFO jobs image derived from live CronJob/radar-refresh-pv: ${jobs_ref:-<none>}"
+fi
+[[ "$jobs_ref" =~ ^ghcr\.io/rhanka/radar-api(-jobs)?@sha256:[0-9a-f]{64}$ ]] \
+  || { echo "::error title=Unpinned jobs image::expected jobs ref '${jobs_ref:-<none>}' is not a pinned radar-api-jobs (or legacy radar-api) digest"; exit 1; }
+
 cp "$ROOT/deploy/ci/backup/cronjob-backup-daily.yaml" "$rendered/radar-backup-daily.yaml"
 cp "$ROOT/deploy/ci/backup/cronjob-backup-freshness.yaml" "$rendered/radar-backup-freshness.yaml"
 cp "$ROOT/deploy/ci/bascule-preprod/cronjob-db-backup-prod.yaml" "$rendered/radar-db-backup-prod.yaml"
 
 make --no-print-directory -f "$ROOT/deploy/k8s/refresh-cronjobs/refresh-018.mk" render-prod \
-  IMAGE_REF="$served_api" RENDER_OUT="$tmp/refresh-prod.yaml" ENV=prod >/dev/null
+  IMAGE_REF="$jobs_ref" RENDER_OUT="$tmp/refresh-prod.yaml" ENV=prod >/dev/null
 bash "$ROOT/deploy/ci/kfilter.sh" "$tmp/refresh-prod.yaml" CronJob radar-refresh-pv > "$rendered/radar-refresh-pv.yaml"
 bash "$ROOT/deploy/ci/kfilter.sh" "$tmp/refresh-prod.yaml" CronJob radar-refresh-pending-watchdog > "$rendered/radar-refresh-pending-watchdog.yaml"
 bash "$ROOT/deploy/ci/kfilter.sh" "$tmp/refresh-prod.yaml" PersistentVolumeClaim radar-refresh-keyring > "$rendered/radar-refresh-keyring.yaml"
@@ -132,7 +144,7 @@ for cj in radar-backup-daily radar-backup-freshness radar-db-backup-prod radar-r
   fi
 done
 if [ "$have_all" -eq 1 ]; then
-  if ! img_out="$(node "$SCRIPT_DIR/check-prod-drift-summary.mjs" verify-images "$tmp/served-deploy.json" "${EXPECTED_API_IMAGE:-}" "$live" "$rendered" 2>&1)"; then
+  if ! img_out="$(node "$SCRIPT_DIR/check-prod-drift-summary.mjs" verify-images "$tmp/served-deploy.json" "${EXPECTED_API_IMAGE:-}" "$live" "$rendered" "$jobs_ref" 2>&1)"; then
     printf '%s\n' "$img_out" | grep '^INFO ' || true
     printf '%s\n' "$img_out" | grep -v '^INFO ' | sed '/^DRIFT|/!s/^/DRIFT|images|check|/' >> "$tmp/findings.txt" || true
   else
