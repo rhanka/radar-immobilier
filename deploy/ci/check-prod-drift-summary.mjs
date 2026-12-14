@@ -5,6 +5,10 @@ import path from 'node:path';
 import process from 'node:process';
 
 const PINNED_API_RE = /^ghcr\.io\/rhanka\/radar-api@sha256:[0-9a-f]{64}$/;
+const PINNED_JOBS_RE = /^ghcr\.io\/rhanka\/radar-api-jobs@sha256:[0-9a-f]{64}$/;
+// Legacy pre-split CronJobs carry the radar-api digest; backup CronJobs stay
+// pinned to it until they are repinned to a jobs digest at cutover.
+const PINNED_ANY_RE = /^ghcr\.io\/rhanka\/radar-api(-jobs)?@sha256:[0-9a-f]{64}$/;
 const REFRESH_CRONS = ['radar-refresh-pv', 'radar-refresh-pending-watchdog'];
 const BACKUP_CRONS = ['radar-backup-daily', 'radar-backup-freshness', 'radar-db-backup-prod'];
 
@@ -44,7 +48,7 @@ function cmdValidateRender(args) {
   const matches = docs.filter((d) => d.kind === wantKind && d.name === wantName);
   if (matches.length !== 1) die(`expected 1 ${wantKind}/${wantName} doc in ${filePath}, got ${matches.length}`);
   for (const ref of extractRenderedApiRefs(matches[0].text)) {
-    if (!PINNED_API_RE.test(ref.value)) die(`${wantKind}/${wantName} ${ref.field} unpinned: '${ref.value}'`);
+    if (!PINNED_ANY_RE.test(ref.value)) die(`${wantKind}/${wantName} ${ref.field} unpinned: '${ref.value}'`);
   }
   console.log(`validate-render OK: ${wantKind}/${wantName}`);
 }
@@ -107,7 +111,7 @@ function collectLiveImages(cjJson) {
 }
 
 function cmdVerifyImages(args) {
-  const [servedFile, expectedApiImage, liveDir, renderedDir] = args;
+  const [servedFile, expectedApiImage, liveDir, renderedDir, expectedJobsImage] = args;
   if (!servedFile || !liveDir || !renderedDir) die('verify-images requires <servedJson> <expectedApiOrEmpty> <liveDir> <renderedDir>');
   const deploy = JSON.parse(fs.readFileSync(servedFile, 'utf8'));
   const served = deploy?.spec?.template?.spec?.containers?.[0]?.image || '';
@@ -121,26 +125,37 @@ function cmdVerifyImages(args) {
   }
   console.log(`INFO served deploy/radar-api digest = ${served}`);
   const issues = [];
+  // Refresh CronJobs must carry the jobs image (release jobsImage, or the
+  // legacy pre-split apiImage during the transition), never the service
+  // digest served by the Deployment.
+  const wantJobs = expectedJobsImage || '';
+  let refreshRef = wantJobs;
   for (const cj of REFRESH_CRONS) {
     const live = JSON.parse(fs.readFileSync(path.join(liveDir, `${cj}.json`), 'utf8'));
     const imgs = collectLiveImages(live);
     if (imgs.length === 0) issues.push(`DRIFT|CronJob/${cj}|spec.jobTemplate|no radar-api container found`);
     for (const item of imgs) {
-      if (item.value !== served) issues.push(`DRIFT|CronJob/${cj}|${item.field}|live='${item.value}' served='${served}'`);
+      if (!refreshRef) refreshRef = item.value;
+      if (!PINNED_ANY_RE.test(item.value)) {
+        issues.push(`DRIFT|CronJob/${cj}|${item.field}|live='${item.value}' not a pinned radar-api(-jobs) digest`);
+      } else if (item.value !== refreshRef) {
+        issues.push(`DRIFT|CronJob/${cj}|${item.field}|live='${item.value}' expected jobs='${refreshRef}'`);
+      }
     }
   }
+  console.log(`INFO expected refresh jobs digest = ${refreshRef} (${PINNED_JOBS_RE.test(refreshRef) ? 'radar-api-jobs' : 'legacy radar-api'})`);
   const backupDigests = new Set();
   for (const cj of BACKUP_CRONS) {
     const renderedText = fs.readFileSync(path.join(renderedDir, `${cj}.yaml`), 'utf8');
     const wantRefs = extractRenderedApiRefs(renderedText);
     const wantImg = wantRefs[0]?.value || '';
-    if (!PINNED_API_RE.test(wantImg) || wantRefs.some((r) => r.value !== wantImg)) {
+    if (!PINNED_ANY_RE.test(wantImg) || wantRefs.some((r) => r.value !== wantImg)) {
       issues.push(`DRIFT|CronJob/${cj}|manifest.images|unpinned or inconsistent manifest radar-api digest`);
     }
     backupDigests.add(wantImg);
     const live = JSON.parse(fs.readFileSync(path.join(liveDir, `${cj}.json`), 'utf8'));
     for (const item of collectLiveImages(live)) {
-      if (!PINNED_API_RE.test(item.value) || item.value !== wantImg) {
+      if (!PINNED_ANY_RE.test(item.value) || item.value !== wantImg) {
         issues.push(`DRIFT|CronJob/${cj}|${item.field}|live='${item.value}' manifest='${wantImg}'`);
       }
     }

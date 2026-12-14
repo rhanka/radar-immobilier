@@ -38,8 +38,10 @@ validate_deployed_release() {
 # Production applied the protected 6H migration on 2026-11-14 (receipt run 0434e640):
 # every later backup is post-6H, so new releases carry no data hook.
 generate_release() {
-  jq -n --arg sha "$GIT_SHA" --arg api "$API_DIGEST" --arg ui "$UI_DIGEST" \
-    '{version:1,gitSha:$sha,apiImage:("ghcr.io/rhanka/radar-api@"+$api),uiImage:("ghcr.io/rhanka/radar-ui@"+$ui),apiServedSha:$sha,uiServedSha:$sha[0:7],dataMigration:null}' > "$1"
+  # v2 (2026-12-14 image split): apiImage is the `service` image (Deployments),
+  # jobsImage the `jobs` image (Jobs/CronJobs), both built at the same sha.
+  jq -n --arg sha "$GIT_SHA" --arg api "$API_DIGEST" --arg jobs "$JOBS_DIGEST" --arg ui "$UI_DIGEST" \
+    '{version:2,gitSha:$sha,apiImage:("ghcr.io/rhanka/radar-api@"+$api),jobsImage:("ghcr.io/rhanka/radar-api-jobs@"+$jobs),uiImage:("ghcr.io/rhanka/radar-ui@"+$ui),apiServedSha:$sha,uiServedSha:$sha[0:7],dataMigration:null}' > "$1"
   validate_release "$1"
 }
 budget_exhausted() {

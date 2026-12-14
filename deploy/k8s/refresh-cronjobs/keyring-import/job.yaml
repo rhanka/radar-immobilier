@@ -29,7 +29,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: import-account
-          image: ghcr.io/rhanka/radar-api:PINNED-BY-CI-AT-RELEASE-DO-NOT-APPLY-UNEDITED
+          image: ghcr.io/rhanka/radar-api-jobs:PINNED-BY-CI-AT-RELEASE-DO-NOT-APPLY-UNEDITED
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false

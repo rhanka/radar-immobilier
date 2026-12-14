@@ -25,7 +25,7 @@
 # the CI run only (release-ephemeral pin, no commit-back):
 #   cd deploy/k8s/refresh-cronjobs
 #   kustomize edit set image \
-#     ghcr.io/rhanka/radar-api=ghcr.io/rhanka/radar-api:<sha>
+#     ghcr.io/rhanka/radar-api-jobs=ghcr.io/rhanka/radar-api-jobs:<sha>
 #   kustomize build --load-restrictor LoadRestrictionsNone . | kubectl apply -f -
 #
 # NB command: `kubectl apply -k` can NOT be used — the base CronJob lives one dir
@@ -53,7 +53,7 @@ resources:
   - ../34-refresh-pending-watchdog.yaml
 
 images:
-  - name: ghcr.io/rhanka/radar-api
+  - name: ghcr.io/rhanka/radar-api-jobs
     newTag: PINNED-BY-CI-AT-RELEASE-DO-NOT-APPLY-UNEDITED
 
 patches:

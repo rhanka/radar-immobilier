@@ -8,8 +8,10 @@ PROD_NAMESPACE := radar-immobilier
 EXPECTED_SERVER := https://hlhedx.c1.bhs5.k8s.ovh.net
 K := kubectl --kubeconfig "$(KUBECONFIG)" -n $(NAMESPACE)
 K_PROD := kubectl --kubeconfig "$(KUBECONFIG)" -n $(PROD_NAMESPACE)
-PLACEHOLDER := ghcr.io/rhanka/radar-api:PINNED-BY-CI-AT-RELEASE-DO-NOT-APPLY-UNEDITED
-API_IMAGE := ghcr.io/rhanka/radar-api
+PLACEHOLDER := ghcr.io/rhanka/radar-api-jobs:PINNED-BY-CI-AT-RELEASE-DO-NOT-APPLY-UNEDITED
+# Local compose builds the `jobs` Dockerfile target (docker-compose.e2e.yml),
+# so the legacy local push targets the jobs repository, never radar-api.
+API_IMAGE := ghcr.io/rhanka/radar-api-jobs
 CONTRACT_AWK := $(OVERLAY)/refresh-contract.awk
 WINDOW_AWK := $(OVERLAY)/refresh-window.awk
 WATCHDOG_AWK := $(OVERLAY)/refresh-watchdog.awk
@@ -121,7 +123,7 @@ import-keyring-account:
 	  || { echo "IMPORT_TRANSPORT must be codex, cloud-code or muse" >&2; exit 1; }
 	@echo "$(IMPORT_PRIORITY)" | grep -Eqx -- '(-?[0-9]{1,9})?' \
 	  || { echo "IMPORT_PRIORITY must be an integer or empty" >&2; exit 1; }
-	@[[ "$(IMPORT_IMAGE_REF)" =~ ^ghcr\.io/rhanka/radar-api@sha256:[0-9a-f]{64}$$ ]] \
+	@[[ "$(IMPORT_IMAGE_REF)" =~ ^ghcr\.io/rhanka/radar-api-jobs@sha256:[0-9a-f]{64}$$ ]] \
 	  || { echo "IMPORT_IMAGE_REF must be the radar API immutable digest" >&2; exit 1; }
 	@test -d "$(IMPORT_SOURCE_DIR)" -a -f "$(IMPORT_SOURCE_DIR)/.key" \
 	  || { echo "IMPORT_SOURCE_DIR with .key is required" >&2; exit 1; }
@@ -156,7 +158,7 @@ import-keyring-account:
 	  test "$$(grep -c '^kind: Job$$' "$$out")" -eq 1 || fail "render must hold exactly one Job"; \
 	  test "$$(grep -c '^kind: Secret$$' "$$out")" -eq 1 || fail "render must hold exactly one Secret"; \
 	  grep -q "^  namespace: $$import_ns$$" "$$out" || fail "render does not target namespace $$import_ns"; \
-	  ! grep -q 'PINNED-BY-CI\|radar-api:latest\|IMPORT-TRANSPORT-SET-BY-RENDER\|IMPORT-PRIORITY-SET-BY-RENDER' "$$out" || fail "render is not pinned"; \
+	  ! grep -q 'PINNED-BY-CI\|radar-api-jobs:latest\|IMPORT-TRANSPORT-SET-BY-RENDER\|IMPORT-PRIORITY-SET-BY-RENDER' "$$out" || fail "render is not pinned"; \
 	  grep -A1 -E 'name: IMPORT_TRANSPORT$$' "$$out" | grep -Eq 'value: "?$(IMPORT_TRANSPORT)"?$$' \
 	    || fail "rendered Job does not carry IMPORT_TRANSPORT=$(IMPORT_TRANSPORT)"
 
@@ -359,21 +361,24 @@ image-digest:
 
 .PHONY: render-preprod
 render-preprod:
-	@[[ "$(IMAGE_REF)" =~ ^ghcr\.io/rhanka/radar-api@sha256:[0-9a-f]{64}$$ ]] \
-	  || { echo "IMAGE_REF must be the radar API immutable digest" >&2; exit 1; }
+	@# (-jobs)? keeps the pre-split legacy radar-api digest renderable for the
+	# drift check until live CronJobs are repointed; promote-prod validates
+	# the radar-api-jobs digest itself before calling render-prod.
+	@[[ "$(IMAGE_REF)" =~ ^ghcr\.io/rhanka/radar-api(-jobs)?@sha256:[0-9a-f]{64}$$ ]] \
+	  || { echo "IMAGE_REF must be the radar jobs immutable digest" >&2; exit 1; }
 	@test -n "$(RENDER_OUT)" || { echo "RENDER_OUT is required" >&2; exit 1; }
 	@set -o pipefail; umask 077; kubectl kustomize --load-restrictor LoadRestrictionsNone "$(OVERLAY)" \
 	  | sed "s#$(PLACEHOLDER)#$(IMAGE_REF)#g" > "$(RENDER_OUT)"
-	@! grep -q 'PINNED-BY-CI\|radar-api:latest' "$(RENDER_OUT)"
+	@! grep -q 'PINNED-BY-CI\|radar-api-jobs:latest' "$(RENDER_OUT)"
 
 .PHONY: render-prod
 render-prod:
-	@[[ "$(IMAGE_REF)" =~ ^ghcr\.io/rhanka/radar-api@sha256:[0-9a-f]{64}$$ ]] \
-	  || { echo "IMAGE_REF must be the radar API immutable digest" >&2; exit 1; }
+	@[[ "$(IMAGE_REF)" =~ ^ghcr\.io/rhanka/radar-api(-jobs)?@sha256:[0-9a-f]{64}$$ ]] \
+	  || { echo "IMAGE_REF must be the radar jobs immutable digest" >&2; exit 1; }
 	@test -n "$(RENDER_OUT)" || { echo "RENDER_OUT is required" >&2; exit 1; }
 	@set -o pipefail; umask 077; kubectl kustomize --load-restrictor LoadRestrictionsNone "$(PROD_OVERLAY)" \
 	  | sed "s#$(PLACEHOLDER)#$(IMAGE_REF)#g" > "$(RENDER_OUT)"
-	@! grep -q 'PINNED-BY-CI\|radar-api:latest' "$(RENDER_OUT)"
+	@! grep -q 'PINNED-BY-CI\|radar-api-jobs:latest' "$(RENDER_OUT)"
 
 # Contrat de rendu des DEUX overlays. Au-delà du contrat de modèle, il épingle
 # depuis #734 le balayage toutes-villes : une commande sans `--all`, ou avec un
@@ -428,7 +433,7 @@ render-prod:
 .PHONY: verify-renders
 verify-renders:
 	@set -euo pipefail; tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; \
-	  image='ghcr.io/rhanka/radar-api@sha256:0000000000000000000000000000000000000000000000000000000000000000'; \
+	  image='ghcr.io/rhanka/radar-api-jobs@sha256:0000000000000000000000000000000000000000000000000000000000000000'; \
 	  $(MAKE) -f "$(lastword $(MAKEFILE_LIST))" render-preprod IMAGE_REF="$$image" RENDER_OUT="$$tmp/preprod.yaml" ENV=$(ENV); \
 	  $(MAKE) -f "$(lastword $(MAKEFILE_LIST))" render-prod IMAGE_REF="$$image" RENDER_OUT="$$tmp/prod.yaml" ENV=$(ENV); \
 	  for render in "$$tmp/preprod.yaml" "$$tmp/prod.yaml"; do \
@@ -685,7 +690,7 @@ guard-requeue:
 .PHONY: render-requeue-abandoned
 render-requeue-abandoned: ## Render the one-off requeue Job (REQUEUE_MODE=dry-run|apply|restore[, REQUEUE_REASON=transport|availability,...])
 	@test "$(ENV)" = "preprod" -o "$(ENV)" = "prod" || { echo "ENV=preprod or ENV=prod is required" >&2; exit 1; }
-	@[[ "$(REQUEUE_IMAGE_REF)" =~ ^ghcr\.io/rhanka/radar-api@sha256:[0-9a-f]{64}$$ ]] \
+	@[[ "$(REQUEUE_IMAGE_REF)" =~ ^ghcr\.io/rhanka/radar-api-jobs@sha256:[0-9a-f]{64}$$ ]] \
 	  || { echo "REQUEUE_IMAGE_REF must be the radar API immutable digest" >&2; exit 1; }
 	@test -n "$(REQUEUE_RENDER_OUT)" || { echo "REQUEUE_RENDER_OUT is required" >&2; exit 1; }
 	@test "$(REQUEUE_MODE)" = "dry-run" -o "$(REQUEUE_MODE)" = "apply" -o "$(REQUEUE_MODE)" = "restore" \
@@ -715,7 +720,7 @@ render-requeue-abandoned: ## Render the one-off requeue Job (REQUEUE_MODE=dry-ru
 	@test "$$(grep -c '^kind: Job$$' "$(REQUEUE_RENDER_OUT)")" -eq 1
 	@test "$$(grep -c '^kind: ConfigMap$$' "$(REQUEUE_RENDER_OUT)")" -eq 1
 	@grep -q '^  namespace: $(REQUEUE_NS)$$' "$(REQUEUE_RENDER_OUT)"
-	@! grep -q 'PINNED-BY-CI\|SET-BY-RENDER\|radar-api:latest' "$(REQUEUE_RENDER_OUT)"
+	@! grep -q 'PINNED-BY-CI\|SET-BY-RENDER\|radar-api-jobs:latest' "$(REQUEUE_RENDER_OUT)"
 
 .PHONY: run-requeue-abandoned
 run-requeue-abandoned: ## Create the rendered requeue Job once, wait, print logs, always clean up
@@ -781,7 +786,7 @@ bundle-requeue-recurrent: ## Regenerate the self-contained recurrent bundle (esb
 .PHONY: render-requeue-recurrent
 render-requeue-recurrent: ## Render the recurrent requeue CronJob (ENV=preprod|prod)
 	@test "$(ENV)" = "preprod" -o "$(ENV)" = "prod" || { echo "ENV=preprod or ENV=prod is required" >&2; exit 1; }
-	@[[ "$(REQUEUE_IMAGE_REF)" =~ ^ghcr\.io/rhanka/radar-api@sha256:[0-9a-f]{64}$$ ]] \
+	@[[ "$(REQUEUE_IMAGE_REF)" =~ ^ghcr\.io/rhanka/radar-api-jobs@sha256:[0-9a-f]{64}$$ ]] \
 	  || { echo "REQUEUE_IMAGE_REF must be the radar API immutable digest" >&2; exit 1; }
 	@test -n "$(REQUEUE_RENDER_OUT)" || { echo "REQUEUE_RENDER_OUT is required" >&2; exit 1; }
 	@set -o pipefail; umask 077; overlay="$(RECURRENT_DIR)"; \
@@ -792,7 +797,7 @@ render-requeue-recurrent: ## Render the recurrent requeue CronJob (ENV=preprod|p
 	@test "$$(grep -c '^kind: CronJob$$' "$(REQUEUE_RENDER_OUT)")" -eq 1
 	@test "$$(grep -c '^kind: ConfigMap$$' "$(REQUEUE_RENDER_OUT)")" -eq 1
 	@grep -q '^  namespace: $(REQUEUE_NS)$$' "$(REQUEUE_RENDER_OUT)"
-	@! grep -q 'PINNED-BY-CI\|radar-api:latest' "$(REQUEUE_RENDER_OUT)"
+	@! grep -q 'PINNED-BY-CI\|radar-api-jobs:latest' "$(REQUEUE_RENDER_OUT)"
 
 .PHONY: trigger-requeue-recurrent
 trigger-requeue-recurrent: ## Ad hoc run of the recurrent requeue (create Job from CronJob)
