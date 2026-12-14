@@ -26,7 +26,7 @@ else . end
   end
 )
 | if (["ddl","data","destination","database","reset","discard","verify"]|index($step)) then
-    .spec.template.spec.containers[0].image=$r[0].release.apiImage
+    .spec.template.spec.containers[0].image=($r[0].release.jobsImage//$r[0].release.apiImage)
   else . end
 | if $step=="data" then
     .spec.template.spec.containers[0].env += [{name:"CUTOVER_EVIDENCE",value:({

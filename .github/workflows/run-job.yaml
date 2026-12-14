@@ -109,7 +109,7 @@ on:
         type: string
         default: ""
       recovery_image:
-        description: "For job=projection, document-date-recovery, graph-city-key-repair or mapper: ghcr.io/rhanka/radar-api:<tag> or @sha256:<digest> (empty ⇒ image served by deploy/radar-api in the target namespace)"
+        description: "For job=projection, document-date-recovery, graph-city-key-repair or mapper: ghcr.io/rhanka/radar-api-jobs:<tag> or @sha256:<digest> (empty ⇒ jobs image carried by CronJob/radar-refresh-pv in the target namespace)"
         required: false
         type: string
         default: ""
@@ -359,15 +359,17 @@ jobs:
           mapper_reset=""
           projection_args=""
           if [ "${JOB}" = "projection" ] || [ "${JOB}" = "document-date-recovery" ] || [ "${JOB}" = "graph-city-key-repair" ] || [ "${JOB}" = "mapper" ]; then
-            image_re='^ghcr\.io/rhanka/radar-api(:[A-Za-z0-9._-]+|@sha256:[0-9a-f]{64})$'
+            image_re='^ghcr\.io/rhanka/radar-api-jobs(:[A-Za-z0-9._-]+|@sha256:[0-9a-f]{64})$'
             recovery_image="${RECOVERY_IMAGE}"
             if [ -z "${recovery_image}" ]; then
-              recovery_image="$(kubectl -n "$NAMESPACE" get deploy radar-api -o jsonpath='{.spec.template.spec.containers[?(@.name=="api")].image}')" \
-                || { echo "::error title=Cannot read the served image::kubectl get deploy/radar-api failed in ${NAMESPACE}. Nothing was applied."; exit 1; }
-              echo "recovery_image empty ⇒ image of deploy/radar-api (container api) in ${NAMESPACE}: ${recovery_image:-<none>}"
+              # Post-split default: the jobs image carried by the refresh
+              # CronJob (deploy/radar-api now serves the no-shell service image).
+              recovery_image="$(kubectl -n "$NAMESPACE" get cronjob radar-refresh-pv -o jsonpath='{.spec.jobTemplate.spec.template.spec.containers[0].image}')" \
+                || { echo "::error title=Cannot read the jobs image::kubectl get cronjob/radar-refresh-pv failed in ${NAMESPACE}. Nothing was applied."; exit 1; }
+              echo "recovery_image empty ⇒ jobs image of CronJob/radar-refresh-pv in ${NAMESPACE}: ${recovery_image:-<none>}"
             fi
             if ! [[ "${recovery_image}" =~ ${image_re} ]]; then
-              echo "::error title=Invalid image::the image must match ghcr.io/rhanka/radar-api:<tag> or ghcr.io/rhanka/radar-api@sha256:<64 hex>. Nothing was applied."; exit 1
+              echo "::error title=Invalid image::the image must match ghcr.io/rhanka/radar-api-jobs:<tag> or ghcr.io/rhanka/radar-api-jobs@sha256:<64 hex>. Nothing was applied."; exit 1
             fi
             # Fail-closed pre-check, BEFORE delete/apply, read-only, in the TARGET namespace:
             # never alongside a refresh pass (name radar-refresh-pv* or a Job owned by a

@@ -18,6 +18,7 @@ sed -i -e 's/ARTIFACTS_CONTROL_MODE: "off"/ARTIFACTS_CONTROL_MODE: validation/' 
   -e 's/artifacts-content-unverified.invalid/pages.fixture.test/g' \
   -e 's/radar-artifact-content-unverified-tls/fixture-content-tls/g' \
   -e "s#radar-api:latest#radar-api@sha256:$(printf 'a%.0s' {1..64})#g" \
+  -e "s#radar-api-jobs:latest#radar-api-jobs@sha256:$(printf 'a%.0s' {1..64})#g" \
   -e "s#radar-ui:[^ ]*#radar-ui@sha256:$(printf 'b%.0s' {1..64})#g" "$GOOD"
 PASS=0
 bash "$CHECK" "$GOOD"
@@ -48,7 +49,7 @@ reject '/^  name: radar-artifact-content-deny$/,/^---$/{s#radar-api@sha256:[a-f0
 reject 's#radar-ui@sha256:[a-f0-9]*#radar-ui:latest#g' 'activation requires image digest pin'
 reject 's/namespace: radar-immobilier-preprod/namespace: radar-immobilier/g' 'namespace is not preprod'
 reject 's/optional: true/optional: false/g' 'exact optional Secret reference missing'
-reject 's/- content-deny/- api/' 'exact content-deny args missing'
+reject 's#- api/dist/artifacts/content-deny-server.js#- api#' 'exact content-deny command missing'
 reject 's/automountServiceAccountToken: false/automountServiceAccountToken: true/' 'ServiceAccount token mount forbidden'
 reject 's/port: 3000/port: 3001/g' 'denial Service port mismatch'
 reject 's/name: deny-content-deny-egress/name: removed-egress/' 'deny-content-deny-egress not found'

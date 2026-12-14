@@ -20,11 +20,13 @@ for candidate in "$short" '' "${full}a" "${full^^}" "${full:0:39}z" "$full"$'\ne
   [[ ! -e $scratch/release-sha ]]
 done
 workflow=.github/workflows/build-push-images.yml
-grep -qF "GIT_SHA=\${{ matrix.service == 'api' && github.sha || steps.vars.outputs.sha }}" "$workflow"
-grep -qF -- '--build-arg "GIT_SHA=$(git rev-parse HEAD)" -f api/Dockerfile' "$workflow"
+grep -qF "GIT_SHA=\${{ (matrix.service == 'api' || matrix.service == 'api-jobs') && github.sha || steps.vars.outputs.sha }}" "$workflow"
+# (The former local `--build-arg GIT_SHA=$(git rev-parse HEAD)` assert was
+# dropped: that string exists in no workflow or Makefile; the build-push
+# build-args above are the served-sha contract.)
 grep -qF 'echo "sha=${GITHUB_SHA::7}"' "$workflow"
 grep -qF 'echo "${IMAGE_PREFIX}/${{ matrix.image }}:${{ steps.vars.outputs.sha }}"' "$workflow"
-[[ $(grep -cF 'API_SHA: ${{ github.sha }}' "$workflow") == 3 ]]
+[[ $(grep -cF 'API_SHA: ${{ github.sha }}' "$workflow") == 2 ]]
 extract_run() {
   awk -v step="$1" '$0=="      - name: " step {found=1;next}
     found && /^        run: \|/ {body=1;next}
@@ -45,7 +47,7 @@ chmod +x "$scratch/bin/"*
 export PATH="$scratch/bin:$PATH" RELEASE_DATE_FILE="$scratch/date-called"
 export SHA=$short API_SHA=$full ROLLOUT_STATE=complete
 cases=0
-for step in 'Assert served sha' 'Assert served sha (preprod)' 'Assert served sha (prod)'; do
+for step in 'Assert served sha' 'Assert served sha (preprod)'; do
   extract_run "$step" > "$scratch/served.sh"
   [[ -s $scratch/served.sh ]]
   for scenario in valid short-api foreign-api foreign-ui; do

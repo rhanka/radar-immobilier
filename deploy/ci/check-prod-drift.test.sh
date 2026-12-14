@@ -7,7 +7,8 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin"
 
 SERVED="ghcr.io/rhanka/radar-api@sha256:$(printf 'b%.0s' {1..64})"
-OLD_DIGEST="ghcr.io/rhanka/radar-api@sha256:$(printf 'a%.0s' {1..64})"
+JOBS="ghcr.io/rhanka/radar-api-jobs@sha256:$(printf 'c%.0s' {1..64})"
+OLD_DIGEST="ghcr.io/rhanka/radar-api-jobs@sha256:$(printf 'a%.0s' {1..64})"
 BACKUP_PINNED="ghcr.io/rhanka/radar-api@sha256:cb2ab4ec8bde643d0b7d0799b7c737f007f1ba7dd2f54392221275e042c22ac8"
 
 cat > "$TMP/bin/make" <<'MAKE_EOF'
@@ -151,7 +152,8 @@ YAML
     if [[ "$kind" == "cronjob" ]]; then
       img="${FAKE_BACKUP_PINNED}"
       if [[ "$name" == "radar-refresh-pv" ]]; then img="${FAKE_REFRESH_PV}"; fi
-      if [[ "$name" == "radar-refresh-pending-watchdog" ]]; then img="${FAKE_SERVED}"; fi
+      if [[ "$name" == "radar-refresh-pending-watchdog" ]]; then img="${FAKE_JOBS}"; fi
+      if [[ "$*" == *"jsonpath"* ]]; then printf '%s' "$img"; exit 0; fi
       printf '{"spec":{"jobTemplate":{"spec":{"template":{"spec":{"containers":[{"name":"main","image":"%s"}]}}}}}}\n' "$img"
       exit 0
     fi
@@ -178,7 +180,7 @@ node "$ROOT/deploy/ci/prod-deployment-bindings.mjs" desired "$ROOT" "$TMP/desire
 run_case() {
   : > "$TMP/calls"
   PATH="$TMP/bin:$PATH" FAKE_CALLS="$TMP/calls" FAKE_APISERVER="https://hlhedx.c1.bhs5.k8s.ovh.net" \
-    FAKE_SERVED="$SERVED" FAKE_REFRESH_PV="$SERVED" FAKE_BACKUP_PINNED="$BACKUP_PINNED" \
+    FAKE_SERVED="$SERVED" FAKE_REFRESH_PV="$JOBS" FAKE_JOBS="$JOBS" EXPECTED_JOBS_IMAGE="$JOBS" FAKE_BACKUP_PINNED="$BACKUP_PINNED" \
     FAKE_DESIRED="$TMP/desired.json" \
     "$@" bash "$ROOT/deploy/ci/check-prod-drift.sh" "$ROOT" > "$TMP/out" 2>&1
 }
@@ -243,7 +245,7 @@ for link in ci/backup ci/bascule-preprod ci/kfilter.sh ci/kfilter.jq ci/prod-cd-
 done
 printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: radar-api\n' > "$TROOT/deploy/k8s/30-api.yaml"
 ! PATH="$TMP/bin:$PATH" FAKE_CALLS="$TMP/calls" FAKE_APISERVER="https://hlhedx.c1.bhs5.k8s.ovh.net" \
-  FAKE_SERVED="$SERVED" FAKE_REFRESH_PV="$SERVED" FAKE_BACKUP_PINNED="$BACKUP_PINNED" \
+  FAKE_SERVED="$SERVED" FAKE_REFRESH_PV="$JOBS" FAKE_JOBS="$JOBS" FAKE_BACKUP_PINNED="$BACKUP_PINNED" \
   FAKE_DESIRED="$TMP/desired.json" FAKE_CAN_I_SECRETS=no \
   bash "$ROOT/deploy/ci/check-prod-drift.sh" "$TROOT" > "$TMP/out" 2>&1
 grep -Fq "DRIFT (Deployment/*, bindings-check-error): declared bindings unreadable: FAIL prod-deployment-bindings: expected 1 Deployment/radar-api document, got 0" "$TMP/out"
@@ -271,4 +273,6 @@ printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: bad\n' > "$TMP/secret.y
 ! node "$ROOT/deploy/ci/check-prod-drift-summary.mjs" validate-render Secret bad "$TMP/secret.yaml" >/dev/null 2>&1
 printf 'apiVersion: batch/v1\nkind: CronJob\nmetadata:\n  name: cj\nspec:\n  jobTemplate:\n    spec:\n      template:\n        spec:\n          containers:\n            - name: c\n              image: ghcr.io/rhanka/radar-api:latest\n' > "$TMP/latest.yaml"
 ! node "$ROOT/deploy/ci/check-prod-drift-summary.mjs" validate-render CronJob cj "$TMP/latest.yaml" >/dev/null 2>&1
+printf 'apiVersion: batch/v1\nkind: CronJob\nmetadata:\n  name: cj\nspec:\n  jobTemplate:\n    spec:\n      template:\n        spec:\n          containers:\n            - name: c\n              image: ghcr.io/rhanka/radar-api-jobs:latest\n' > "$TMP/latest-jobs.yaml"
+! node "$ROOT/deploy/ci/check-prod-drift-summary.mjs" validate-render CronJob cj "$TMP/latest-jobs.yaml" >/dev/null 2>&1
 echo "ok: validate-render refuses Secret and :latest image tag"

@@ -73,7 +73,7 @@ FAKE
 chmod +x "$T/bin/kubectl"
 export PATH="$T/bin:$PATH" CALLS="$T/calls"
 
-DIGEST="ghcr.io/rhanka/radar-api@sha256:$(printf 'a%.0s' $(seq 64))"
+DIGEST="ghcr.io/rhanka/radar-api-jobs@sha256:$(printf 'a%.0s' $(seq 64))"
 render() { # $1 = destination file
   : >"$CALLS"
   make -s -f "$MK" import-keyring-account IMPORT_TRANSPORT=cloud-code IMPORT_IMAGE_REF="$DIGEST" \

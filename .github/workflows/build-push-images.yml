@@ -133,12 +133,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # api/Dockerfile split (2026-12-14): `service` (Node 26, no shell)
+          # publishes as radar-api for long-running Deployments; `jobs`
+          # (Node 24, shell) publishes as radar-api-jobs for Jobs/CronJobs.
+          # Both rows stamp the same GIT_SHA and publish at the same sha tag.
           - service: api
             image: radar-api
             dockerfile: api/Dockerfile
+            target: service
+          - service: api-jobs
+            image: radar-api-jobs
+            dockerfile: api/Dockerfile
+            target: jobs
           - service: ui
             image: radar-ui
             dockerfile: ui/Dockerfile
+            target: ""
           # Grounding image (citations) — PUBLISH-ONLY (plan 4.4.3): the in-cluster
           # No `obscura` entry on purpose: deploy/k8s/35-obscura.yaml runs the
           # upstream PUBLIC Docker Hub image (docker.io/h4ckf0r0day/obscura,
@@ -195,6 +205,7 @@ jobs:
         with:
           context: .
           file: ${{ matrix.dockerfile }}
+          target: ${{ matrix.target }}
           push: true
           tags: ${{ steps.tags.outputs.tags }}
           provenance: false
@@ -205,7 +216,7 @@ jobs:
           # prove the rolled-out build is actually SERVED. UI build.json and
           # all image tags retain the short SHA used by CD.
           build-args: |
-            GIT_SHA=${{ matrix.service == 'api' && github.sha || steps.vars.outputs.sha }}
+            GIT_SHA=${{ (matrix.service == 'api' || matrix.service == 'api-jobs') && github.sha || steps.vars.outputs.sha }}
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,scope=${{ matrix.service }},mode=max
 
@@ -248,6 +259,7 @@ jobs:
         run: |
           set -euo pipefail
           export API_DIGEST=$(jq -er --arg sha "$GIT_SHA" 'select(.gitSha==$sha).digest' cutover-api.json)
+          export JOBS_DIGEST=$(jq -er --arg sha "$GIT_SHA" 'select(.gitSha==$sha).digest' cutover-api-jobs.json)
           export UI_DIGEST=$(jq -er --arg sha "$GIT_SHA" 'select(.gitSha==$sha).digest' cutover-ui.json)
           fail(){ echo 'Release manifest refused' >&2; exit 1; }
           source tools/make/cutover-release.sh
@@ -869,8 +881,8 @@ jobs:
             echo "namespace: ${NAMESPACE}"
             echo "nameSuffix: \"-${SHA}\""  # quoted: an all-digit sha7 (e.g. 85055419) would parse as a negative integer
             echo "images:"
-            echo "  - name: ghcr.io/rhanka/radar-api"
-            echo "    newName: ${IMAGE_PREFIX}/radar-api"
+            echo "  - name: ghcr.io/rhanka/radar-api-jobs"
+            echo "    newName: ${IMAGE_PREFIX}/radar-api-jobs"
             echo "    newTag: \"${SHA}\""
             echo "patches:"
             echo "  - path: patch-db-migrate-env.yaml"
@@ -1161,9 +1173,9 @@ jobs:
           curl -fsSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${kver}/kustomize_v${kver}_linux_amd64.tar.gz" | tar -xz -C "$tmp" kustomize
           sudo install -m 0755 "$tmp/kustomize" /usr/local/bin/kustomize
           cd deploy/k8s/refresh-cronjobs
-          kustomize edit set image ghcr.io/rhanka/radar-api=ghcr.io/rhanka/radar-api:${SHA}
+          kustomize edit set image ghcr.io/rhanka/radar-api-jobs=ghcr.io/rhanka/radar-api-jobs:${SHA}
           kustomize build --load-restrictor LoadRestrictionsNone . | kubectl -n "$NAMESPACE" apply -f -
-          echo "refresh CronJobs deployed to ${NAMESPACE} (radar-api:${SHA}, suspend:false):"
+          echo "refresh CronJobs deployed to ${NAMESPACE} (radar-api-jobs:${SHA}, suspend:false):"
           kubectl -n "$NAMESPACE" get cronjob radar-refresh-pv radar-refresh-pending-watchdog -o wide || true
 
       # Recurring abandoned-stock requeue (preprod) — DISARMED by default:
@@ -1177,7 +1189,7 @@ jobs:
         run: |
           set -euo pipefail
           cd deploy/k8s/refresh-cronjobs/requeue-recurrent
-          kustomize edit set image ghcr.io/rhanka/radar-api=ghcr.io/rhanka/radar-api:${SHA}
+          kustomize edit set image ghcr.io/rhanka/radar-api-jobs=ghcr.io/rhanka/radar-api-jobs:${SHA}
           kustomize build --load-restrictor LoadRestrictionsNone . | kubectl -n "$NAMESPACE" apply -f -
           kubectl -n "$NAMESPACE" get cronjob radar-refresh-requeue-abandoned -o wide
 
@@ -1338,18 +1350,18 @@ jobs:
           NAMESPACE: radar-immobilier
         run: |
           set -euo pipefail
-          api_image="$(jq -er '.apiImage' cutover-release/release.json)"
-          [[ "$api_image" =~ ^ghcr\.io/rhanka/radar-api@sha256:[0-9a-f]{64}$ ]] \
-            || { echo "::error title=Refresh prod refused::release apiImage is not a pinned digest: ${api_image}"; exit 1; }
+          jobs_image="$(jq -er '.jobsImage//.apiImage' cutover-release/release.json)"
+          [[ "$jobs_image" =~ ^ghcr\.io/rhanka/radar-api-jobs@sha256:[0-9a-f]{64}$ ]] \
+            || { echo "::error title=Refresh prod refused::release jobsImage is not a pinned radar-api-jobs digest: ${jobs_image}"; exit 1; }
           tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
           make -f deploy/k8s/refresh-cronjobs/refresh-018.mk render-prod \
-            IMAGE_REF="$api_image" RENDER_OUT="$tmp/prod.yaml" ENV=prod
+            IMAGE_REF="$jobs_image" RENDER_OUT="$tmp/prod.yaml" ENV=prod
           kubectl -n "$NAMESPACE" apply -f "$tmp/prod.yaml"
           live_image="$(kubectl -n "$NAMESPACE" get cronjob radar-refresh-pv -o jsonpath='{.spec.jobTemplate.spec.template.spec.containers[0].image}')"
           live_policy="$(kubectl -n "$NAMESPACE" get cronjob radar-refresh-pv -o jsonpath='{.spec.jobTemplate.spec.template.spec.securityContext.fsGroupChangePolicy}')"
           echo "radar-refresh-pv image=${live_image} fsGroupChangePolicy=${live_policy}"
-          [[ "$live_image" == "$api_image" ]] \
-            || { echo "::error title=Refresh prod drift::live CronJob image '${live_image}' != promoted digest '${api_image}'"; exit 1; }
+          [[ "$live_image" == "$jobs_image" ]] \
+            || { echo "::error title=Refresh prod drift::live CronJob image '${live_image}' != promoted digest '${jobs_image}'"; exit 1; }
           [[ "$live_policy" == "OnRootMismatch" ]] \
             || { echo "::error title=Refresh prod drift::live fsGroupChangePolicy '${live_policy}' != OnRootMismatch"; exit 1; }
           kubectl -n "$NAMESPACE" get cronjob radar-refresh-pv radar-refresh-pending-watchdog -o wide
@@ -1358,8 +1370,8 @@ jobs:
       # applied only when REFRESH_REQUEUE_CRONJOB_PROD_ENABLED == 'true'
       # (like REFRESH_CRONJOB_PROD_ENABLED for radar-refresh-pv). The image
       # digest is supplied explicitly via REFRESH_REQUEUE_PROD_IMAGE_REF
-      # (ghcr.io/rhanka/radar-api@sha256:<64 hex>): the promoted digest,
-      # never a tag. The render is the one verify-renders checks on every PR.
+      # (ghcr.io/rhanka/radar-api-jobs@sha256:<64 hex>): the release jobsImage
+      # digest, never a tag. The render is the one verify-renders checks on every PR.
       - name: Deploy refresh requeue CronJob (prod)
         if: ${{ vars.REFRESH_REQUEUE_CRONJOB_PROD_ENABLED == 'true' }}
         env:
@@ -1367,8 +1379,8 @@ jobs:
           NAMESPACE: radar-immobilier
         run: |
           set -euo pipefail
-          [[ "$REQUEUE_IMAGE_REF" =~ ^ghcr\.io/rhanka/radar-api@sha256:[0-9a-f]{64}$ ]] \
-            || { echo "REFRESH_REQUEUE_PROD_IMAGE_REF must be the promoted radar-api digest" >&2; exit 1; }
+          [[ "$REQUEUE_IMAGE_REF" =~ ^ghcr\.io/rhanka/radar-api-jobs@sha256:[0-9a-f]{64}$ ]] \
+            || { echo "REFRESH_REQUEUE_PROD_IMAGE_REF must be the promoted radar-api-jobs digest (release jobsImage)" >&2; exit 1; }
           tmp="$(mktemp -d)"
           make -f deploy/k8s/refresh-cronjobs/refresh-018.mk render-requeue-recurrent \
             REQUEUE_IMAGE_REF="$REQUEUE_IMAGE_REF" REQUEUE_RENDER_OUT="$tmp/requeue.yaml" ENV=prod
@@ -1425,4 +1437,5 @@ jobs:
           git fetch --no-tags origin main
           git archive origin/main | tar -x -C "$main_tmp"
           EXPECTED_API_IMAGE="$(jq -er '.apiImage' cutover-release/release.json)" \
+          EXPECTED_JOBS_IMAGE="$(jq -er '.jobsImage//.apiImage' cutover-release/release.json)" \
             bash deploy/ci/check-prod-drift.sh "$main_tmp"
