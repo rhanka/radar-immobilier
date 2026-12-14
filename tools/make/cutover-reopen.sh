@@ -19,7 +19,7 @@ restart_services() {
     current=$("${k[@]}" get cronjob "$name" -o json)
     desired=$(jq --slurpfile r "$WORK/record.json" '.spec|.suspend=true|
       (.jobTemplate.spec.template.spec.containers[],.jobTemplate.spec.template.spec.initContainers[]?) |=
-        (if (.image|test("^ghcr.io/rhanka/radar-api[:@]")) then .image=$r[0].release.apiImage else . end)' <<< "$current")
+        (if (.image|test("^ghcr.io/rhanka/radar-api(-jobs)?[:@]")) then .image=($r[0].release.jobsImage//$r[0].release.apiImage) else . end)' <<< "$current")
     patch_spec cronjob "$name" "$uid" "$(jq -c .spec <<< "$current")" "$desired"
   done < <(jq -c --slurpfile cfg "$CONFIG" '.cronjobs[]|select(.name as $n|$cfg[0].cronjobs|index($n))' "$WORK/record.json")
   while read -r name; do
@@ -114,7 +114,7 @@ verify_restored() {
     if jq -e --arg n "$(jq -r .name <<< "$row")" '.cronjobs|index($n)' "$CONFIG" >/dev/null; then
       "${k[@]}" get cronjob "$(jq -r .name <<< "$row")" -o json | jq -e --slurpfile r "$WORK/record.json" '
         all(.spec.jobTemplate.spec.template.spec|.containers[]?,.initContainers[]?;
-          (.image|test("^ghcr.io/rhanka/radar-api[:@]")|not) or .image==$r[0].release.apiImage)' >/dev/null || fail 'CronJob release readback conflict'
+          (.image|test("^ghcr.io/rhanka/radar-api(-jobs)?[:@]")|not) or .image==($r[0].release.jobsImage//$r[0].release.apiImage))' >/dev/null || fail 'CronJob release readback conflict'
     fi
   done < <(jq -c '(.hold//[]) as $hold|.cronjobs[]|if (.name as $n|$hold|index($n)) then .suspend=true else . end' "$WORK/record.json")
 }

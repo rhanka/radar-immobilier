@@ -49,10 +49,10 @@ fixture
 PRE_RENDER="$CASE_ROOT/preprod-schedule.yaml"
 PROD_RENDER="$CASE_ROOT/prod-schedule.yaml"
 if make --no-print-directory -f "$CASE_ROOT/deploy/k8s/refresh-cronjobs/refresh-018.mk" render-preprod \
-    IMAGE_REF='ghcr.io/rhanka/radar-api@sha256:0000000000000000000000000000000000000000000000000000000000000000' \
+    IMAGE_REF='ghcr.io/rhanka/radar-api-jobs@sha256:0000000000000000000000000000000000000000000000000000000000000000' \
     RENDER_OUT="$PRE_RENDER" ENV=preprod >/dev/null 2>&1 \
   && make --no-print-directory -f "$CASE_ROOT/deploy/k8s/refresh-cronjobs/refresh-018.mk" render-prod \
-    IMAGE_REF='ghcr.io/rhanka/radar-api@sha256:0000000000000000000000000000000000000000000000000000000000000000' \
+    IMAGE_REF='ghcr.io/rhanka/radar-api-jobs@sha256:0000000000000000000000000000000000000000000000000000000000000000' \
     RENDER_OUT="$PROD_RENDER" ENV=prod >/dev/null 2>&1 \
   && awk 'BEGIN{RS="\n---\n"} /kind: CronJob/ && /\n  name: radar-refresh-pv\n/ { pv=1; if ($0 !~ /\n  suspend: false\n/ || $0 !~ /\n  schedule: "?0 6 \* \* \*"?\n/ || $0 !~ /\n  timeZone: "?Etc\/UTC"?\n/) exit 1 } /kind: CronJob/ && /\n  name: radar-refresh-pending-watchdog\n/ { wd=1; if ($0 !~ /\n  suspend: false\n/) exit 1 } END { if (!pv || !wd) exit 1 }' "$PRE_RENDER" \
   && awk 'BEGIN{RS="\n---\n"} /kind: CronJob/ && /\n  name: radar-refresh-pv\n/ { pv=1; if ($0 !~ /\n  suspend: false\n/ || $0 !~ /\n  schedule: "?0 5,11,17,23 \* \* \*"?\n/ || $0 !~ /\n  timeZone: "?Etc\/UTC"?\n/) exit 1 } END { if (!pv) exit 1 }' "$PROD_RENDER"; then
@@ -110,7 +110,7 @@ check_bc_render() {
     } END { if (!pv) exit 1 }' "$file"
 }
 if make --no-print-directory -f "$CASE_ROOT/deploy/k8s/refresh-cronjobs/refresh-018.mk" render-prod \
-    IMAGE_REF='ghcr.io/rhanka/radar-api@sha256:0000000000000000000000000000000000000000000000000000000000000000' \
+    IMAGE_REF='ghcr.io/rhanka/radar-api-jobs@sha256:0000000000000000000000000000000000000000000000000000000000000000' \
     RENDER_OUT="$PROD_RENDER" ENV=prod >/dev/null 2>&1 \
   && check_bc_render "radar-immobilier" "$PROD_RENDER"; then
   ok "prod render pins gpt-6.2-astra low (B, C, single-pass), Flash verify, Gemini 4 Hydrogen fallback and keyring"
@@ -118,7 +118,7 @@ else
   bad "prod render pins gpt-6.2-astra low (B, C, single-pass), Flash verify, Gemini 4 Hydrogen fallback and keyring"
 fi
 if make --no-print-directory -f "$CASE_ROOT/deploy/k8s/refresh-cronjobs/refresh-018.mk" render-preprod \
-    IMAGE_REF='ghcr.io/rhanka/radar-api@sha256:0000000000000000000000000000000000000000000000000000000000000000' \
+    IMAGE_REF='ghcr.io/rhanka/radar-api-jobs@sha256:0000000000000000000000000000000000000000000000000000000000000000' \
     RENDER_OUT="$PREPROD_RENDER" ENV=preprod >/dev/null 2>&1 \
   && check_bc_render "radar-immobilier-preprod" "$PREPROD_RENDER"; then
   ok "preprod render pins gpt-6.2-astra low (B, C, single-pass), Flash verify, Gemini 4 Hydrogen fallback and keyring"

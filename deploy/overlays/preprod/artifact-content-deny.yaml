@@ -1,6 +1,6 @@
 # Preprod content-denial boundary (861c H3 unit 12). Isolated listener running
-# the api image in `content-deny` mode (api/docker-entrypoint.sh validates the
-# mode; this manifest uses `args`, never `command`, so the validation applies).
+# the `service` api image (no shell, no entrypoint dispatch): the mode is
+# selected by the explicit exec `command` below, never by `args`.
 # Nothing applies this except an explicit operator apply of the reviewed render
 # (see docs/operator/h3-preprod-activation.md). No credentials: no env, no
 # envFrom, no volumes, no Secret/ConfigMap reference; the ServiceAccount token
@@ -33,9 +33,9 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
-        runAsUser: 1001
-        runAsGroup: 1001
-        fsGroup: 1001
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -50,7 +50,7 @@ spec:
           # sha256 digest, identical to radar-api (no invented digest in git).
           image: ghcr.io/rhanka/radar-api:latest
           imagePullPolicy: Always
-          args: ["content-deny"]
+          command: ["node", "api/dist/artifacts/content-deny-server.js"]
           ports:
             - name: http
               containerPort: 3000

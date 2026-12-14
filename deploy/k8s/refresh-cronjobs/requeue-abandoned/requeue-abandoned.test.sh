@@ -16,7 +16,7 @@ parses() { # $1=render $2=tag: hermetic YAML parse via kustomize (kubectl create
   kubectl kustomize "$d" >/dev/null 2>&1
 }
 trap 'rm -rf "$T"' EXIT
-DIGEST="ghcr.io/rhanka/radar-api@sha256:$(printf 'a%.0s' $(seq 64))"
+DIGEST="ghcr.io/rhanka/radar-api-jobs@sha256:$(printf 'a%.0s' $(seq 64))"
 
 render() { # $1=ENV $2=mode $3=out extra...
   local env="$1" mode="$2" out="$3"; shift 3
