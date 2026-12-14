@@ -74,6 +74,13 @@ function normalize(result: ToolResult): ToolResult {
         text = text.includes("\n") ? JSON.stringify(payload, null, 2) : JSON.stringify(payload);
       }
       text = text.replace("not_wired:http_data_source", "not_wired_yet:http_data_source");
+    // I1 evolution: the live message no longer leaks the internal base URL
+    // and points to get_pv_pdf / query_zoning_events; the historical capture
+    // predates it, so map the new trailer back for byte equality.
+    text = text.replace(
+      " (only search_signals is wired to the real radar API in this seam; for PV documents use get_pv_pdf, for zoning events use query_zoning_events)",
+      " base=https://radar-api.example.test (only search_signals is wired to the real radar API in this seam)",
+    );
       if (payload.correlationId === undefined) return { ...block, text };
       expect(payload.correlationId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
       return {

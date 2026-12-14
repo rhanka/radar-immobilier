@@ -17,12 +17,12 @@ vi.mock("$lib/maps/geo-sat-basemap.js", async (importOriginal) => {
   return { ...actual, isSatelliteBasemapEnabled: () => true };
 });
 
-vi.mock("$lib/signals/graph-signals-by-city-client.js", async (importOriginal) => {
+vi.mock("$lib/signals/signal-metadata-client.js", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("$lib/signals/graph-signals-by-city-client.js")>();
+    await importOriginal<typeof import("$lib/signals/signal-metadata-client.js")>();
   return {
     ...actual,
-    fetchGraphSignalsByCity: vi.fn(async () => ({ cities: [] })),
+    fetchSignalMetadata: vi.fn(async () => ({ contract: "metadata-v2", cities: [] })),
   };
 });
 
@@ -103,7 +103,7 @@ vi.mock("$lib/signals/pdf-overlay-signals.js", async (importOriginal) => {
 
 import SignauxMapView from "./SignauxMapView.svelte";
 import { fetchGraphSignalDetail } from "$lib/signals/graph-signal-detail-client.js";
-import { fetchGraphSignalsByCity } from "$lib/signals/graph-signals-by-city-client.js";
+import { fetchSignalMetadata } from "$lib/signals/signal-metadata-client.js";
 
 const CITY_SLUG = buildCityMapEntries([])[0]!.municipality.slug;
 
@@ -175,11 +175,10 @@ function detailOf(citySlug: string, nodes: GraphSignalNode[]) {
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
-  vi.mocked(fetchGraphSignalsByCity).mockResolvedValue({
-    ok: true,
-    totalCount: 2,
-    cities: [{ citySlug: CITY_SLUG, signalCount: 2, subsetCounts: {} }],
-  } as unknown as Awaited<ReturnType<typeof fetchGraphSignalsByCity>>);
+  vi.mocked(fetchSignalMetadata).mockResolvedValue({
+    contract: "metadata-v2",
+    cities: [{ citySlug: CITY_SLUG, facetsByClass: { pertinent: {}, a_surveiller: {}, ecarte: {}, non_classe: { "11100": 2 } } }],
+  } as unknown as Awaited<ReturnType<typeof fetchSignalMetadata>>);
 });
 
 afterEach(() => {

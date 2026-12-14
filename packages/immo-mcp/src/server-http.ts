@@ -188,6 +188,18 @@ export function getMcpSessionCount(app: Hono): number {
   return sessionStores.get(app)?.size ?? 0;
 }
 
+/**
+ * Build the refusal-audit log line for the RS guard middleware (lot G).
+ * Returns the line (with trailing newline) when `status` is a guard refusal
+ * (401 or 403), else null. Only the status and the challenge error code are
+ * logged — never bearer material, never the sub.
+ */
+export function rsGuardRefusalLog(status: number, challenge: string): string | null {
+  if (status !== 401 && status !== 403) return null;
+  const code = /error="([^"]+)"/.exec(challenge)?.[1] ?? "unknown";
+  return `${JSON.stringify({ kind: "immo-mcp.rs-guard", status, error: code })}\n`;
+}
+
 /** Read the OAuth client identity from verified claims (`azp`, else `client_id`). */
 function ownerClientId(mcpAuth: McpAuthContext): string | undefined {
   const claims = mcpAuth.claims as Record<string, unknown>;
@@ -297,7 +309,19 @@ export function createImmoHttpApp(config: ImmoHttpConfig, deps: ImmoHttpDeps = {
 
   // OAuth Resource Server guard: validates the bearer (issuer/audience/scope), or returns
   // 401/403 with the proper WWW-Authenticate (resource_metadata + scope) challenge.
-  app.use("/mcp", requireMcpAuth(mcp, { requiredScopes: config.requiredScopes }));
+  // Refusal audit (lot G): log status + WWW-Authenticate error code on 401/403.
+  // Never the bearer token, never the sub — the challenge code alone tells an
+  // expired/refused token from a scope refusal.
+  const rsGuard = requireMcpAuth(mcp, { requiredScopes: config.requiredScopes });
+  app.use("/mcp", async (c, next) => {
+    await next();
+    const line = rsGuardRefusalLog(
+      c.res.status,
+      c.res.headers.get("www-authenticate") ?? "",
+    );
+    if (line !== null) process.stderr.write(line);
+  });
+  app.use("/mcp", rsGuard);
   app.use("/mcp", async (c, next) => {
     if (!await ready) return c.json({ error: "composition_unavailable" }, 503);
     return await next();

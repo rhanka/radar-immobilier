@@ -60,7 +60,16 @@ EOF
 }
 
 write_base_job() {
-  local out="$1" mode="${2:-two-step}" fb_provider="${3:-muse}" fb_model="${4:-muse-wonder-1.0}" classify_model="${5:-gpt-6.2-astra}"
+  local out="$1" mode="${2:-two-step}" fb_provider="${3:-gemini}" fb_model="${4:-gemini-4-hydrogen}" classify_model="${5:-gpt-6.2-astra}" fb_max_docs="${6:-10}" fb_concurrency="${7:-1}"
+  local cap_env=""
+  if [[ "$fb_max_docs" != "__unset__" ]]; then
+    cap_env+=",
+              { \"name\": \"REFRESH_FALLBACK_MAX_DOCUMENTS\", \"value\": \"${fb_max_docs}\" }"
+  fi
+  if [[ "$fb_concurrency" != "__unset__" ]]; then
+    cap_env+=",
+              { \"name\": \"REFRESH_FALLBACK_CONCURRENCY\", \"value\": \"${fb_concurrency}\" }"
+  fi
   cat > "$out" <<EOF
 {
   "apiVersion": "batch/v1",
@@ -85,7 +94,7 @@ write_base_job() {
               { "name": "REFRESH_CLASSIFY_REASONING_EFFORT", "value": "low" },
               { "name": "REFRESH_CLASSIFY_FALLBACK_PROVIDER", "value": "${fb_provider}" },
               { "name": "REFRESH_CLASSIFY_FALLBACK_MODEL", "value": "${fb_model}" },
-              { "name": "REFRESH_CLASSIFY_FALLBACK_REASONING_EFFORT", "value": "low" }
+              { "name": "REFRESH_CLASSIFY_FALLBACK_REASONING_EFFORT", "value": "low" }${cap_env}
             ]
           }
         ]
@@ -104,7 +113,7 @@ S1="$TMP/s1"; mkdir -p "$S1"
 write_base_job "$S1/base-job.json"
 echo '{"status":{"conditions":[{"type":"Complete","status":"True"}]}}' > "$S1/job-status.json"
 cat > "$S1/job.log" <<'EOF'
-{"kind":"signal-reannotation","mode":"dry-run","pipelineRunId":"prod-reannotate-30d-run1","promptId":"v2","promptSha256":"34df2dd7da379699ed8cefcc1dac07010f5618519fbdd7eb9c33d3d77e0ddc50","sinceDays":30,"since":"2026-10-20T00:00:00.000Z","candidates":5,"candidatesByCity":{"brossard":2,"salaberry-de-valleyfield":3},"processed":5,"classified":4,"written":0,"skippedManual":1,"skippedUnchanged":0,"refused":1,"failed":0,"classes":{"pertinent":2,"a_surveiller":1,"ecarte":1},"failures":[]}
+{"kind":"signal-reannotation","mode":"dry-run","pipelineRunId":"prod-reannotate-30d-run1","promptId":"v2","promptSha256":"34df2dd7da379699ed8cefcc1dac07010f5618519fbdd7eb9c33d3d77e0ddc50","sinceDays":30,"since":"2026-10-20T00:00:00.000Z","candidates":5,"candidatesByCity":{"brossard":2,"salaberry-de-valleyfield":3},"processed":5,"classified":4,"written":0,"skippedManual":1,"skippedUnchanged":0,"refused":1,"failed":0,"classes":{"pertinent":2,"a_surveiller":1,"ecarte":1},"failures":[],"fallback":{"maxDocuments":10,"concurrency":1,"documents":0,"refused":0,"peakInFlight":0}}
 EOF
 
 if FAKE_KUBECTL_STATE="$S1" KUBECTL="$TMP/bin/kubectl" GITHUB_STEP_SUMMARY="$S1/summary.md" \
@@ -116,13 +125,18 @@ if FAKE_KUBECTL_STATE="$S1" KUBECTL="$TMP/bin/kubectl" GITHUB_STEP_SUMMARY="$S1/
       and (.spec.template.spec.containers[0].command == ["/usr/bin/flock","-n","/keyring/runtime/.refresh.lock","node","dist/scripts/reannotate-signals.js","--dry-run"])
       and ((.spec.template.spec.containers[0].env | map(select(.name == "REANNOTATION_SINCE_DAYS")) | .[0].value) == "30")
       and ((.spec.template.spec.containers[0].env | map(select(.name == "PIPELINE_RUN_ID")) | .[0].value) == "prod-reannotate-30d-run1")
+      and ((.spec.template.spec.containers[0].env | map(select(.name == "REFRESH_FALLBACK_MAX_DOCUMENTS")) | length) == 1)
+      and ((.spec.template.spec.containers[0].env | map(select(.name == "REFRESH_FALLBACK_MAX_DOCUMENTS")) | .[0].value) == "10")
+      and ((.spec.template.spec.containers[0].env | map(select(.name == "REFRESH_FALLBACK_CONCURRENCY")) | length) == 1)
+      and ((.spec.template.spec.containers[0].env | map(select(.name == "REFRESH_FALLBACK_CONCURRENCY")) | .[0].value) == "1")
     ' "$S1/created-job.json" >/dev/null \
   && grep -Fq 'prod-reannotate-30d-run1' "$S1/summary.md" \
   && grep -Fq '34df2dd7da379699ed8cefcc1dac07010f5618519fbdd7eb9c33d3d77e0ddc50' "$S1/summary.md" \
+  && grep -Fq 'Plafond repli' "$S1/summary.md" \
   && grep -Fq '| `brossard` | 2 |' "$S1/summary.md" \
   && grep -Fq '| `salaberry-de-valleyfield` | 3 |' "$S1/summary.md" \
   && grep -Fq '| Refusés (priorité humaine) | 1 |' "$S1/summary.md"; then
-  ok "dry-run derives Job from radar-refresh-pv and renders per-city + traceability summary"
+  ok "dry-run derives Job from radar-refresh-pv, pins fallback cap 10/1, and renders per-city + traceability summary"
 else
   bad "dry-run happy path ($(cat "$S1/out.txt"))"
 fi
@@ -145,7 +159,7 @@ fi
 
 # 3. Refuses CronJob with REFRESH_CLASSIFY_MODE=off before creating any Job.
 S3="$TMP/s3"; mkdir -p "$S3"
-write_base_job "$S3/base-job.json" "off" "muse" "muse-wonder-1.0"
+write_base_job "$S3/base-job.json" "off" "gemini" "gemini-4-hydrogen"
 if FAKE_KUBECTL_STATE="$S3" KUBECTL="$TMP/bin/kubectl" REANNOTATION_MODE="dry-run" bash "$SCRIPT" >"$S3/out.txt" 2>&1; then
   bad "off classify mode on CronJob was accepted"
 elif [[ ! -f "$S3/created-job.json" ]] && grep -Fq "CronJob contract mismatch" "$S3/out.txt"; then
@@ -154,19 +168,30 @@ else
   bad "off mode refusal ($(cat "$S3/out.txt"))"
 fi
 
-# 4. Refuses CronJob with gemini fallback or stale gpt-6-astra before creating any Job.
+# 4. Refuses CronJob with a fallback other than gemini/gemini-4-hydrogen (former
+#    Muse Wonder, Flash) or stale gpt-6-astra before creating any Job.
 S4="$TMP/s4"; mkdir -p "$S4"
-write_base_job "$S4/base-job.json" "two-step" "gemini" "gemini-3.8-flash"
+write_base_job "$S4/base-job.json" "two-step" "muse" "muse-wonder-1.0"
 if FAKE_KUBECTL_STATE="$S4" KUBECTL="$TMP/bin/kubectl" REANNOTATION_MODE="dry-run" bash "$SCRIPT" >"$S4/out.txt" 2>&1; then
-  bad "gemini fallback on CronJob was accepted"
+  bad "muse fallback on CronJob was accepted"
 elif [[ ! -f "$S4/created-job.json" ]] && grep -Fq "CronJob contract mismatch" "$S4/out.txt"; then
-  ok "refuses CronJob with gemini fallback before creating Job"
+  ok "refuses CronJob with muse fallback before creating Job"
 else
-  bad "gemini fallback refusal ($(cat "$S4/out.txt"))"
+  bad "muse fallback refusal ($(cat "$S4/out.txt"))"
+fi
+
+S4a="$TMP/s4a"; mkdir -p "$S4a"
+write_base_job "$S4a/base-job.json" "two-step" "gemini" "gemini-3.8-flash"
+if FAKE_KUBECTL_STATE="$S4a" KUBECTL="$TMP/bin/kubectl" REANNOTATION_MODE="dry-run" bash "$SCRIPT" >"$S4a/out.txt" 2>&1; then
+  bad "gemini-3.8-flash fallback on CronJob was accepted"
+elif [[ ! -f "$S4a/created-job.json" ]] && grep -Fq "CronJob contract mismatch" "$S4a/out.txt"; then
+  ok "refuses CronJob with gemini-3.8-flash fallback before creating Job"
+else
+  bad "gemini-3.8-flash fallback refusal ($(cat "$S4a/out.txt"))"
 fi
 
 S4b="$TMP/s4b"; mkdir -p "$S4b"
-write_base_job "$S4b/base-job.json" "two-step" "muse" "muse-wonder-1.0" "gpt-6-astra"
+write_base_job "$S4b/base-job.json" "two-step" "gemini" "gemini-4-hydrogen" "gpt-6-astra"
 if FAKE_KUBECTL_STATE="$S4b" KUBECTL="$TMP/bin/kubectl" REANNOTATION_MODE="dry-run" bash "$SCRIPT" >"$S4b/out.txt" 2>&1; then
   bad "stale gpt-6-astra on CronJob was accepted"
 elif [[ ! -f "$S4b/created-job.json" ]] && grep -Fq "CronJob contract mismatch" "$S4b/out.txt"; then
@@ -174,6 +199,24 @@ elif [[ ! -f "$S4b/created-job.json" ]] && grep -Fq "CronJob contract mismatch" 
 else
   bad "stale gpt-6-astra refusal ($(cat "$S4b/out.txt"))"
 fi
+
+# 4c-4f. Refuses CronJob without REFRESH_FALLBACK_MAX_DOCUMENTS=10 and REFRESH_FALLBACK_CONCURRENCY=1.
+for spec in \
+  "s4c:__unset__:1:missing REFRESH_FALLBACK_MAX_DOCUMENTS" \
+  "s4d:50:1:uncapped REFRESH_FALLBACK_MAX_DOCUMENTS=50" \
+  "s4e:10:__unset__:missing REFRESH_FALLBACK_CONCURRENCY" \
+  "s4f:10:2:uncapped REFRESH_FALLBACK_CONCURRENCY=2"; do
+  IFS=':' read -r key max_docs conc label <<< "$spec"
+  dir="$TMP/$key"; mkdir -p "$dir"
+  write_base_job "$dir/base-job.json" "two-step" "gemini" "gemini-4-hydrogen" "gpt-6.2-astra" "$max_docs" "$conc"
+  if FAKE_KUBECTL_STATE="$dir" KUBECTL="$TMP/bin/kubectl" REANNOTATION_MODE="dry-run" bash "$SCRIPT" >"$dir/out.txt" 2>&1; then
+    bad "CronJob with ${label} was accepted"
+  elif [[ ! -f "$dir/created-job.json" ]] && grep -Fq "CronJob contract mismatch" "$dir/out.txt"; then
+    ok "refuses CronJob with ${label} before creating Job"
+  else
+    bad "${label} refusal ($(cat "$dir/out.txt"))"
+  fi
+done
 
 # 5. Refuses wrong apiserver host before creating any Job.
 S5="$TMP/s5"; mkdir -p "$S5"
@@ -198,8 +241,22 @@ if FAKE_KUBECTL_STATE="$S6" KUBECTL="$TMP/bin/kubectl" REANNOTATION_MODE="purge"
 else
   ok "invalid REANNOTATION_MODE refused"
 fi
+for bad_max in "0" "" "abc" "100001"; do
+  if FAKE_KUBECTL_STATE="$S6" KUBECTL="$TMP/bin/kubectl" REFRESH_FALLBACK_MAX_DOCUMENTS="$bad_max" bash "$SCRIPT" >"$S6/out.txt" 2>&1; then
+    bad "invalid REFRESH_FALLBACK_MAX_DOCUMENTS='${bad_max}' accepted"
+  else
+    ok "invalid REFRESH_FALLBACK_MAX_DOCUMENTS='${bad_max}' refused"
+  fi
+done
+for bad_conc in "0" "" "abc" "17"; do
+  if FAKE_KUBECTL_STATE="$S6" KUBECTL="$TMP/bin/kubectl" REFRESH_FALLBACK_CONCURRENCY="$bad_conc" bash "$SCRIPT" >"$S6/out.txt" 2>&1; then
+    bad "invalid REFRESH_FALLBACK_CONCURRENCY='${bad_conc}' accepted"
+  else
+    ok "invalid REFRESH_FALLBACK_CONCURRENCY='${bad_conc}' refused"
+  fi
+done
 
-# 7. Workflow contract checks: workflow_dispatch only, environment: production, dry-run default, v* tag guard (not main).
+# 7. Workflow contract checks: workflow_dispatch only, environment: production, dry-run default, v* tag guard (not main), fallback cap 10/1.
 RUNBOOK="$ROOT/docs/runbooks/prod-promotion.md"
 if grep -Fq 'workflow_dispatch:' "$WF" \
   && ! grep -Eq '^[[:space:]]+(push|pull_request|schedule):' "$WF" \
@@ -209,9 +266,15 @@ if grep -Fq 'workflow_dispatch:' "$WF" \
   && grep -Fq 'bash deploy/ci/require-main-ancestry.sh' "$WF" \
   && ! grep -Fq "refs/heads/main" "$WF" \
   && grep -Fq 'deploy/ci/reannotate-signals-prod.tmpl.yaml' "$WF" \
+  && grep -Fq 'REFRESH_FALLBACK_MAX_DOCUMENTS: "10"' "$WF" \
+  && grep -Fq 'REFRESH_FALLBACK_CONCURRENCY: "1"' "$WF" \
   && grep -Fq 'dist/scripts/reannotate-signals.js' "$TMPL" \
+  && grep -Fq 'REFRESH_FALLBACK_MAX_DOCUMENTS' "$TMPL" \
+  && grep -Fq '${REFRESH_FALLBACK_MAX_DOCUMENTS:-10}' "$TMPL" \
+  && grep -Fq 'REFRESH_FALLBACK_CONCURRENCY' "$TMPL" \
+  && grep -Fq '${REFRESH_FALLBACK_CONCURRENCY:-1}' "$TMPL" \
   && grep -Fq 'gh workflow run reannotate-signals-prod.yml --ref vX.Y.Z -f mode=dry-run -f since_days=30' "$RUNBOOK"; then
-  ok "workflow contract: manual-only, environment: production, dry-run default, v* tag guard (not main), runbook aligned"
+  ok "workflow contract: manual-only, environment: production, dry-run default, v* tag guard (not main), fallback cap 10/1, runbook aligned"
 else
   bad "workflow contract check failed"
 fi
