@@ -249,6 +249,8 @@ export interface RunPvRefreshOptions {
   readonly documentModels?: RefreshDocumentModels;
   readonly onModelReceipt?: (docSha: string, chunkId: string, receipt: RefreshModelReceipt) => void;
   readonly extractPdf: (bytes: Uint8Array, sourceUrl: string) => Promise<string>;
+  /** Model transcription for scanned PDFs (no text layer); see refresh-scanned-pdf. */
+  readonly transcribeScannedPdf?: (bytes: Uint8Array, sourceUrl: string) => Promise<string>;
   readonly profileHash: string;
   readonly registryHash: string;
   readonly packageVersion: string;
@@ -522,6 +524,7 @@ export async function runPvRefresh(options: RunPvRefreshOptions) {
   }
   const corpus = bindDocumentSourceIds(await materializeRefreshCorpus({ citySlug: options.citySlug,
     manifestKey, reader: options.store, extractPdf: options.extractPdf,
+    ...(options.transcribeScannedPdf ? { transcribeScannedPdf: options.transcribeScannedPdf } : {}),
     publishedAtByKey: new Map(selected.publishedAt ? [[selected.representationKey, selected.publishedAt]] : []) }),
   baseline);
   if (corpus.inputHash !== selected.inputHash) {

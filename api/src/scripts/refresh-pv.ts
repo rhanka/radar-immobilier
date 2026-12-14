@@ -42,6 +42,7 @@ import {
 import { createRefreshFallbackGate, refreshFallbackGateOptions } from "../services/graph/refresh-fallback-gate.js";
 import { createRefreshModelPolicy, refreshFailureDetail, type RefreshModel } from "../services/graph/refresh-model-policy.js";
 import { loadRefreshProfileContext } from "../services/graph/refresh-profile.js";
+import { createScannedPdfTranscriber } from "../services/graph/refresh-scanned-pdf.js";
 import { loadSinglePassPrompt } from "../services/graph/refresh-single-pass.js";
 import { refreshClassifyConfig, refreshClassifyMode } from "../services/graph/refresh-classify-config.js";
 import { RefreshRunBudget } from "../services/graph/refresh-run-budget.js";
@@ -196,6 +197,14 @@ export async function main(): Promise<void> {
       return classifyMode === "single-pass" ? runBudget!.wrap(client, signal) : client;
     },
   });
+  // Scanned PDFs (no text layer for pdftotext) are read by the same primary
+  // and fallback models, through the same routed mesh. Built lazily per
+  // attempt inside the transcriber, like the document policy's clients.
+  const transcribeScannedPdf = createScannedPdfTranscriber({ primary, fallback,
+    forceFallback: process.env.REFRESH_FORCE_FALLBACK === "1",
+    timeoutMs, signal: controller.signal,
+    createMesh: (model, signal) => createRefreshMesh({ ...common, provider: model.provider,
+      model: model.model, reasoning: { effort: model.effort as "low" }, signal }).mesh });
   let modelCalls = 0;
   let submissions = 0;
   // Calls actually SENT to a seat, refusals included. `modelCalls` counts every
@@ -299,6 +308,7 @@ export async function main(): Promise<void> {
       },
       onNote: (note, detail) => logger.info({ citySlug, ...detail }, `refresh-pv: ${note}`),
       extractPdf: async (bytes, url) => pdfToTextViaPoppler(url)(bytes, 30_000),
+      transcribeScannedPdf,
       profileHash: profileContext.profile.profile_hash,
       registryHash: canonicalHash(profileContext.registryExtraction), packageVersion: "0.18.0",
       modelPolicy: singlePassPrompt ? `${documentModels.policy}:single-pass:${singlePassPrompt.sha256}` : documentModels.policy,
