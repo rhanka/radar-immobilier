@@ -7,6 +7,7 @@
 // from the former inline program. Guard: deploy/ci/check-image-entrypoints.sh
 // parses this file and fails when a manifest runs a bundled path that is
 // not listed as an entrypoint here.
+import process from 'node:process';
 import { build } from 'esbuild';
 
 const esbuildTarget = process.argv[2];
@@ -56,7 +57,7 @@ const apiBuild = await build({
   outdir: 'api/dist', outbase: 'api/src', entryNames: '[dir]/[name]',
   logLevel: 'info',
   metafile: true,
-  plugins: [{ name: 'ext', setup(b){ b.onResolve({ filter: /^[^.\/]/ }, a => a.path.startsWith('@radar/') ? null : ({ path: a.path, external: true })); } }],
+  plugins: [{ name: 'ext', setup(b){ b.onResolve({ filter: /^[^./]/ }, a => a.path.startsWith('@radar/') ? null : ({ path: a.path, external: true })); } }],
 });
 const deny = apiBuild.metafile.outputs['api/dist/artifacts/content-deny-server.js'];
 const allowedInputs = ['api/src/artifacts/content-deny-server.ts', 'api/src/artifacts/content-deny.ts'];
