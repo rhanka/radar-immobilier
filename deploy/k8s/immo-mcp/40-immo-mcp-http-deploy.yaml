@@ -168,11 +168,13 @@ spec:
         app.kubernetes.io/component: mcp
     spec:
       serviceAccountName: radar-app
+      # uid 65532: the `service` image (radar-api) runs as the node-poppler
+      # base user; no volume is mounted on this Deployment.
       securityContext:
         runAsNonRoot: true
-        runAsUser: 1001
-        runAsGroup: 1001
-        fsGroup: 1001
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:

@@ -45,7 +45,9 @@ export API_VERSION ?= dev
 export UI_VERSION  ?= dev
 export E2E_VERSION ?= dev
 export REGISTRY ?= ghcr.io/rhanka
-export API_IMAGE ?= $(REGISTRY)/radar-api
+# Local compose builds the api `jobs` target (docker-compose.e2e.yml), so the
+# local push below targets radar-api-jobs; radar-api (`service`) is CI-only.
+export API_IMAGE ?= $(REGISTRY)/radar-api-jobs
 export UI_IMAGE ?= $(REGISTRY)/radar-ui
 
 # ── Kubernetes (radar as a sentropic app) ─────────────────────────────
@@ -729,7 +731,8 @@ object-storage-inventory-preprod-fetch: ## Fetch receipts without printing them 
 # Projects raw-sidecar fetchedAt + documentary dates onto served graph refs, no model
 # call. Preprod runs from here: RECOVERY_MODE=preview (default, read-only) | apply
 # (needs RECOVERY_CONFIRM=1). RECOVERY_ARGS adds script options/slugs (e.g. "--heal" or
-# "val-des-monts brossard"). RECOVERY_IMAGE defaults to the radar-api image served by preprod.
+# "val-des-monts brossard"). RECOVERY_IMAGE defaults to the radar-api-jobs image
+# carried by the preprod refresh CronJob (radar-refresh-pv).
 # PROD has NO Make target: it runs only through .github/workflows/run-job.yaml
 # (job=document-date-recovery, manifest deploy/k8s/41-document-date-recovery-job.yaml);
 # document-date-recovery-validate renders both manifests offline.
@@ -749,12 +752,12 @@ document-date-recovery-validate: ## Render the preprod + prod documentary-date r
 	  for spec in "$(DOCUMENT_DATE_RECOVERY_JOB)|$(DOCUMENT_DATE_RECOVERY_NAMESPACE)" "$(DOCUMENT_DATE_RECOVERY_PROD_JOB)|$(DOCUMENT_DATE_RECOVERY_PROD_NAMESPACE)"; do \
 	    manifest="$${spec%%|*}"; namespace="$${spec#*|}"; \
 	    rm -rf "$$work/render"; mkdir "$$work/render"; \
-	    sed -e "s#__IMAGE__#ghcr.io/rhanka/radar-api:validate#" -e "s#__RECOVERY_ARGS__#--apply --heal brossard#" "$$manifest" >"$$work/render/job.yaml"; \
+	    sed -e "s#__IMAGE__#ghcr.io/rhanka/radar-api-jobs:validate#" -e "s#__RECOVERY_ARGS__#--apply --heal brossard#" "$$manifest" >"$$work/render/job.yaml"; \
 	    printf "resources:\n  - job.yaml\n" >"$$work/render/kustomization.yaml"; \
 	    $(KUBECTL) kustomize "$$work/render" >"$$work/out.yaml"; \
 	    grep -q "^kind: Job$$" "$$work/out.yaml"; \
 	    grep -q "^  name: radar-document-date-recovery$$" "$$work/out.yaml"; \
-	    grep -q "image: ghcr.io/rhanka/radar-api:validate$$" "$$work/out.yaml" && \
+	    grep -q "image: ghcr.io/rhanka/radar-api-jobs:validate$$" "$$work/out.yaml" && \
 	      grep -q "recover-document-dates.js --apply --heal brossard$$" "$$work/out.yaml" || \
 	      { echo "[document-date-recovery] $$manifest lost __IMAGE__ or __RECOVERY_ARGS__"; exit 1; }; \
 	    grep -q "^  namespace: $$namespace$$" "$$work/out.yaml" || { echo "[document-date-recovery] $$manifest is not in $$namespace"; exit 1; }; \
@@ -778,8 +781,8 @@ document-date-recovery-preprod: ## Run the documentary-date recovery Job in prep
 	  server="$$( $(KUBECTL) config view --minify -o jsonpath='{.clusters[0].cluster.server}' )"; \
 	  [ "$$server" = "$(OBJECT_STORAGE_OVH_SERVER)" ] || { echo "[document-date-recovery] refused: unexpected cluster $$server"; exit 1; }; \
 	  image="$(RECOVERY_IMAGE)"; \
-	  [ -n "$$image" ] || image="$$( $(KUBECTL) -n "$$namespace" get deploy radar-api -o jsonpath='{.spec.template.spec.containers[0].image}' )"; \
-	  [[ "$$image" =~ ^ghcr\.io/rhanka/radar-api:[A-Za-z0-9._-]+$$ ]] || { echo "[document-date-recovery] refused: unexpected image $$image"; exit 1; }; \
+	  [ -n "$$image" ] || image="$$( $(KUBECTL) -n "$$namespace" get cronjob radar-refresh-pv -o jsonpath='{.spec.jobTemplate.spec.template.spec.containers[0].image}' )"; \
+	  [[ "$$image" =~ ^ghcr\.io/rhanka/radar-api-jobs(:[A-Za-z0-9._-]+|@sha256:[0-9a-f]{64})$$ ]] || { echo "[document-date-recovery] refused: unexpected image $$image (expected a radar-api-jobs tag or digest)"; exit 1; }; \
 	  args="$(RECOVERY_ARGS)"; if [ "$(RECOVERY_MODE)" = "apply" ]; then args="--apply $$args"; fi; \
 	  echo "[document-date-recovery] $(RECOVERY_MODE) in $$namespace with $$image (args: $${args:-none})"; \
 	  $(KUBECTL) -n "$$namespace" delete job "$$job" --ignore-not-found --wait=true; \
@@ -816,17 +819,17 @@ test-refresh-renders: ## Validate refresh defaults and render mutation guards wi
 	@bash deploy/k8s/refresh-cronjobs/verify-renders.test.sh
 
 MIGRATE_IMAGE ?=
-deploy-db-migrate-k8s: ## Run the one-shot DB migrator Job in the live namespace (MIGRATE_IMAGE=ghcr.io/rhanka/radar-api@sha256:<64 hex>)
+deploy-db-migrate-k8s: ## Run the one-shot DB migrator Job in the live namespace (MIGRATE_IMAGE=ghcr.io/rhanka/radar-api-jobs@sha256:<64 hex>)
 	@if [ "$(K8S_DEPLOY_CONFIRM)" != "1" ] || [ -z "$$KUBECONFIG" ]; then \
 	  echo "[deploy-db-migrate-k8s] refused: set KUBECONFIG and K8S_DEPLOY_CONFIRM=1"; \
 	  exit 1; \
 	fi
-	@printf '%s' "$(MIGRATE_IMAGE)" | grep -Eq '^ghcr\.io/rhanka/radar-api@sha256:[0-9a-f]{64}$$' || { \
-	  echo "[deploy-db-migrate-k8s] refused: MIGRATE_IMAGE must be a pinned digest (ghcr.io/rhanka/radar-api@sha256:<64 hex>), got '$(MIGRATE_IMAGE)'"; \
+	@printf '%s' "$(MIGRATE_IMAGE)" | grep -Eq '^ghcr\.io/rhanka/radar-api-jobs@sha256:[0-9a-f]{64}$$' || { \
+	  echo "[deploy-db-migrate-k8s] refused: MIGRATE_IMAGE must be a pinned digest (ghcr.io/rhanka/radar-api-jobs@sha256:<64 hex>), got '$(MIGRATE_IMAGE)'"; \
 	  exit 1; \
 	}
 	@tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; \
-	sed "s|image: ghcr.io/rhanka/radar-api.*|image: $(MIGRATE_IMAGE)|" deploy/k8s/36-db-migrate-job.yaml > "$$tmp/job.yaml"; \
+	sed "s|image: ghcr.io/rhanka/radar-api-jobs.*|image: $(MIGRATE_IMAGE)|" deploy/k8s/36-db-migrate-job.yaml > "$$tmp/job.yaml"; \
 	grep -q "image: $(MIGRATE_IMAGE)" "$$tmp/job.yaml" || { echo "[deploy-db-migrate-k8s] refused: digest pin did not apply"; exit 1; }; \
 	echo "[deploy-db-migrate-k8s] image $(MIGRATE_IMAGE) namespace $(K8S_NAMESPACE)"; \
 	$(KUBECTL) -n $(K8S_NAMESPACE) delete job radar-db-migrate --ignore-not-found; \

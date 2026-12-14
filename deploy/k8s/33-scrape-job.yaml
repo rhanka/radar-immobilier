@@ -59,7 +59,7 @@ spec:
             capabilities:
               drop:
                 - ALL
-          image: ghcr.io/rhanka/radar-api:latest
+          image: ghcr.io/rhanka/radar-api-jobs:latest
           imagePullPolicy: Always
           workingDir: /workspace/api
           command: ["sh", "/opt/scrape/run-chunks.sh", "node", "dist/scripts/worker-live.js"]

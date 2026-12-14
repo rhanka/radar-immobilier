@@ -84,7 +84,7 @@ resources:
   - ../34-refresh-pending-watchdog.yaml
 
 images:
-  - name: ghcr.io/rhanka/radar-api
+  - name: ghcr.io/rhanka/radar-api-jobs
     newTag: PINNED-BY-CI-AT-RELEASE-DO-NOT-APPLY-UNEDITED
 
 patches:
