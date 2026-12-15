@@ -77,6 +77,11 @@ jobs:
 
       - name: Install kubectl
         uses: azure/setup-kubectl@v4
+        with:
+          # Pinned like the other workflows: with `latest`, a failed
+          # stable-version lookup (GetStableVersionFailed) silently falls
+          # back to an old kubectl whose kustomize rejects `labels:`.
+          version: v1.31.0
 
       - name: Validate K8s manifests (radar as a sentropic app, offline render)
         run: make k8s-validate ENV=ci
