@@ -11,6 +11,12 @@ services:
     # UIDFIX-EX1: run as the host user so bind-mounted outputs stay
     # host-owned (Sentropic PRs #973/#987 pattern).
     user: "${UID:-1000}:${GID:-1000}"
+    # Kiri AppArmor refuses kill() from a non-root PID 1 to another
+    # process: vitest pool=forks teardown (and tests signalling their
+    # own children) dies with kill EACCES. A docker-init PID 1 fixes
+    # it without extra privilege — keep pool=forks, no unconfined
+    # AppArmor, no root user. Dev/test only; k8s manifests unaffected.
+    init: true
     # UIDFIX-EX1: poppler-utils baked in (api/Dockerfile.dev); the
     # entrypoint apt-get fallback needs root and no longer applies.
     build:
