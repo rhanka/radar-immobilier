@@ -30,6 +30,12 @@ services:
     # UIDFIX-EX1: run as the host user so bind-mounted outputs stay
     # host-owned (Sentropic PRs #973/#987 pattern).
     user: "${UID:-1000}:${GID:-1000}"
+    # init:true: test-ui runs vitest in this api service through
+    # COMPOSE_RUN_API_NODEPS (dev file set). On kiri a docker-init
+    # PID 1 avoids kill EACCES from the non-root vitest parent to its
+    # forks workers (see docker-compose.test.yml); harmless for the
+    # long-running dev server.
+    init: true
     # UIDFIX-EX1: poppler-utils baked in (api/Dockerfile.dev); the
     # entrypoint apt-get fallback needs root and no longer applies.
     build:
