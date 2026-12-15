@@ -94,6 +94,13 @@ down: ## Stop and remove the current compose stack
 .PHONY: clean
 clean: ## Stop the stack and remove volumes for the current ENV
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_DEV) down -v
+# Test stacks (ENV=test-*) declare their node_modules volumes only in
+# docker-compose.test.yml, so a dev-files-only `down -v` leaks them.
+# For test ENVs, also run the test-files `down -v` so both volume sets
+# are removed. Other ENVs keep the single dev-files `down -v` unchanged.
+ifneq (,$(filter test-%,$(ENV)))
+	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) down -v
+endif
 
 .PHONY: ps
 ps: ## Show services of the current ENV
@@ -230,13 +237,19 @@ smoke-ui-mjs-mime: ## Fail if nginx serves the pdf.js worker (.mjs) with a non-J
 
 # The test stack uses its own node_modules volumes (isolated from dev), so
 # it installs deps itself via `npm ci` before migrating and running tests.
+# Vitest pool, forwarded as `--pool=$(VITEST_POOL)` by test/test-api/test-ui.
+# Default `forks` keeps the historical behaviour unchanged. Kiri's
+# container runtime refuses kill() between processes of a container, so
+# the forks pool crashes at teardown there (kill EACCES); on kiri run
+# `make test VITEST_POOL=threads ENV=test-...` instead.
+VITEST_POOL ?= forks
 .PHONY: test
 test: chown-test-node-modules ## Run unit + integration tests (boots postgres + minio)
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) up -d postgres minio
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) run --rm -T api sh -c "\
 	  npm ci && \
 	  npm run db:migrate --workspace=api && \
-	  npm run test --workspaces --if-present"
+	  npm run test --workspaces --if-present -- --pool=$(VITEST_POOL)"
 
 .PHONY: test-api
 test-api: chown-test-node-modules ## Run API tests (SCOPE=<file> for scoped runs)
@@ -244,11 +257,11 @@ test-api: chown-test-node-modules ## Run API tests (SCOPE=<file> for scoped runs
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) run --rm -T api sh -c "\
 	  npm ci && \
 	  npm run db:migrate --workspace=api && \
-	  npm run test --workspace=api $(if $(SCOPE),-- $(SCOPE),)"
+	  npm run test --workspace=api -- --pool=$(VITEST_POOL) $(SCOPE)"
 
 .PHONY: test-ui
 test-ui: chown-dev-node-modules ## Run UI unit tests (SCOPE=<file> for scoped runs)
-	$(COMPOSE_RUN_API_NODEPS) npm run test --workspace=ui $(if $(SCOPE),-- $(SCOPE),)
+	$(COMPOSE_RUN_API_NODEPS) npm run test --workspace=ui -- --pool=$(VITEST_POOL) $(SCOPE)
 
 .PHONY: test-immo-mcp
 test-immo-mcp: chown-test-node-modules ## Run isolated MCP tests (SCOPE=<file>, excludes service E2E)
