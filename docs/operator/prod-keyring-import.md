@@ -7,7 +7,8 @@ the production `radar-refresh-keyring` PVC (`namespace: radar-immobilier`).
 OAuth seat credentials cannot live in GitHub or flow through automated CI/CD.
 This operator path is declared under `operatorPaths` in
 `deploy/ci/prod-cd-paths.json` and audited in
-`docs/operator/manual-operations-log.md`.
+`docs/operator/manual-operations-log.md.sealed` (see
+[`docs/operator/manual-operations-log-procedure.md`](./manual-operations-log-procedure.md)).
 
 ## Prerequisites
 
@@ -196,9 +197,10 @@ make -f deploy/k8s/refresh-cronjobs/refresh-018.mk run-keyring-import-prod \
 `refresh-pv: model receipt` shows `gpt-6.2-astra` with status `completed`.
 Failed receipts carry `failureDetail` (v1.2.38+).
 
-## Mandatory entry template for `docs/operator/manual-operations-log.md`
+## Mandatory entry template for `docs/operator/manual-operations-log.md.sealed`
 
-Append an entry on the same day after running Step 3:
+Append an entry on the same day after running Step 3 following
+[`docs/operator/manual-operations-log-procedure.md`](./manual-operations-log-procedure.md):
 
 ```markdown
 ### YYYY-MM-DD — Production refresh keyring import (`<transport>`)
