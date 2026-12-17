@@ -140,7 +140,7 @@ describe("OSM relay upstream", () => {
     const control = stubFetch(() => response(200, { "content-type": "image/png" }, PNG));
     const { app } = osmApp(control);
     await app.request(OSM_TILE, { headers: {
-      cookie: "session=abc", authorization: "Bearer [REDACTED]", referer: "https://x.example/",
+      cookie: "session=abc", authorization: "Bearer test-token", referer: "https://x.example/",
       "x-forwarded-for": "203.0.113.7", "x-real-ip": "203.0.113.7" } });
     const sent = control.lastHeaders()[0]!;
     expect(sent["user-agent"]).toContain("immo-tile-proxy/1");
