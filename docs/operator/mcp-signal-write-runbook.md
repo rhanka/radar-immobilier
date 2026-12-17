@@ -35,7 +35,8 @@ activation overlay `deploy/overlays/prod-signal-write` (step 5).
 
 > **Mandatory logging**: every manual production step below (role/grants SQL,
 > Secret creation or rotation, and prod overlay apply) MUST be appended to
-> [`docs/operator/manual-operations-log.md`](./manual-operations-log.md) with
+> `docs/operator/manual-operations-log.md.sealed` (following
+> [`docs/operator/manual-operations-log-procedure.md`](./manual-operations-log-procedure.md)) with
 > role, UTC timestamp, scope, redacted command, diff summary, Product Owner GO
 > reference, and planned CD return — never log Secret values or URIs.
 

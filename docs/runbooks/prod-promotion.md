@@ -16,7 +16,8 @@ and enforced by `deploy/ci/check-prod-cd-paths.mjs`).
 - Break-glass exception: requires explicit Product Owner GO beforehand,
   read-only `kubectl diff` before applying, zero Secret leaks, and same-day
   recording with the planned CD return in
-  `docs/operator/manual-operations-log.md`.
+  `docs/operator/manual-operations-log.md.sealed` (see
+  [`docs/operator/manual-operations-log-procedure.md`](../operator/manual-operations-log-procedure.md)).
 
 ## Owner prerequisites (once)
 
@@ -124,7 +125,8 @@ gh workflow run reannotate-signals-prod.yml --ref vX.Y.Z -f mode=apply -f since_
 ## Manual operations log
 
 Any break-glass or out-of-band manual production mutation MUST be recorded the
-same day in [`docs/operator/manual-operations-log.md`](../operator/manual-operations-log.md)
+same day in `docs/operator/manual-operations-log.md.sealed` (following
+[`docs/operator/manual-operations-log-procedure.md`](../operator/manual-operations-log-procedure.md))
 with: **who** (role), **when (UTC)**, **what** (namespace + resources),
 **command** (secrets redacted), **diff summary**, **Product Owner GO
 reference**, and **planned CD return** (workflow + arming variable). Never
