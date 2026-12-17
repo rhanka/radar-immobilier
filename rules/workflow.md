@@ -57,7 +57,7 @@ tags: [workflow]
 
 - No manual `kubectl apply` / `kubectl patch` in production (`radar-immobilier`) outside a declared GitHub Actions CD path.
 - Any new production manifest added under `deploy/` MUST map to an active workflow in `deploy/ci/prod-cd-paths.json` (verified in CI by `deploy/ci/check-prod-cd-paths.mjs`).
-- Break-glass actions with Product Owner GO must be recorded in `docs/operator/manual-operations-log.md` with a planned CD return (see `docs/runbooks/prod-promotion.md`).
+- Break-glass actions with Product Owner GO must be recorded in `docs/operator/manual-operations-log.md.sealed` following `docs/operator/manual-operations-log-procedure.md`, with a planned CD return (see `docs/runbooks/prod-promotion.md`).
 
 ## Cross-repo work
 
