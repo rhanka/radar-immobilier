@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Seal / unseal client reference data committed to this public repository.
-// AES-256-GCM, key = base64 32 bytes read from $REFERENCE_C_KEY or the repo-root .env
-// (the repository that contains this script, whatever the caller's working directory).
+// Seal / unseal sensitive files committed to this public repository.
+// AES-256-GCM, key = base64 32 bytes read from $<KEY_VAR> (default: REFERENCE_C_KEY) or
+// the repo-root .env (the repository that contains this script, whatever the caller's cwd).
 // File format: "REFC1" | iv (12) | tag (16) | ciphertext.
 //
-//   node scripts/reference-seal.mjs seal   <plain>... --out <dir>
-//   node scripts/reference-seal.mjs unseal <file.sealed>... --out <dir>
+//   node scripts/reference-seal.mjs seal   <plain>... --out <dir> [--key-var <NAME>]
+//   node scripts/reference-seal.mjs unseal <file.sealed>... --out <dir> [--key-var <NAME>]
 //
 // Output files are created exclusively (flag 'wx'): an existing file or symlink at the
 // target path is refused, never overwritten or followed. Unseal writes plaintext in mode
@@ -22,15 +22,21 @@ import { fileURLToPath } from 'node:url';
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 
 const MAGIC = Buffer.from('REFC1');
-const KEY_VAR = 'REFERENCE_C_KEY';
+const DEFAULT_KEY_VAR = 'REFERENCE_C_KEY';
+const KEY_VAR_RE = /^[A-Z][A-Z0-9_]*$/;
 
 function fail(message, code = 1) {
   console.error(`reference-seal: ${message}`);
   process.exit(code);
 }
 
-function loadKey() {
-  let value = process.env[KEY_VAR];
+function usage() {
+  console.error('usage: reference-seal.mjs seal|unseal <files>... --out <dir> [--key-var <NAME>]');
+  process.exit(2);
+}
+
+function loadKey(keyVar) {
+  let value = process.env[keyVar];
   if (!value) {
     // Bind discovery to the repository containing this script; ignore inherited Git overrides.
     const env = { ...process.env };
@@ -42,13 +48,13 @@ function loadKey() {
     }).trim();
     const envPath = join(dirname(root), '.env');
     if (existsSync(envPath)) {
-      const line = readFileSync(envPath, 'utf8').split('\n').find((l) => l.startsWith(`${KEY_VAR}=`));
-      if (line) value = line.slice(KEY_VAR.length + 1).trim();
+      const line = readFileSync(envPath, 'utf8').split('\n').find((l) => l.startsWith(`${keyVar}=`));
+      if (line) value = line.slice(keyVar.length + 1).trim();
     }
   }
-  if (!value) throw new Error(`${KEY_VAR} not found (environment or repo-root .env)`);
+  if (!value) throw new Error(`${keyVar} not found (environment or repo-root .env)`);
   const key = Buffer.from(value, 'base64');
-  if (key.length !== 32) throw new Error(`${KEY_VAR} must decode to 32 bytes`);
+  if (key.length !== 32) throw new Error(`${keyVar} must decode to 32 bytes`);
   return key;
 }
 
@@ -94,13 +100,37 @@ function preparePrivateDir(dir) {
 }
 
 const [mode, ...rest] = process.argv.slice(2);
-const outIdx = rest.indexOf('--out');
-const files = outIdx < 0 ? rest : rest.filter((_, i) => i !== outIdx && i !== outIdx + 1);
-if (!['seal', 'unseal'].includes(mode) || outIdx < 0 || !rest[outIdx + 1] || files.length === 0) {
-  console.error('usage: reference-seal.mjs seal|unseal <files>... --out <dir>');
-  process.exit(2);
+if (!['seal', 'unseal'].includes(mode)) usage();
+
+let outDirArg;
+let keyVarArg;
+const files = [];
+for (let i = 0; i < rest.length; i++) {
+  const arg = rest[i];
+  if (arg === '--out') {
+    if (outDirArg !== undefined || i + 1 >= rest.length) usage();
+    outDirArg = rest[++i];
+  } else if (arg === '--key-var') {
+    if (keyVarArg !== undefined || i + 1 >= rest.length) usage();
+    keyVarArg = rest[++i];
+  } else if (arg.startsWith('--key-var=')) {
+    if (keyVarArg !== undefined) usage();
+    keyVarArg = arg.slice('--key-var='.length);
+  } else if (arg.startsWith('--')) {
+    usage();
+  } else {
+    files.push(arg);
+  }
 }
-const outDir = resolve(rest[outIdx + 1]);
+
+if (!outDirArg || files.length === 0) usage();
+
+const keyVar = keyVarArg === undefined ? DEFAULT_KEY_VAR : keyVarArg;
+if (!KEY_VAR_RE.test(keyVar)) {
+  fail(`invalid --key-var '${keyVar}': must match ${KEY_VAR_RE}`, 2);
+}
+
+const outDir = resolve(outDirArg);
 const targets = files.map((file) =>
   join(outDir, mode === 'seal' ? `${basename(file)}.sealed` : basename(file).replace(/\.sealed$/, '')),
 );
@@ -116,7 +146,7 @@ if (existing.length > 0) {
   fail(`refusing to overwrite existing output (delete it first): ${existing.join(', ')}`);
 }
 
-const key = loadKey();
+const key = loadKey(keyVar);
 files.forEach((file, i) => {
   const input = readFileSync(file);
   const target = targets[i];

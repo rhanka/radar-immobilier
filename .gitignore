@@ -82,3 +82,6 @@ docs/spec/input/walkthrough/*.mp3
 
 # Per-branch harness plan (working doc, read locally by 'harness verify' — not tracked to avoid merge conflicts)
 BRANCH.md
+
+# Plaintext production manual operations log (committed encrypted only as .sealed)
+docs/operator/manual-operations-log.md

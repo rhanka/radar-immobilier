@@ -83,7 +83,7 @@
       "entrypoint": "deploy/k8s/refresh-cronjobs/refresh-018.mk",
       "entrypointRef": "run-keyring-import-prod",
       "doc": "docs/operator/prod-keyring-import.md",
-      "reason": "OAuth seat credentials stay outside GitHub/CD; operator imports into prod PVC via guarded ephemeral Job and logs in docs/operator/manual-operations-log.md"
+      "reason": "OAuth seat credentials stay outside GitHub/CD; operator imports into prod PVC via guarded ephemeral Job and logs in docs/operator/manual-operations-log.md.sealed (see docs/operator/manual-operations-log-procedure.md)"
     }
   ],
   "legacyExempt": [
