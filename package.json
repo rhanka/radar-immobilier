@@ -27,7 +27,7 @@
     "@sentropic/artifacts": "$@sentropic/artifacts",
     "@sentropic/mcp-platform": "$@sentropic/mcp-platform",
     "svelte": "^5.0.0",
-    "vite": "^6.4.4",
+    "vite": "^6.4.6",
     "dompurify": "3.5.1",
     "@sentropic/geo-map-engine": {
       "@sentropic/geo-core": "0.6.1"
