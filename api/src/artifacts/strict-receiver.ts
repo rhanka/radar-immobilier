@@ -7,8 +7,13 @@
 //   1. route profile — which requests may carry a delegated token;
 //   2. activation — enforcement starts only after an A2 receipt match;
 //   3. recovery — only a strict, exchange-capable target may replace it.
-import type { AuthConfig, StrictReceiverConfig } from "../config.js";
+import {
+  STRICT_RECEIVER_DOCUMENTS_REQUIRED_SCOPE,
+  type AuthConfig,
+  type StrictReceiverConfig,
+} from "../config.js";
 import { decodeMcpSignalSearch, MCP_SIGNAL_SEARCH_PATH } from "../routes/mcp-signal-search.js";
+import { decodeMcpDocumentList, MCP_DOCUMENT_LIST_PATH } from "../routes/mcp-document-list.js";
 
 /** The candidate authorizes only the reserved read-search contract. */
 export function isStrictSearchRequest(
@@ -17,6 +22,34 @@ export function isStrictSearchRequest(
   if (method !== "GET" || rawPath !== MCP_SIGNAL_SEARCH_PATH) return false;
   if (accept?.toLowerCase().includes("text/event-stream")) return false;
   try { decodeMcpSignalSearch(query); return true; } catch { return false; }
+}
+
+/** The candidate authorizes only the reserved document-list contract. */
+export function isStrictDocumentsRequest(
+  method: string, rawPath: string, query: URLSearchParams, accept?: string,
+): boolean {
+  if (method !== "GET" || rawPath !== MCP_DOCUMENT_LIST_PATH) return false;
+  if (accept?.toLowerCase().includes("text/event-stream")) return false;
+  try { decodeMcpDocumentList(query); return true; } catch { return false; }
+}
+
+/**
+ * Delegated scope a strict-receiver request must carry for its route, or null
+ * when the request is outside the enabled receiver profiles. The signals path
+ * keeps exactly the configured `strict.requiredScope`; the documents path
+ * opens only when its own qualification exists (`documentsQualified`), so a
+ * signals-only receipt never arms it. A documents token never satisfies the
+ * signals path and the reverse.
+ */
+export function strictRequiredScopeForRequest(
+  strict: { requiredScope: string; documentsQualified?: boolean | undefined },
+  method: string, rawPath: string, query: URLSearchParams, accept?: string,
+): string | null {
+  if (isStrictSearchRequest(method, rawPath, query, accept)) return strict.requiredScope;
+  if (strict.documentsQualified === true && isStrictDocumentsRequest(method, rawPath, query, accept)) {
+    return STRICT_RECEIVER_DOCUMENTS_REQUIRED_SCOPE;
+  }
+  return null;
 }
 
 /**
@@ -92,6 +125,7 @@ export function strictReceiverTestConfig(
     armingRequested?: boolean;
     apiAudience?: string;
     environment?: string;
+    documentsQualified?: boolean;
   } = {},
 ): StrictReceiverConfig {
   const apiAudience = overrides.apiAudience ?? "https://immo.example.test";
@@ -105,6 +139,7 @@ export function strictReceiverTestConfig(
     workloadSub: "immo-mcp-workload",
     workloadClientId: "immo-mcp-workload",
     requiredScope: "immo:search",
+    documentsQualified: overrides.documentsQualified ?? false,
     maxLifetimeS: 300,
     environment: overrides.environment ?? "test",
   };

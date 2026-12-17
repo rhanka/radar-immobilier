@@ -105,6 +105,57 @@ describe("resolveExchangedCallContext", () => {
     expect(synthetic).toEqual({});
   });
 
+  it("throws before any exchange when immo:documents:read is missing for list_documents", async () => {
+    const fixture = await createIsolatedExchangeFixture();
+    const ctx = captureInvocationContext(seeds(["immo:read", "immo:search"]));
+    bindExchangeInput(ctx, buildExchangeInput({
+      subjectToken: "subject-1",
+      subjectSub: "user-1",
+      subjectExp: Math.floor(Date.now() / 1000) + 300,
+      subjectScopes: ["immo:read", "immo:search"],
+      issuer: fixture.config.issuer,
+      membership: "radar:default",
+    }));
+    let calls = 0;
+    const deps = exchangeDepsFor(fixture, {
+      fetchImpl: (async () => { calls += 1; throw new Error("must not exchange"); }) as unknown as typeof fetch,
+    });
+    await expect(runWithExchangeDeps(deps, () => resolveExchangedCallContext(ctx, "list_documents"))).rejects.toThrow(/scope_denied:immo:documents:read/);
+    expect(calls).toBe(0);
+  });
+
+  it("exchanges a documents-scoped token cached separately from search", async () => {
+    const fixture = await createIsolatedExchangeFixture();
+    const subject = await signSubjectToken(fixture.subjectPrivateKey, { jti: "s-docs" });
+    const ctx = captureInvocationContext(seeds(TEST_SCOPES.split(" ")));
+    bindExchangeInput(ctx, buildExchangeInput({
+      subjectToken: subject,
+      subjectSub: "user-1",
+      subjectExp: Math.floor(Date.now() / 1000) + 300,
+      subjectScopes: TEST_SCOPES.split(" "),
+      subjectJti: "s-docs",
+      issuer: fixture.config.issuer,
+      membership: "radar:default",
+    }));
+    let calls = 0;
+    const counting = exchangeDepsFor(fixture, {
+      fetchImpl: (async (input: unknown, init?: RequestInit) => {
+        calls += 1;
+        return fixture.fetchImpl(input as never, init);
+      }) as unknown as typeof fetch,
+    });
+    const first = await runWithExchangeDeps(counting, () => resolveExchangedCallContext(ctx, "list_documents"));
+    const second = await runWithExchangeDeps(counting, () => resolveExchangedCallContext(ctx, "list_documents"));
+    expect(first.accessToken).toBeTruthy();
+    expect(second.accessToken).toBe(first.accessToken);
+    expect(first.accessToken).not.toBe(subject);
+    expect(calls).toBe(1);
+    const search = await runWithExchangeDeps(counting, () => resolveExchangedCallContext(ctx, "search_signals"));
+    expect(search.accessToken).toBeTruthy();
+    expect(search.accessToken).not.toBe(first.accessToken);
+    expect(calls).toBe(2);
+  });
+
   it("exchanges once per subject and caches within the deadline", async () => {
     const fixture = await createIsolatedExchangeFixture();
     const subject = await signSubjectToken(fixture.subjectPrivateKey, { jti: "s-1" });

@@ -28,6 +28,8 @@ export const EXCHANGE_MAX_INFLIGHT = 32;
 export const EXCHANGE_MAX_RESPONSE_BYTES = 16 * 1024;
 /** Delegated scope for the protected egress (only `search_signals`). */
 export const EXCHANGE_REQUIRED_SCOPE = "immo:search";
+/** Delegated scope for the document-list egress (`list_documents`). */
+export const EXCHANGE_DOCUMENTS_REQUIRED_SCOPE = "immo:documents:read";
 /** Default policy revision recorded in the cache key. */
 export const EXCHANGE_DEFAULT_POLICY_REVISION = "a2base-search-v1";
 

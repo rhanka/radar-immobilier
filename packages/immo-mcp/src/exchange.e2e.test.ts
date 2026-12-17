@@ -62,7 +62,7 @@ it("exchanges over HTTP across isolated issuer, MCP and synthetic receiver witho
     for (const [name, args] of [
       ["search_lots", { city: "longueuil" }], ["get_lot_card", { city: "longueuil", no_lot: "synthetic" }],
       ["get_opportunity_dossier", { city: "longueuil", opportunityId: "synthetic" }],
-      ["list_documents", {}], ["read_document_excerpt", { documentId: "synthetic" }],
+      ["read_document_excerpt", { documentId: "synthetic" }],
     ] as const) {
       const result = await (await call(name, args)).json();
       expect(JSON.stringify(result)).toContain("not_wired");
