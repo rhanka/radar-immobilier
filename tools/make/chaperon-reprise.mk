@@ -10,6 +10,7 @@ export GID ?= $(shell id -g)
 COMPOSE := docker compose -f docker-compose.yml -f docker-compose.test.yml
 RUN_TESTS := npm ci --ignore-scripts && npm run db:migrate --workspace=api \
   && node --test scripts/chaperon-reprise.test.mjs \
+  && node --test scripts/reference-seal.test.mjs \
   && npm run test --workspace=api -- tests/integration/chaperon-reprise-apply.spec.ts --maxWorkers=1
 
 .PHONY: test
