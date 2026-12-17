@@ -103,3 +103,26 @@ See also [docs/runbooks/prod-promotion.md](../runbooks/prod-promotion.md) and
 - **Diff summary**: Import result `{"status":"imported","transport":"muse","account":"acct-0d955d8a68","replaced":[],"accounts":6}`. Zero residual remote objects (`kubectl -n radar-immobilier get ... --ignore-not-found` empty). Local render removed.
 - **Owner GO (reference)**: Product Owner GO — objective (b), Muse fallback for classification C in production, with enrollment and import executed by `i-cond`; PR `#1143` (two-step mode, `muse` fallback for C).
 - **Planned CD return**: N/A — an OAuth seat does not transit through CI. Operator path declared in `operatorPaths` (`deploy/ci/prod-cd-paths.json`), runbook `docs/operator/prod-keyring-import.md`.
+
+### 2026-12-16 — Production refresh keyring import (`cloud-code`, `acct-5c08d3daa0`)
+
+- **Who**: Cluster operator (`i-cond`, `radar-immobilier` conductor session).
+- **When (UTC)**: Cloud Code enrollment `2026-12-16` around `23:5xZ` (owner Google account, consent driven in the owner's browser on the owner's explicit instruction); production import `2026-12-16T23:58Z`, right after the `23:00Z` refresh pass ended.
+- **Why**: The previous `cloud-code` seat expired on `2026-12-02T18:02Z`. Since then the `gemini-3.8-flash` verification and the `gemini-4-hydrogen` fallback had no route (`no-route`, `reauth-required`). When the Codex primary hit HTTP 429 on `2026-12-16T11:40Z`, extraction halted (`fallback-no-route`) and the `11:00Z`, `17:00Z` and `23:00Z` passes failed (FailJob, 0 published, documents deferred, none abandoned).
+- **What**: Production, namespace `radar-immobilier`, `PVC/radar-refresh-keyring`. Added `cloud-code` account `acct-5c08d3daa0` (provider `gemini`). The expired seat is kept; the router ranks a usable seat before a `reauth-required` one. Ephemeral objects created then deleted: Job, Secret and ConfigMap `radar-refresh-keyring-account-import` / `radar-refresh-keyring-import-script`.
+- **Command**:
+  ```bash
+  make -f deploy/k8s/refresh-cronjobs/refresh-018.mk enroll-cloud-code \
+    LOCAL_IMAGE=ghcr.io/rhanka/radar-api-jobs@sha256:414a3d30... \
+    KEYRING_SOURCE_DIR=<redacted> CLOUD_CODE_OWNER_SCOPE_REF=<read-from-prod-secret-without-echo> \
+    ENV=test-refresh-018
+  make -f deploy/k8s/refresh-cronjobs/refresh-018.mk import-keyring-account-prod \
+    IMPORT_TRANSPORT=cloud-code IMPORT_IMAGE_REF=ghcr.io/rhanka/radar-api-jobs@sha256:414a3d30... \
+    IMPORT_SOURCE_DIR=<redacted> IMPORT_RENDER_OUT=<tmp>/import-cc-prod.yaml ENV=prod
+  make -f deploy/k8s/refresh-cronjobs/refresh-018.mk run-keyring-import-prod \
+    KUBECONFIG=<redacted> IMPORT_RENDER_OUT=<tmp>/import-cc-prod.yaml PROD_CONFIRM=1 ENV=prod
+  ```
+  The enrollment container mounted a copy of `pkce.js` with a 45-minute OAuth callback wait instead of the 5-minute default (the facade does not forward a timeout); no repository file changed.
+- **Diff summary**: Import result `{"status":"imported","transport":"cloud-code","account":"acct-5c08d3daa0","replaced":[],"priority":null,"kept":1,"accounts":9}`. Cleanup guard confirmed prod identity and deleted the three import objects; local render removed.
+- **Owner GO (reference)**: Product Owner GO on 2026-12-16 for the production keyring (cloud-code re-authentication), then explicit instruction to drive the Google consent in the owner's browser.
+- **Planned CD return**: N/A — an OAuth seat does not transit through CI. Operator path declared in `operatorPaths` (`deploy/ci/prod-cd-paths.json`), runbook `docs/operator/prod-keyring-import.md`.
