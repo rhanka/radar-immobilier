@@ -66,6 +66,9 @@ jobs:
           node deploy/ci/check-prod-cd-paths.mjs
           node --test deploy/ci/check-prod-cd-paths.test.mjs
 
+      - name: Validate reference-seal CLI (--key-var and AES-256-GCM round trip)
+        run: node --test scripts/reference-seal.test.mjs
+
       - name: Validate compose files
         run: |
           docker compose -f docker-compose.yml -f docker-compose.dev.yml config -q
