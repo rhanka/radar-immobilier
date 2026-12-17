@@ -52,7 +52,9 @@ describe("filter.* mapping exhaustiveness", () => {
 });
 
 describe("geoFiltersToSignalFilter translator", () => {
-  const NOW = Date.UTC(2026, 9, 9, 12, 0, 0);
+  // Local instants: the picker and the URL civil dates both speak the host's
+  // civil dates, so a `Date.UTC` fixture would only hold on a UTC host.
+  const NOW = new Date(2026, 9, 9, 12, 0, 0).getTime();
 
   it("should translate the product-default snapshot to the opening contract", () => {
     const filter = geoFiltersToSignalFilter(defaultGeoFilters(NOW), NOW);
@@ -85,7 +87,7 @@ describe("geoFiltersToSignalFilter translator", () => {
   it("should select the scrap clock for acquisition only on an absolute period", () => {
     const absolute = {
       ...defaultGeoFilters(NOW),
-      timeRange: { mode: "absolute" as const, from: Date.UTC(2026, 0, 15), to: Date.UTC(2026, 1, 15) },
+      timeRange: { mode: "absolute" as const, from: new Date(2026, 0, 15).getTime(), to: new Date(2026, 1, 15).getTime() },
       dateBasis: "scrap" as const,
     };
     const scrap = geoFiltersToSignalFilter(absolute, NOW);
@@ -104,7 +106,7 @@ describe("geoFiltersToSignalFilter translator", () => {
   it("should round-trip through the URL grammar without inventing spellings", () => {
     const state = {
       ...defaultGeoFilters(NOW),
-      timeRange: { mode: "absolute" as const, from: Date.UTC(2026, 0, 15), to: Date.UTC(2026, 1, 15) },
+      timeRange: { mode: "absolute" as const, from: new Date(2026, 0, 15).getTime(), to: new Date(2026, 1, 15).getTime() },
       dateBasis: "scrap" as const,
     };
     const written = writeGeoFilters(state);
