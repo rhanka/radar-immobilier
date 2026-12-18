@@ -17,6 +17,7 @@
 // Never prints tokens, envelopes, keys, or any secret value.
 
 import { randomBytes } from "node:crypto";
+import { rmSync } from "node:fs";
 import { chmod, lstat, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -117,15 +118,6 @@ async function selectAccountForExtract({ source, transport, accountId }) {
   };
 }
 
-export async function extractAccount({ source, target, transport, accountId }) {
-  const selected = await selectAccountForExtract({ source, transport, accountId });
-  await target.setSecret(recordKey(selected.accountId, "envelope"), selected.envelope);
-  if (selected.owner) await target.setSecret(recordKey(selected.accountId, "owner"), selected.owner);
-  await target.setSecret(recordKey(selected.accountId, "public"), selected.publicRecord);
-  await target.setSecret(ACCOUNT_INDEX_KEY, JSON.stringify([selected.accountId]));
-  return { status: "extracted", account: selected.summary };
-}
-
 export async function extractAccountToDirectory({ sourceDir, outDir, transport, accountId, KeyringClass }) {
   if (!outDir) throw new Error("output directory is required");
   try {
@@ -149,6 +141,19 @@ export async function extractAccountToDirectory({ sourceDir, outDir, transport, 
 
   let incomplete = true;
   const freshKey = randomBytes(32);
+  const onSignal = (signal) => {
+    freshKey.fill(0);
+    if (incomplete) {
+      try {
+        rmSync(outDir, { recursive: true, force: true });
+      } catch {
+        // Best-effort cleanup of a partial extraction on termination signal.
+      }
+    }
+    process.exit(signal === "SIGINT" ? 130 : 143);
+  };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
   try {
     await chmod(outDir, 0o700);
     const keyPath = join(outDir, ".key");
@@ -171,6 +176,8 @@ export async function extractAccountToDirectory({ sourceDir, outDir, transport, 
     incomplete = false;
     return { status: "extracted", account: selected.summary };
   } finally {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
     freshKey.fill(0);
     if (incomplete) {
       await rm(outDir, { recursive: true, force: true }).catch(() => {});

@@ -7,8 +7,9 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 MK="$HERE/refresh-018.mk"
 ROOT="$(cd "$HERE/../../.." && pwd -P)"
-PASS=0 FAIL=0
+PASS=0 SKIP=0 FAIL=0
 ok() { PASS=$((PASS + 1)); echo "ok: $1"; }
+skip() { SKIP=$((SKIP + 1)); echo "skip: $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "FAIL: $1" >&2; }
 
 # Pick a temp root outside the repo that is visible to the active Docker
@@ -60,6 +61,12 @@ out="$(run_ext LOCAL_IMAGE=fixture KEYRING_SOURCE_DIR="$T/guard-src" EXTRACT_TRA
 [ $? -ne 0 ] && grep -Fq "EXTRACT_TRANSPORT must be codex, cloud-code or muse" <<<"$out" \
   && ok "extract refuses unsupported transport" || bad "extract refuses unsupported transport"
 
+for bad_id in "bad/id" "bad id" "bad;id"; do
+  out="$(run_ext LOCAL_IMAGE=fixture KEYRING_SOURCE_DIR="$T/guard-src" EXTRACT_TRANSPORT=cloud-code EXTRACT_ACCOUNT_ID="$bad_id" EXTRACT_OUT="$T/out-parent/x")"
+  [ $? -ne 0 ] && grep -Fq "EXTRACT_ACCOUNT_ID must match" <<<"$out" \
+    && ok "extract refuses invalid EXTRACT_ACCOUNT_ID ($bad_id)" || bad "extract accepted invalid EXTRACT_ACCOUNT_ID ($bad_id: $out)"
+done
+
 out="$(run_ext LOCAL_IMAGE=fixture KEYRING_SOURCE_DIR="$T/guard-src" EXTRACT_TRANSPORT=cloud-code)"
 [ $? -ne 0 ] && grep -Fq "EXTRACT_OUT is required" <<<"$out" \
   && ok "extract refuses missing EXTRACT_OUT" || bad "extract refuses missing EXTRACT_OUT"
@@ -91,7 +98,7 @@ out="$(run_ext LOCAL_IMAGE=fixture KEYRING_SOURCE_DIR="$T/guard-src" EXTRACT_TRA
 
 joined() { printf '%s' "$1" | tr '\n' ' '; }
 dry_list="$(make --no-print-directory -n -f "$MK" keyring-list-accounts LOCAL_IMAGE=fixture KEYRING_SOURCE_DIR="$T/guard-src" 2>&1)"
-dry_ext="$(make --no-print-directory -n -f "$MK" keyring-extract-account LOCAL_IMAGE=fixture KEYRING_SOURCE_DIR="$T/guard-src" EXTRACT_TRANSPORT=cloud-code EXTRACT_ACCOUNT_ID=acc-1 EXTRACT_OUT="$T/out-parent/new-out" 2>&1)"
+dry_ext="$(make --no-print-directory -n -f "$MK" keyring-extract-account LOCAL_IMAGE=fixture KEYRING_SOURCE_DIR="$T/guard-src" EXTRACT_TRANSPORT=cloud-code EXTRACT_ACCOUNT_ID="user@example.com:acc_1-2" EXTRACT_OUT="$T/out-parent/new-out" 2>&1)"
 for needle in "--init" "--network none" "--entrypoint node" "--user" ":/source:ro"; do
   grep -Fq -- "$needle" <<<"$dry_list" && ok "list dry-run renders: $needle" || bad "list dry-run missing: $needle"
   grep -Fq -- "$needle" <<<"$dry_ext" && ok "extract dry-run renders: $needle" || bad "extract dry-run missing: $needle"
@@ -181,7 +188,9 @@ if docker run --rm --init --network none --entrypoint node --user "$(id -u):$(id
     '; then
     ok "e2e runtime keyring decrypts imported cc-b + preserved codex-live with its own master key"
   else bad "e2e runtime keyring post-import verification failed"; fi
+else
+  skip "real-library e2e make-target tests ($SELFTEST_IMG does not bundle @sentropic/llm-mesh-refresh/node; set TEST_KEYRING_IMAGE=ghcr.io/rhanka/radar-api-jobs:<tag-or-digest> to run)"
 fi
 
-echo "keyring-extract.test.sh: $PASS passed, $FAIL failed"
+echo "keyring-extract.test.sh: $PASS passed, $SKIP skipped, $FAIL failed"
 [ "$FAIL" -eq 0 ]
