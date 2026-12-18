@@ -13,38 +13,52 @@ This operator path is declared under `operatorPaths` in
 ## Prerequisites
 
 1. **Owner GO**: explicit Product Owner authorization for the target transport (`muse` / `muse-wonder-1.0` classification fallback, `codex`, or `cloud-code`).
-2. **Matching owner keyring**: local `0700` directory (`KEYRING_SOURCE_DIR`) holding the encrypted account and the same master `.key` as the production PVC (`account-import.mjs` aborts before any write on `.key` mismatch).
-3. **Immutable release digest**: `IMPORT_IMAGE_REF` pinned to the exact live `ghcr.io/rhanka/radar-api@sha256:<64-hex>` digest served in production.
+2. **Owner keyring**: local `0700` directory (`KEYRING_SOURCE_DIR`) holding the enrolled account. Never package a full workstation keyring into the import Secret: Step 1 extracts **one** account into an ephemeral `0700` directory encrypted with a fresh random master `.key` (`account-import.mjs` decrypts the extracted keyring with its ephemeral `.key` and re-encrypts into the production PVC using the PVC's existing master `.key`).
+3. **Immutable release digest**: `IMPORT_IMAGE_REF` pinned to the exact live `ghcr.io/rhanka/radar-api-jobs@sha256:<64-hex>` digest served in production.
 4. **Scoped kubeconfig**: operator `KUBECONFIG` targeting `https://hlhedx.c1.bhs5.k8s.ovh.net` with a non-preprod context and namespace `radar-immobilier` (or unset). Never read or echo `KUBECONFIG` or any Secret contents.
 5. **No refresh running**: `run-keyring-import-prod` refuses if any `radar-refresh-pv` pod (`app.kubernetes.io/instance=radar-refresh-pv`) is `Pending`, `Running`, or `Unknown` in `radar-immobilier`. Run between scheduled prod sweeps (`05:00`, `11:00`, `17:00`, `23:00` UTC).
 
-## Step 1 — Pre-check owner keyring without reading secrets
+## Step 1 — List accounts and extract the single target account (no secrets printed)
 
-Inspect public metadata only (provider, transport, `ownerScopeRef`, status):
+First, list public metadata only (`id`, `transport`, `targetProvider`, `ownerScopeRef`, `status`) from the read-only source keyring (`keyring-list-accounts` prints `ownerScopeRef` — an opaque scope reference, not a credential — and never prints tokens, envelopes, or keys):
 
 ```sh
-make -f deploy/k8s/refresh-cronjobs/refresh-018.mk keyring-summary \
-  LOCAL_IMAGE=ghcr.io/rhanka/radar-api@sha256:<prod-digest> \
+make -f deploy/k8s/refresh-cronjobs/refresh-018.mk keyring-list-accounts \
+  LOCAL_IMAGE=ghcr.io/rhanka/radar-api-jobs@sha256:<prod-digest> \
   KEYRING_SOURCE_DIR=<owner-keyring-dir> \
   ENV=prod
 ```
 
-Confirm exactly one account exists for the target transport (e.g. `provider: "muse"`, `transport: "muse"`) matching production's `REFRESH_OWNER_SCOPE_REF`.
+Identify the exact `id` for the target transport (`cloud-code`, `codex`, or `muse`) matching production's `REFRESH_OWNER_SCOPE_REF`.
+
+Then create an isolated `0700` temporary working directory outside the repository and any git work tree, and extract **only that account** into a brand-new `0700` subdirectory (`EXTRACT_OUT` must not exist yet; it receives a fresh random master `.key` and `0600` files re-encrypted under that key):
+
+```sh
+WORK_DIR="$(mktemp -d)"
+chmod 700 "$WORK_DIR"
+EXTRACT_OUT="$WORK_DIR/extracted"
+make -f deploy/k8s/refresh-cronjobs/refresh-018.mk keyring-extract-account \
+  LOCAL_IMAGE=ghcr.io/rhanka/radar-api-jobs@sha256:<prod-digest> \
+  KEYRING_SOURCE_DIR=<owner-keyring-dir> \
+  EXTRACT_TRANSPORT=cloud-code \
+  EXTRACT_ACCOUNT_ID=<account-id> \
+  EXTRACT_OUT="$EXTRACT_OUT" \
+  ENV=prod
+```
+
+If `EXTRACT_ACCOUNT_ID` is omitted and the source keyring holds more than one account of `EXTRACT_TRANSPORT`, the command fails without creating `EXTRACT_OUT` and prints only the candidate metadata (`id`, `transport`, `targetProvider`, `ownerScopeRef`, `status`).
 
 ## Step 2 — Render the ephemeral import manifest (outside git, mode 0700)
 
-Create an isolated `0700` temporary directory outside the repository and any
-git work tree, then render the manifest targeting `namespace: radar-immobilier`:
+Render the manifest targeting `namespace: radar-immobilier` using the extracted single-account directory (`$EXTRACT_OUT`) as `IMPORT_SOURCE_DIR`:
 
 ```sh
-RENDER_DIR="$(mktemp -d)"
-chmod 700 "$RENDER_DIR"
 make -f deploy/k8s/refresh-cronjobs/refresh-018.mk import-keyring-account-prod \
-  IMPORT_TRANSPORT=muse \
-  IMPORT_IMAGE_REF=ghcr.io/rhanka/radar-api@sha256:<prod-digest> \
-  IMPORT_SOURCE_DIR=<owner-keyring-dir> \
+  IMPORT_TRANSPORT=cloud-code \
+  IMPORT_IMAGE_REF=ghcr.io/rhanka/radar-api-jobs@sha256:<prod-digest> \
+  IMPORT_SOURCE_DIR="$EXTRACT_OUT" \
   IMPORT_PRIORITY=<100|50|empty> \
-  IMPORT_RENDER_OUT="$RENDER_DIR/import-muse-prod.yaml" \
+  IMPORT_RENDER_OUT="$WORK_DIR/import-cloud-code-prod.yaml" \
   ENV=prod
 ```
 
@@ -61,16 +75,20 @@ primary with `IMPORT_PRIORITY=100`, then secondary with `IMPORT_PRIORITY=50`.
 The import never deletes an account and refuses an `accountId` that carries a
 removal tombstone. The result JSON shows the effective `priority`.
 
-`import-keyring-account-prod` verifies `0700` ownership, refuses symlinks or
-existing files, pins the immutable image digest and `IMPORT_TRANSPORT`, and
-verifies `namespace: radar-immobilier`.
+`import-keyring-account-prod` enforces that `IMPORT_SOURCE_DIR` holds only
+top-level regular files (`.key` plus at most 4 `*.json` files: index, public,
+envelope, owner — no subdirectories, no symlinks; and a different `.key` from
+`KEYRING_SOURCE_DIR` when `KEYRING_SOURCE_DIR` is set), verifies `0700`
+ownership of the render directory, refuses symlinks or existing files, pins the
+immutable image digest and `IMPORT_TRANSPORT`, and verifies
+`namespace: radar-immobilier`.
 
 ## Step 3 — Execute the guarded production import
 
 ```sh
 make -f deploy/k8s/refresh-cronjobs/refresh-018.mk run-keyring-import-prod \
   KUBECONFIG=<prod-kubeconfig-path> \
-  IMPORT_RENDER_OUT="$RENDER_DIR/import-muse-prod.yaml" \
+  IMPORT_RENDER_OUT="$WORK_DIR/import-cloud-code-prod.yaml" \
   PROD_CONFIRM=1 \
   ENV=prod
 ```
@@ -111,9 +129,10 @@ What `run-keyring-import-prod` enforces:
      --ignore-not-found
    ```
    Expected output: empty.
-3. Confirm the local render file is gone and remove the empty temp directory:
+3. Confirm the local render file is gone, then **shred the extracted directory** and remove the empty working directory:
    ```sh
-   rmdir "$RENDER_DIR"
+   find "$EXTRACT_OUT" -type f -exec sh -c 'shred -u "$@" 2>/dev/null || rm -f "$@"' _ {} +
+   rmdir "$EXTRACT_OUT" "$WORK_DIR"
    ```
 4. Observe the next scheduled `radar-refresh-pv` cycle (logs or
    `refresh/018/sweep/latest.json`) to verify classification fallback resolves
@@ -126,8 +145,10 @@ What `run-keyring-import-prod` enforces:
   ```sh
   make -f deploy/k8s/refresh-cronjobs/refresh-018.mk cleanup-keyring-import-prod \
     KUBECONFIG=<prod-kubeconfig-path> \
-    IMPORT_RENDER_OUT="$RENDER_DIR/import-muse-prod.yaml" \
+    IMPORT_RENDER_OUT="$WORK_DIR/import-cloud-code-prod.yaml" \
     ENV=prod
+  find "$EXTRACT_OUT" -type f -exec sh -c 'shred -u "$@" 2>/dev/null || rm -f "$@"' _ {} +
+  rmdir "$EXTRACT_OUT" "$WORK_DIR"
   ```
 - **Rollback of an imported account**: `account-import.mjs` is an add/upsert.
   It only writes the imported account (same `accountId` = updated in place);
@@ -196,6 +217,23 @@ make -f deploy/k8s/refresh-cronjobs/refresh-018.mk run-keyring-import-prod \
 **Verify.** Run one city (e.g. `saint-colomban`) and check the
 `refresh-pv: model receipt` shows `gpt-6.2-astra` with status `completed`.
 Failed receipts carry `failureDetail` (v1.2.38+).
+
+## Local verification (hermetic, no cluster)
+
+To run the offline import and extraction test suite locally without touching
+any cluster or real keyring:
+
+```sh
+make -f deploy/k8s/refresh-cronjobs/refresh-018.mk test-keyring-import ENV=ci
+```
+
+`test-keyring-import` requires local Docker (using the caller's active Docker
+context) and the `node:24-bookworm-slim` image for the containerized Node
+selftests. When `ghcr.io/rhanka/radar-api-jobs:latest` (or `TEST_KEYRING_IMAGE`)
+is present locally, `keyring-extract.test.sh` also runs the end-to-end
+`keyring-list-accounts` / `keyring-extract-account` / `account-import.mjs`
+checks against `@sentropic/llm-mesh-refresh/node`; otherwise it prints an
+explicit `skip:` line.
 
 ## Mandatory entry template for `docs/operator/manual-operations-log.md.sealed`
 
