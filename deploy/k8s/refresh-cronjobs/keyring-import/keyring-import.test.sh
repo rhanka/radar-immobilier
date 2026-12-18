@@ -123,6 +123,76 @@ if FAKE_KUSTOMIZE=empty render "$broken/r.yaml"; then bad "render without a Job 
   grep -q "render deleted" "$T/out" && [ ! -e "$broken/r.yaml" ] && ok "failed post-render guard deletes the render" \
     || bad "post-render failure left the file or wrong message ($(cat "$T/out"))"; fi
 
+# --- IMPORT_SOURCE_DIR single-account guards (B1) --------------------------
+render_from() { # $1 = source dir, $2 = destination file, $3 = optional KEYRING_SOURCE_DIR
+  : >"$CALLS"
+  if [ -n "${3:-}" ]; then
+    make -s -f "$MK" import-keyring-account IMPORT_TRANSPORT=cloud-code IMPORT_IMAGE_REF="$DIGEST" \
+      IMPORT_SOURCE_DIR="$1" KEYRING_SOURCE_DIR="$3" IMPORT_RENDER_OUT="$2" ENV=ci >"$T/out" 2>&1
+  else
+    make -s -f "$MK" import-keyring-account IMPORT_TRANSPORT=cloud-code IMPORT_IMAGE_REF="$DIGEST" \
+      IMPORT_SOURCE_DIR="$1" IMPORT_RENDER_OUT="$2" ENV=ci >"$T/out" 2>&1
+  fi
+}
+
+full_kr="$T/full-keyring"; mkdir -m 700 "$full_kr"
+printf 'workstation-master-key\n' >"$full_kr/.key"
+for i in 1 2 3 4 5; do printf '{}' >"$full_kr/rec$i.json"; done
+full_out="$(private_dir)/full.yaml"
+if render_from "$full_kr" "$full_out"; then bad "full multi-account keyring accepted as IMPORT_SOURCE_DIR"; else
+  grep -Fq "keyring-extract-account" "$T/out" && grep -Fq "5 *.json" "$T/out" && [ ! -e "$full_out" ] \
+    && ok "full keyring (>4 json files) refused with keyring-extract-account hint" \
+    || bad "full keyring: wrong refusal ($(cat "$T/out"))"; fi
+
+sub_kr="$T/subdir-keyring"; mkdir -m 700 "$sub_kr" "$sub_kr/nested"
+printf 'fresh-key-sub\n' >"$sub_kr/.key"; printf '{}' >"$sub_kr/index.json"
+sub_out="$(private_dir)/sub.yaml"
+if render_from "$sub_kr" "$sub_out"; then bad "IMPORT_SOURCE_DIR with subdirectory accepted"; else
+  grep -Fq "subdirectory" "$T/out" && grep -Fq "keyring-extract-account" "$T/out" && [ ! -e "$sub_out" ] \
+    && ok "IMPORT_SOURCE_DIR with subdirectory refused" \
+    || bad "subdir keyring: wrong refusal ($(cat "$T/out"))"; fi
+
+sym_kr="$T/symlink-keyring"; mkdir -m 700 "$sym_kr"
+printf 'fresh-key-sym\n' >"$sym_kr/.key"; printf '{}' >"$T/sym-target.json"
+ln -s "$T/sym-target.json" "$sym_kr/index.json"
+sym_out="$(private_dir)/sym.yaml"
+if render_from "$sym_kr" "$sym_out"; then bad "IMPORT_SOURCE_DIR with symlink accepted"; else
+  grep -Fq "symlink" "$T/out" && grep -Fq "keyring-extract-account" "$T/out" && [ ! -e "$sym_out" ] \
+    && ok "IMPORT_SOURCE_DIR with symlink entry refused" \
+    || bad "symlink keyring: wrong refusal ($(cat "$T/out"))"; fi
+
+ln -s "$T/source" "$T/symlink-source-dir"
+symdir_out="$(private_dir)/symdir.yaml"
+if render_from "$T/symlink-source-dir" "$symdir_out"; then bad "symlink IMPORT_SOURCE_DIR accepted"; else
+  grep -Fq "symlink" "$T/out" && grep -Fq "keyring-extract-account" "$T/out" && [ ! -e "$symdir_out" ] \
+    && ok "symlink IMPORT_SOURCE_DIR itself refused" \
+    || bad "symlink dir: wrong refusal ($(cat "$T/out"))"; fi
+
+extra_kr="$T/extra-file-keyring"; mkdir -m 700 "$extra_kr"
+printf 'fresh-key-extra\n' >"$extra_kr/.key"; printf 'stray' >"$extra_kr/stray.txt"
+extra_out="$(private_dir)/extra.yaml"
+if render_from "$extra_kr" "$extra_out"; then bad "IMPORT_SOURCE_DIR with non-json file accepted"; else
+  grep -Fq "unexpected file" "$T/out" && grep -Fq "keyring-extract-account" "$T/out" && [ ! -e "$extra_out" ] \
+    && ok "IMPORT_SOURCE_DIR with unexpected non-json file refused" \
+    || bad "extra file keyring: wrong refusal ($(cat "$T/out"))"; fi
+
+same_key_kr="$T/same-key-keyring"; mkdir -m 700 "$same_key_kr"
+cp "$full_kr/.key" "$same_key_kr/.key"
+for f in index public envelope owner; do printf '{}' >"$same_key_kr/$f.json"; done
+same_out="$(private_dir)/same.yaml"
+if render_from "$same_key_kr" "$same_out" "$full_kr"; then bad "IMPORT_SOURCE_DIR with identical .key to KEYRING_SOURCE_DIR accepted"; else
+  grep -Fq "byte-identical" "$T/out" && grep -Fq "keyring-extract-account" "$T/out" && [ ! -e "$same_out" ] \
+    && ok "IMPORT_SOURCE_DIR with same .key as KEYRING_SOURCE_DIR refused" \
+    || bad "same key: wrong refusal ($(cat "$T/out"))"; fi
+
+valid_ext="$T/valid-extracted"; mkdir -m 700 "$valid_ext"
+printf 'fresh-ephemeral-random-key\n' >"$valid_ext/.key"
+for f in index public envelope owner; do printf '{}' >"$valid_ext/$f.json"; done
+valid_out="$(private_dir)/valid.yaml"
+if render_from "$valid_ext" "$valid_out" "$full_kr" && grep -q '^kind: Secret$' "$valid_out" && grep -q 'envelope.json:' "$valid_out"; then
+  ok "valid extracted dir (.key + 4 json files, distinct .key) accepted"
+else bad "valid extracted dir refused ($(cat "$T/out"))"; fi
+
 # --- run-keyring-import always cleans up -----------------------------------
 run_case() { # $1 = label, $2 = expected exit (0|nonzero), env: MOCK_JOB_STATE, MOCK_CREATE, MOCK_SERVER
   local label="$1" expect="$2" file status
@@ -238,6 +308,12 @@ if bash -e "$T/perm-cmds.sh" && [ "$(stat -c %a "$perm_dest")" = 700 ] \
   ok "import copy normalizes a 0777 Secret volume to 0700/0600"
 else bad "import copy left Secret-volume permissions (dest=$(stat -c %a "$perm_dest" 2>/dev/null))"; fi
 
+if awk '/^[[:space:]]*rm -rf \/keyring\/runtime\/\.import$/ { rm_line=NR }
+  /^[[:space:]]*mkdir -p \/keyring\/runtime\/\.import$/ { mk_line=NR }
+  END { exit !(rm_line > 0 && mk_line > rm_line) }' "$HERE/job.yaml"; then
+  ok "import job clears stale /keyring/runtime/.import before mkdir"
+else bad "import job missing rm -rf /keyring/runtime/.import before mkdir"; fi
+
 # --- every runtime reader normalizes fsGroup modes before node --------------
 # fsGroup remounts hand 2770/0660 back at every start; llm-mesh 0.38.2 refuses
 # it (preprod 2026-11-18: 51/51 cities, keyring_insecure_permissions). Replay
@@ -302,6 +378,14 @@ if make -s -f "$MK" import-keyring-account-prod IMPORT_TRANSPORT=muse IMPORT_IMA
   IMPORT_SOURCE_DIR="$T/source" IMPORT_RENDER_OUT="$(private_dir)/p.yaml" ENV=preprod >"$T/out" 2>&1; then
   bad "import-keyring-account-prod accepted ENV=preprod"
 else ok "import-keyring-account-prod refuses ENV=preprod"; fi
+
+prod_same_out="$(private_dir)/prod-same.yaml"
+if make -s -f "$MK" import-keyring-account-prod IMPORT_TRANSPORT=muse IMPORT_IMAGE_REF="$DIGEST" \
+  IMPORT_SOURCE_DIR="$same_key_kr" KEYRING_SOURCE_DIR="$full_kr" IMPORT_RENDER_OUT="$prod_same_out" ENV=prod >"$T/out" 2>&1; then
+  bad "import-keyring-account-prod accepted same .key as KEYRING_SOURCE_DIR"
+elif grep -Fq "byte-identical" "$T/out" && [ ! -e "$prod_same_out" ]; then
+  ok "import-keyring-account-prod forwards KEYRING_SOURCE_DIR and refuses same .key"
+else bad "import-keyring-account-prod same key check failed ($(cat "$T/out"))"; fi
 
 run_prod_case() { # $1 = label, $2 = expected exit (0|nonzero)
   local label="$1" expect="$2" file status

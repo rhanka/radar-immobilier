@@ -65,6 +65,7 @@ spec:
               # /keyring/runtime with /keyring/runtime/.key after enforcing
               # REFRESH_OWNER_SCOPE_REF, transport/target, count == 1, and
               # removal tombstones.
+              rm -rf /keyring/runtime/.import
               mkdir -p /keyring/runtime/.import
               trap 'rm -rf /keyring/runtime/.import' EXIT
               cp -a /import/. /keyring/runtime/.import/
