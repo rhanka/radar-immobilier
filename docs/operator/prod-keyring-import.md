@@ -20,7 +20,7 @@ This operator path is declared under `operatorPaths` in
 
 ## Step 1 — List accounts and extract the single target account (no secrets printed)
 
-First, list public metadata only (`id`, `transport`, `targetProvider`, `ownerScopeRef`, `status`) from the read-only source keyring:
+First, list public metadata only (`id`, `transport`, `targetProvider`, `ownerScopeRef`, `status`) from the read-only source keyring (`keyring-list-accounts` prints `ownerScopeRef` — an opaque scope reference, not a credential — and never prints tokens, envelopes, or keys):
 
 ```sh
 make -f deploy/k8s/refresh-cronjobs/refresh-018.mk keyring-list-accounts \
@@ -75,9 +75,13 @@ primary with `IMPORT_PRIORITY=100`, then secondary with `IMPORT_PRIORITY=50`.
 The import never deletes an account and refuses an `accountId` that carries a
 removal tombstone. The result JSON shows the effective `priority`.
 
-`import-keyring-account-prod` verifies `0700` ownership, refuses symlinks or
-existing files, pins the immutable image digest and `IMPORT_TRANSPORT`, and
-verifies `namespace: radar-immobilier`.
+`import-keyring-account-prod` enforces that `IMPORT_SOURCE_DIR` holds only
+top-level regular files (`.key` plus at most 4 `*.json` files: index, public,
+envelope, owner — no subdirectories, no symlinks; and a different `.key` from
+`KEYRING_SOURCE_DIR` when `KEYRING_SOURCE_DIR` is set), verifies `0700`
+ownership of the render directory, refuses symlinks or existing files, pins the
+immutable image digest and `IMPORT_TRANSPORT`, and verifies
+`namespace: radar-immobilier`.
 
 ## Step 3 — Execute the guarded production import
 
@@ -213,6 +217,23 @@ make -f deploy/k8s/refresh-cronjobs/refresh-018.mk run-keyring-import-prod \
 **Verify.** Run one city (e.g. `saint-colomban`) and check the
 `refresh-pv: model receipt` shows `gpt-6.2-astra` with status `completed`.
 Failed receipts carry `failureDetail` (v1.2.38+).
+
+## Local verification (hermetic, no cluster)
+
+To run the offline import and extraction test suite locally without touching
+any cluster or real keyring:
+
+```sh
+make -f deploy/k8s/refresh-cronjobs/refresh-018.mk test-keyring-import ENV=ci
+```
+
+`test-keyring-import` requires local Docker (using the caller's active Docker
+context) and the `node:24-bookworm-slim` image for the containerized Node
+selftests. When `ghcr.io/rhanka/radar-api-jobs:latest` (or `TEST_KEYRING_IMAGE`)
+is present locally, `keyring-extract.test.sh` also runs the end-to-end
+`keyring-list-accounts` / `keyring-extract-account` / `account-import.mjs`
+checks against `@sentropic/llm-mesh-refresh/node`; otherwise it prints an
+explicit `skip:` line.
 
 ## Mandatory entry template for `docs/operator/manual-operations-log.md.sealed`
 
