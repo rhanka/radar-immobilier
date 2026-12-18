@@ -58,8 +58,14 @@ spec:
               find -L /keyring/runtime -type f \( -name .key -o -name "*.json" \) -exec chmod 0600 {} +
               test -f /keyring/runtime/.key
               test -f /import/.key
-              cmp -s /keyring/runtime/.key /import/.key \
-                || { echo "source and runtime keyring master keys differ" >&2; exit 1; }
+              # The import keyring may carry a fresh ephemeral master key from
+              # keyring-extract-account so the workstation master key never
+              # leaves the workstation. account-import.mjs decrypts
+              # /keyring/runtime/.import with /import/.key and re-encrypts into
+              # /keyring/runtime with /keyring/runtime/.key after enforcing
+              # REFRESH_OWNER_SCOPE_REF, transport/target, count == 1, and
+              # removal tombstones.
+              rm -rf /keyring/runtime/.import
               mkdir -p /keyring/runtime/.import
               trap 'rm -rf /keyring/runtime/.import' EXIT
               cp -a /import/. /keyring/runtime/.import/

@@ -76,6 +76,53 @@ keyring-summary:
 	  -v "$(OVERLAY)/keyring-summary.mjs:/workspace/keyring-summary.mjs:ro" "$(LOCAL_IMAGE)" \
 	  -ceu 'mkdir /keyring; cp -a /source/. /keyring/; node /workspace/keyring-summary.mjs'
 
+.PHONY: keyring-list-accounts
+keyring-list-accounts: ## List accounts (id, transport, targetProvider, ownerScopeRef, status; no secrets)
+	@test -n "$(LOCAL_IMAGE)" || { echo "LOCAL_IMAGE is required" >&2; exit 1; }
+	@test -d "$(KEYRING_SOURCE_DIR)" -a -f "$(KEYRING_SOURCE_DIR)/.key" \
+	  || { echo "KEYRING_SOURCE_DIR with .key is required" >&2; exit 1; }
+	@set -euo pipefail; \
+	  src="$$(cd -- "$(KEYRING_SOURCE_DIR)" && pwd -P)"; \
+	  docker run --rm --init --network none --entrypoint node --user "$$(id -u):$$(id -g)" \
+	    -v "$$src:/source:ro" \
+	    -v "$(OVERLAY)/keyring-extract.mjs:/workspace/keyring-extract.mjs:ro" \
+	    "$(LOCAL_IMAGE)" /workspace/keyring-extract.mjs list /source
+
+EXTRACT_TRANSPORT ?=
+EXTRACT_ACCOUNT_ID ?=
+
+.PHONY: keyring-extract-account
+keyring-extract-account: ## Extract one account from a local keyring into a new 0700 dir with a fresh .key
+	@test -n "$(LOCAL_IMAGE)" || { echo "LOCAL_IMAGE is required" >&2; exit 1; }
+	@test -d "$(KEYRING_SOURCE_DIR)" -a -f "$(KEYRING_SOURCE_DIR)/.key" \
+	  || { echo "KEYRING_SOURCE_DIR with .key is required" >&2; exit 1; }
+	@[[ "$(EXTRACT_TRANSPORT)" =~ ^(codex|cloud-code|muse)$$ ]] \
+	  || { echo "EXTRACT_TRANSPORT must be codex, cloud-code or muse" >&2; exit 1; }
+	@[[ -z "$(EXTRACT_ACCOUNT_ID)" || "$(EXTRACT_ACCOUNT_ID)" =~ ^[A-Za-z0-9._:@-]+$$ ]] \
+	  || { echo "EXTRACT_ACCOUNT_ID must match ^[A-Za-z0-9._:@-]+$$ (or be empty)" >&2; exit 1; }
+	@test -n "$(EXTRACT_OUT)" || { echo "EXTRACT_OUT is required" >&2; exit 1; }
+	@set -euo pipefail; umask 077; out="$(EXTRACT_OUT)"; \
+	  out="$${out%/}"; \
+	  test -n "$$out" || { echo "EXTRACT_OUT must name a new directory" >&2; exit 1; }; \
+	  if [ -L "$$out" ] || [ -e "$$out" ]; then \
+	    echo "EXTRACT_OUT must not exist yet (no symlink, no overwrite)" >&2; exit 1; fi; \
+	  base="$$(basename -- "$$out")"; \
+	  case "$$base" in ""|"."|"..") echo "EXTRACT_OUT must name a new directory" >&2; exit 1;; esac; \
+	  dir="$$(dirname -- "$$out")"; \
+	  test -d "$$dir" || { echo "EXTRACT_OUT parent directory must exist" >&2; exit 1; }; \
+	  dir="$$(cd -- "$$dir" && pwd -P)"; root="$$(cd -- "$(ROOT)" && pwd -P)"; \
+	  case "$$dir/" in "$$root/"*) echo "EXTRACT_OUT must be outside the repository" >&2; exit 1;; esac; \
+	  if git -C "$$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then \
+	    echo "EXTRACT_OUT must be outside any git work tree" >&2; exit 1; fi; \
+	  { test -O "$$dir" && test "$$(stat -c %a -- "$$dir")" = 700; } \
+	    || { echo "EXTRACT_OUT parent directory must be yours with mode 0700" >&2; exit 1; }; \
+	  src="$$(cd -- "$(KEYRING_SOURCE_DIR)" && pwd -P)"; \
+	  docker run --rm --init --network none --entrypoint node --user "$$(id -u):$$(id -g)" \
+	    -v "$$src:/source:ro" \
+	    -v "$$dir:/out-parent:rw" \
+	    -v "$(OVERLAY)/keyring-extract.mjs:/workspace/keyring-extract.mjs:ro" \
+	    "$(LOCAL_IMAGE)" /workspace/keyring-extract.mjs extract /source "/out-parent/$$base" "$(EXTRACT_TRANSPORT)" "$(EXTRACT_ACCOUNT_ID)"
+
 .PHONY: enroll-cloud-code
 enroll-cloud-code:
 	@test "$(ENV)" = "test-refresh-018" || { echo "ENV=test-refresh-018 is required" >&2; exit 1; }
@@ -125,8 +172,46 @@ import-keyring-account:
 	  || { echo "IMPORT_PRIORITY must be an integer or empty" >&2; exit 1; }
 	@[[ "$(IMPORT_IMAGE_REF)" =~ ^ghcr\.io/rhanka/radar-api-jobs@sha256:[0-9a-f]{64}$$ ]] \
 	  || { echo "IMPORT_IMAGE_REF must be the radar API immutable digest" >&2; exit 1; }
-	@test -d "$(IMPORT_SOURCE_DIR)" -a -f "$(IMPORT_SOURCE_DIR)/.key" \
-	  || { echo "IMPORT_SOURCE_DIR with .key is required" >&2; exit 1; }
+	@# Refuse a multi-account workstation keyring: IMPORT_SOURCE_DIR must hold
+	@# only top-level regular files (.key plus at most 4 *.json files: index,
+	@# public, envelope, owner), with no subdirectories or symlinks.
+	@set -euo pipefail; src="$(IMPORT_SOURCE_DIR)"; \
+	  while [ "$$src" != "/" ] && [ "$${src%/}" != "$$src" ]; do src="$${src%/}"; done; \
+	  if [ -z "$$src" ] || [ -L "$$src" ] || [ ! -d "$$src" ]; then \
+	    echo "IMPORT_SOURCE_DIR must be a single-account keyring directory (not a symlink); extract one account with keyring-extract-account first" >&2; exit 1; \
+	  fi; \
+	  shopt -s nullglob dotglob; \
+	  json_count=0; has_key=0; \
+	  for entry in "$$src"/*; do \
+	    name="$${entry##*/}"; \
+	    if [ -L "$$entry" ]; then \
+	      echo "refusing IMPORT_SOURCE_DIR: symlink '$$name' is not allowed; extract one account with keyring-extract-account first" >&2; exit 1; \
+	    elif [ -d "$$entry" ]; then \
+	      echo "refusing IMPORT_SOURCE_DIR: subdirectory '$$name' is not allowed; extract one account with keyring-extract-account first" >&2; exit 1; \
+	    elif [ ! -f "$$entry" ]; then \
+	      echo "refusing IMPORT_SOURCE_DIR: non-regular entry '$$name' is not allowed; extract one account with keyring-extract-account first" >&2; exit 1; \
+	    elif [ "$$name" = ".key" ]; then \
+	      has_key=1; \
+	    elif [[ "$$name" == ?*.json ]]; then \
+	      json_count=$$((json_count + 1)); \
+	    else \
+	      echo "refusing IMPORT_SOURCE_DIR: unexpected file '$$name' (only .key and at most 4 *.json files allowed); extract one account with keyring-extract-account first" >&2; exit 1; \
+	    fi; \
+	  done; \
+	  if [ "$$has_key" -ne 1 ]; then \
+	    echo "IMPORT_SOURCE_DIR with .key is required; extract one account with keyring-extract-account first" >&2; exit 1; \
+	  fi; \
+	  if [ "$$json_count" -gt 4 ]; then \
+	    echo "refusing IMPORT_SOURCE_DIR: found $$json_count *.json files (at most 4 allowed for a single account: index, public, envelope, owner); extract one account with keyring-extract-account first" >&2; exit 1; \
+	  fi; \
+	  if [ -n "$(KEYRING_SOURCE_DIR)" ]; then \
+	    if [ ! -f "$(KEYRING_SOURCE_DIR)/.key" ]; then \
+	      echo "refusing IMPORT_SOURCE_DIR: KEYRING_SOURCE_DIR is set but KEYRING_SOURCE_DIR/.key is missing" >&2; exit 1; \
+	    fi; \
+	    if cmp -s "$$src/.key" "$(KEYRING_SOURCE_DIR)/.key"; then \
+	      echo "refusing IMPORT_SOURCE_DIR: .key is byte-identical to KEYRING_SOURCE_DIR/.key; extract one account with keyring-extract-account first" >&2; exit 1; \
+	    fi; \
+	  fi
 	@test -n "$(IMPORT_RENDER_OUT)" || { echo "IMPORT_RENDER_OUT is required" >&2; exit 1; }
 	@# The render holds the base64 master key and encrypted accounts. It may only
 	@# be CREATED (never overwritten, never through a symlink) in an existing 0700
@@ -167,7 +252,7 @@ import-keyring-account-prod:
 	@test "$(ENV)" = "prod" || { echo "ENV=prod is required" >&2; exit 1; }
 	@$(MAKE) -s -f "$(lastword $(MAKEFILE_LIST))" import-keyring-account \
 	  IMPORT_TRANSPORT="$(IMPORT_TRANSPORT)" IMPORT_PRIORITY="$(IMPORT_PRIORITY)" IMPORT_IMAGE_REF="$(IMPORT_IMAGE_REF)" \
-	  IMPORT_SOURCE_DIR="$(IMPORT_SOURCE_DIR)" IMPORT_RENDER_OUT="$(IMPORT_RENDER_OUT)" ENV=prod
+	  IMPORT_SOURCE_DIR="$(IMPORT_SOURCE_DIR)" KEYRING_SOURCE_DIR="$(KEYRING_SOURCE_DIR)" IMPORT_RENDER_OUT="$(IMPORT_RENDER_OUT)" ENV=prod
 
 IMPORT_WAIT_SECONDS ?= 21600
 IMPORT_POLL_SECONDS ?= 10
@@ -323,10 +408,17 @@ cleanup-keyring-import-prod:
 	  echo "cleanup guard: prod identity confirmed"; \
 	  $(IMPORT_K_PROD) delete $(IMPORT_OBJECTS) --ignore-not-found --wait=true
 
+.PHONY: test-keyring-extract
+test-keyring-extract: ## Hermetic and container tests of keyring account listing and extraction
+	@bash "$(OVERLAY)/keyring-extract.test.sh"
+
 .PHONY: test-keyring-import
-test-keyring-import: ## Hermetic tests of the keyring account import (no cluster)
-	@node --test "$(OVERLAY)/keyring-import/account-import.selftest.mjs"
+test-keyring-import: ## Hermetic tests of the keyring account import and extraction (no cluster)
+	@docker run --rm --init --network none --entrypoint node --user "$$(id -u):$$(id -g)" \
+	  -v "$(OVERLAY):/overlay:ro" \
+	  node:24-bookworm-slim --test /overlay/keyring-import/account-import.selftest.mjs
 	@bash "$(OVERLAY)/keyring-import/keyring-import.test.sh"
+	@$(MAKE) -s -f "$(lastword $(MAKEFILE_LIST))" test-keyring-extract ENV=$(ENV)
 
 .PHONY: test-enroll-targets
 test-enroll-targets: ## Hermetic guard tests of the enroll targets (no cluster, no enrollment run)
