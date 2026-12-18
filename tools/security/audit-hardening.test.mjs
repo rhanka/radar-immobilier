@@ -25,7 +25,7 @@ test("checked-in register cannot suppress a Zod high", () => {
   // The only checked-in acceptances are the owner-signed picomatch rows
   // (2026-11-17, 30 days): exact advisory, expiring 2026-12-17.
   const accepted = current.filter((row) => row.status === "accepted");
-  assert.equal(accepted.length, 8);
+  assert.equal(accepted.length, 4);
   assert.equal(accepted.every((row) => row.advisory === "GHSA-fc5q-39xc-vjpf" && row.expires === "2026-12-17"), true);
   assert.equal(current.some((row) => row.id.startsWith("EXC-2026-10-25-zod")), false);
   assert.equal(evaluateAudit({ audit, packages: installed, registerRows: current, now: "2026-11-20" }).ok, false);
