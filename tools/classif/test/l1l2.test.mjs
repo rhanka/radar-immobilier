@@ -159,6 +159,14 @@ test('vibeHome refreshes an existing config.toml missing newly added aliases', (
   }
 });
 
+test('looksLikeAuthFailure detects locked Vibe system keyring without flagging code 0', async () => {
+  const { looksLikeAuthFailure } = await import('../run-seat.mjs');
+  const msg = "Can't read MISTRAL_API_KEY from the system keyring for mistral provider (Failed to unlock the collection!).";
+  assert.equal(looksLikeAuthFailure(1, msg), true);
+  assert.equal(looksLikeAuthFailure(0, msg), false);
+  assert.equal(looksLikeAuthFailure(3, 'turn_limit'), false);
+});
+
 test('quota denials are detected with their reset delay', async () => {
   const { quotaWaitMs } = await import('../l2/run.mjs');
   assert.equal(quotaWaitMs({ code: 1, error: 'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 10m57s.' }), (10 * 60 + 57) * 1000 + 30000);

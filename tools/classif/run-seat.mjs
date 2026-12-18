@@ -459,9 +459,9 @@ export function looksLikeQuotaFailure(r) {
   return /\b(?:402|429)\b|quota|rate[ _-]?limit|too many requests|insufficient[ _](?:quota|credit|balance)/i.test(errorSources(r));
 }
 
-/** A failed codex call whose output reads as an authentication failure (stale or revoked seat token). */
+/** A failed codex or vibe call whose output reads as an authentication or keyring failure. */
 export function looksLikeAuthFailure(code, text) {
-  return code !== 0 && /\b401\b|unauthori[sz]ed|authentication|auth(?:orization)? (?:error|failed|expired)|token (?:expired|is expired|refresh)|refresh[_ ]token|not logged in|log ?in again|codex login/i.test(String(text ?? ''));
+  return code !== 0 && /\b401\b|unauthori[sz]ed|authentication|auth(?:orization)? (?:error|failed|expired)|token (?:expired|is expired|refresh)|refresh[_ ]token|not logged in|log ?in again|codex login|system keyring|failed to unlock|can't read [A-Z0-9_]+_api_key/i.test(String(text ?? ''));
 }
 
 /**
@@ -763,7 +763,7 @@ export function callSeat(label, prompt, { timeoutMs = 900000, base = process.env
       // Review §10: the astra --json event stream stays in the raw record (the run.mjs raw
       // file saves this whole object), so tool-event audits are reproducible.
       const rawJsonl = codex ? out : undefined;
-      const authError = codex && looksLikeAuthFailure(code, `${err}\n${out.slice(-4000)}`);
+      const authError = (codex || r.parse === parseVibe) && looksLikeAuthFailure(code, `${err}\n${parsed.errorEnvelope ?? ''}\n${out.slice(-4000)}`);
       const missing = binaryMissing || code === -2;
       resolve({ code: missing && (code === null || code === 0) ? -2 : code, latencyMs, timedOut, ...parsed, ...(rawJsonl !== undefined ? { rawJsonl } : {}), ...(authError ? { authError: true } : {}),
         ...(missing ? { binaryMissing: cmd } : {}),
