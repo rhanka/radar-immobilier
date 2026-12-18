@@ -1,4 +1,4 @@
-/* global Buffer, console, process */
+/* global Buffer, URL, console, process */
 
 // Container-safe selftest of keyring-extract.mjs with throwaway random keys.
 // Uses the real EncryptedFileKeyring from @sentropic/llm-mesh-refresh/node when
@@ -6,6 +6,7 @@
 // when run inside stock node:24-bookworm-slim (CI).
 
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -305,5 +306,58 @@ test(`refuses existing output dir, file, or symlink without touching it (${keyri
     );
     await assert.rejects(lstat(target), { code: "ENOENT" });
     console.log(`keyring-extract selftest (${keyringImpl}): ok`);
+  });
+});
+
+test(`removes partial output directory and exits non-zero on SIGTERM (${keyringImpl})`, async () => {
+  await withTempDir(async (dir) => {
+    const outDir = join(dir, "partial-out");
+    const moduleUrl = new URL("./keyring-extract.mjs", import.meta.url).href;
+    const script = `
+      import { extractAccountToDirectory } from ${JSON.stringify(moduleUrl)};
+      class SlowKeyring {
+        constructor(d) { this.d = d; }
+        async getSecret(k) {
+          if (k === "sentropic-llm-mesh:accounts:index") return JSON.stringify(["acc-1"]);
+          if (k === "sentropic-llm-mesh:acc-1:public") {
+            return JSON.stringify({ accountId: "acc-1", account: { accountId: "acc-1", transportProviderId: "codex", targetProviderId: "openai", ownerScopeRef: "owner-1", status: "active" } });
+          }
+          if (k === "sentropic-llm-mesh:acc-1:envelope") return JSON.stringify({ accessToken: "SYNTHETIC" });
+          return null;
+        }
+        async setSecret() {
+          process.stdout.write("READY\\n");
+          await new Promise((resolve) => {
+            const timer = globalThis.setTimeout(resolve, 30_000);
+            timer.ref();
+          });
+        }
+      }
+      await extractAccountToDirectory({
+        sourceDir: "/unused",
+        outDir: ${JSON.stringify(outDir)},
+        transport: "codex",
+        KeyringClass: SlowKeyring,
+      });
+    `;
+    const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stderr = "";
+    child.stderr.on("data", (chunk) => { stderr += chunk.toString("utf8"); });
+    await new Promise((resolve, reject) => {
+      let stdout = "";
+      child.stdout.on("data", (chunk) => {
+        stdout += chunk.toString("utf8");
+        if (stdout.includes("READY")) resolve();
+      });
+      child.once("error", reject);
+      child.once("exit", (code) => reject(new Error(`child exited before READY (code=${code}, stderr=${stderr})`)));
+    });
+    assert.ok((await stat(join(outDir, ".key"))).isFile());
+    child.kill("SIGTERM");
+    const exit = await new Promise((resolve) => child.once("exit", (code, signal) => resolve({ code, signal })));
+    assert.equal(exit.code, 143, `expected exit 143 on SIGTERM, got ${JSON.stringify(exit)} (stderr=${stderr})`);
+    await assert.rejects(lstat(outDir), { code: "ENOENT" });
   });
 });
