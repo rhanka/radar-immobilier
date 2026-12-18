@@ -11,7 +11,7 @@
   `vitest@5.0.3`, `svelte-check@4.4.8`,
   `@typescript-eslint/typescript-estree@8.59.4`.
 
-## State of fixes
+## State of fixes on 2026-11-17
 
 - `npm audit --package-lock-only` reports `fixAvailable: false` for every
   package in the chain.
@@ -32,18 +32,10 @@
 
 ## Disposition
 
-- Owner decision of 2026-11-17, relayed by i-cond: sign for 30 days and
-  engage the upgrade, not today (end of week).
-- Register rows `EXC-2026-11-17-picomatch-*` are `accepted`:
-  `accepted_by: rhanka`, `accepted_on: 2026-11-17`, `expires: 2026-12-17`.
-- The affected chain is dev/build tooling only; no served code path.
+**Closed.** On 2026-11-18, GitHub withdrew
+[GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf)
+because the reported behavior is not a security vulnerability.
 
-## Plan
-
-- Upgrade the dev dependencies (picomatch, vite, vitest, svelte-check,
-  tinyglobby, fdir, `@typescript-eslint/typescript-estree`) as soon as a
-  release fixing GHSA-fc5q-39xc-vjpf exists and is consumed by the chain.
-- At the latest, re-evaluate on 2026-11-21 (end of the week of 2026-11-17,
-  per the owner decision).
-- When the upgrade lands: rescan through `make audit-security` and delete
-  the `EXC-2026-11-17-picomatch-*` rows.
+The owner accepted the eight exceptions on 2026-11-17 through 2026-12-17.
+On 2026-12-18 we removed all eight `EXC-2026-11-17-picomatch*` rows without
+renewal. The withdrawal supersedes the upgrade plan for this advisory.
