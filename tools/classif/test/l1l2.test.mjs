@@ -1,10 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { krippendorffAlpha, majority, stopDecision } from '../l2/agreement.mjs';
 import { buildPrompt, itemValidity, locateQuote, parseAnswers, toExtraction } from '../l2/annotation.mjs';
 import { compareCodebook } from '../l1/profile.mjs';
 import { bestExcerpt, sourceUrlOf } from '../l2/scrape.mjs';
-import { vibeConfig } from '../lib/vibe-home.mjs';
+import { vibeConfig, vibeHome } from '../lib/vibe-home.mjs';
 import { makeLots } from '../l2/run.mjs';
 
 const near = (a, b, e = 1e-4) => assert.ok(Math.abs(a - b) < e, `${a} !~ ${b}`);
@@ -101,17 +104,58 @@ test('per-effort vibe config drops MCP servers and sets the thinking level', () 
   const c = vibeConfig(base, 'low');
   assert.ok(!c.includes('mcp_servers'));
   assert.ok(c.includes('active_model = ""'));
-  assert.equal((c.match(/thinking = "low"/g) ?? []).length, 4);
+  assert.equal((c.match(/thinking = "low"/g) ?? []).length, 6);
 });
 
-test('vibe config carries the effort-low flash aliases with no invented price', () => {
+test('vibe config carries the effort-low flash and mistral-5 aliases with no invented price', () => {
   const c = vibeConfig('active_model = "x"\n', 'low');
-  for (const [model, alias] of [['zai-glm-5-3-flash', 'glm-5-3-flash-classif'], ['deepseek-v4-1-flash-1017', 'deepseek-4-1-flash-classif']]) {
-    const block = c.slice(c.indexOf(`name = "${model}"`));
-    assert.ok(block.startsWith(`name = "${model}"`), `${model} alias block present`);
+  for (const [model, alias] of [
+    ['zai-glm-5-3-flash', 'glm-5-3-flash-classif'],
+    ['deepseek-v4-1-flash-1017', 'deepseek-4-1-flash-classif'],
+    ['mistral-5-flash', 'mistral-5-flash-classif'],
+    ['mistral-5-nano', 'mistral-5-nano-classif'],
+  ]) {
+    const start = c.indexOf(`name = "${model}"`);
+    assert.ok(start >= 0, `${model} alias block present`);
+    const next = c.indexOf('\n[[models]]', start);
+    const block = next >= 0 ? c.slice(start, next) : c.slice(start);
     assert.ok(block.includes(`alias = "${alias}"`), `${model} alias named`);
     assert.ok(block.includes('thinking = "low"'), `${model} alias follows the level`);
     assert.ok(!block.includes('_price'), `${model} price left at 0 (unknown)`);
+  }
+});
+
+test('seat catalogue exposes mistral-5-flash and mistral-5-nano on the vibe route', async () => {
+  const { ROUTES } = await import('../run-seat.mjs');
+  for (const [label, alias, family] of [
+    ['mistral-5-flash', 'mistral-5-flash-classif', 'Mistral 5 Flash'],
+    ['mistral-5-nano', 'mistral-5-nano-classif', 'Mistral 5 Nano'],
+  ]) {
+    const r = ROUTES[label];
+    assert.ok(r, `${label} present in ROUTES`);
+    assert.equal(r.family, family);
+    assert.equal(r.model, alias);
+    assert.equal(r.effort, 'low');
+    assert.ok(r.route.includes(`VIBE_ACTIVE_MODEL=${alias}`), `${label} route names its alias`);
+    assert.ok(r.route.includes('VIBE_HOME=<classif>/vibe/low'), `${label} route uses low VIBE_HOME`);
+  }
+});
+
+test('vibeHome refreshes an existing config.toml missing newly added aliases', () => {
+  const tmpRoot = mkdtempSync(path.join(os.tmpdir(), 'vibe-home-refresh-'));
+  try {
+    const src = path.join(tmpRoot, 'src.toml');
+    writeFileSync(src, 'active_model = "x"\n[[providers]]\nname = "mistral"\n\n[[mcp_servers]]\nname = "h2a"\n', { mode: 0o600 });
+    const staleDir = path.join(tmpRoot, 'vibe', 'low');
+    mkdirSync(staleDir, { recursive: true, mode: 0o700 });
+    writeFileSync(path.join(staleDir, 'config.toml'), 'active_model = ""\nalias = "glm-5-3-classif"\n', { mode: 0o600 });
+    const dir = vibeHome(tmpRoot, 'low', { source: src });
+    const refreshed = readFileSync(path.join(dir, 'config.toml'), 'utf8');
+    assert.ok(refreshed.includes('alias = "mistral-5-flash-classif"'));
+    assert.ok(refreshed.includes('alias = "mistral-5-nano-classif"'));
+    assert.ok(!refreshed.includes('mcp_servers'));
+  } finally {
+    rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
 
