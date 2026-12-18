@@ -1,4 +1,4 @@
-# Benchmarks B et C — comparatif modèles (`gemini-4-hydrogen-low`, `gemini-4-neon-low`, `astra-6.2-low`, `CP+ astra-6.2-low`, `fable-5.2-low`, `glm-5.3-flash-low`, `deepseek-4.1-flash-low`)
+# Benchmarks B et C — comparatif modèles (`gemini-4-hydrogen-low`, `gemini-4-neon-low`, `astra-6.2-low`, `CP+ astra-6.2-low`, `fable-5.2-low`, `glm-5.3-flash-low`, `deepseek-4.1-flash-low`, `mistral-5-flash`, `mistral-5-nano`)
 
 ## Verdicts en tête
 
@@ -43,6 +43,18 @@
 - **Sur C, écarté en primaire et en repli au seuil D4.** En mise au point, **21/95** P ∪ S manqués et 54 invalides. La précision de 75,51 % dépasse celle d'Astra 6.2 low (68,12 %) et de Fable 5.2 low (73,64 %). Le rappel est de 77,89 %, contre 98,95 % et 100,00 %. En aveugle, **28/94** P ∪ S manqués, rappel 70,21 %, précision 81,48 %, 67 invalides et **D4 échoué**.
   - Le protocole figé limite Vibe à un tour (`--max-turns 1`). Les arrêts `turn_limit` expliquent la majorité des réponses invalides en C (120/121, dont 66/67 en aveugle).
 
+### Mistral 5 Flash (`mistral-5-flash`, siège Vibe, effort `low`)
+
+- **Sur B (100 PV / oracle 676)** : **58/100** acceptés, **42** invalides (`J=4, V=23, Pr=0, T=15`, 15 arrêts `turn_limit` au tour 1), P **34,13 %**, R **23,37 %** `[20,34 % ; 26,71 %]`, F1 strict **0,277** (mise au point **0,268**, aveugle **0,290**), 518/676 manqués, 100 appels, 45,60 min, 4 134 142 jetons, coût `missing source`.
+  - Comparaison Hydrogen low (F1 0,303, P 28,05 %, R 32,99 %, 96/100 acceptés) : F1 `-0,026`, P `+6,08 pts`, R `-9,62 pts`, `-38` acceptés.
+  - Comparaison Neon low (F1 0,278, P 24,41 %, R 32,40 %, 92/100 acceptés) : F1 `-0,001`, P `+9,72 pts`, R `-9,03 pts`, `-34` acceptés.
+  - Comparaison Astra low (v12 : F1 0,424, P 37,30 %, R 49,10 %, 100/100 acceptés ; GPT-6.2-Astra low : F1 0,363, P 27,59 %, R 53,25 %, 99/100 acceptés) : F1 `-0,147` vs v12 (`-0,086` vs 6.2), P `-3,17 pts` vs v12 (`+6,54 pts` vs 6.2), R `-25,73 pts` vs v12 (`-29,88 pts` vs 6.2).
+- **Sur C** : non exécuté (verrouillage du trousseau système à `2026-12-18T21:29:40Z`, `Failed to unlock the collection` ; `CLASSIF_BLIND_KEY` non défini dans l'environnement pour le jeu aveugle).
+
+### Mistral 5 Nano (`mistral-5-nano`, siège Vibe, effort `low`)
+
+- **Sur B et C** : interrompu à 6/100 PV sur B puis bloqué sur C par le verrouillage du trousseau système (`Can't read MISTRAL_API_KEY from the system keyring for mistral provider (Failed to unlock the collection!)` à `2026-12-18T21:29:40Z`). Les 94 entrées en échec d'authentification ont été archivées hors cache (`cache-failed-20261218T2131/`) ; les 6 PV avec `code 0` restent en cache pour reprise après déverrouillage.
+
 ---
 
 ## 1. Benchmark B — détection PV (oracle 676, protocole gelé v11/v12)
@@ -73,6 +85,9 @@ Protocole figé : 100 PV du manifeste `v101b` (50 mise au point = 372 actes, 50 
 | Total (100 PV, 676) | **Gemini 4 Neon low (agy)** | **92/100** | **457/676** | **32,40 %** | **[28,98 % ; 36,02 %]** | **24,41 %** | **0,278** | **8** | **48,34 min actifs** | **114 (100 PV)** | **3 771 530** | `missing source` |
 | Mise au point (50 PV, 372) | Gemini 4 Neon low (agy) | 46/50 | 230/372 | 38,17 % | [33,38 % ; 43,21 %] | 27,10 % | 0,317 | 4 | — | 50 | — | `missing source` |
 | Aveugle (50 PV, 304) | Gemini 4 Neon low (agy) | 46/50 | 227/304 | 25,33 % | [20,77 % ; 30,50 %] | 20,64 % | 0,227 | 4 | — | 50 | — | `missing source` |
+| Total (100 PV, 676) | **Mistral 5 Flash (Vibe, low)** | **58/100** | **518/676** | **23,37 %** | **[20,34 % ; 26,71 %]** | **34,13 %** | **0,277** | **42** | **45,60 min** | **100** | **4 134 142** | `missing source` |
+| Mise au point (50 PV, 372) | Mistral 5 Flash (Vibe, low) | 31/50 | 287/372 | 22,85 % | [18,87 % ; 27,38 %] | 32,32 % | 0,268 | 19 | — | 50 | — | `missing source` |
+| Aveugle (50 PV, 304) | Mistral 5 Flash (Vibe, low) | 27/50 | 231/304 | 24,01 % | [19,55 % ; 29,12 %] | 36,50 % | 0,290 | 23 | — | 50 | — | `missing source` |
 | Total (100 PV, 676) | **DeepSeek 4.1 Flash low (Vibe)** | **58/100** | **562/676** | **16,86 %** | **[14,23 % ; 19,87 %]** | **22,98 %** | **0,195** | **42** | **19,72 min** | **100** | **3 644 106** | **2,06416 USD** |
 | Mise au point (50 PV, 372) | DeepSeek 4.1 Flash low (Vibe) | 27/50 | 315/372 | 15,32 % | [12,02 % ; 19,34 %] | 20,21 % | 0,174 | 23 | — | 50 | 1 828 973 | 1,08810 USD |
 | Aveugle (50 PV, 304) | DeepSeek 4.1 Flash low (Vibe) | 31/50 | 247/304 | 18,75 % | [14,76 % ; 23,52 %] | 26,64 % | 0,220 | 19 | — | 50 | 1 815 133 | 0,97606 USD |
@@ -88,6 +103,8 @@ Notes B :
 - **Neon low** : 92/100 acceptés (`J=0, V=1, Pr=0, T=7`, 7 collisions MCP AGY au démarrage, 92/93 appels modèle acceptés), 48,34 min actifs (14 échecs auth transitoires archivés dans `cache-failed-20261120T0257/` puis repris), 3 771 530 jetons. Agrégats : `neon-bench-b-aggregates.json`.
 - **GLM 5.3 Flash low.** 76 invalides (`J=4, V=58, Pr=0, T=14`). Vibe a arrêté 14 appels à la limite d'un tour. Concurrence 10, 86 appels avec code 0, zéro outil. [Agrégats B](glm-5.3-flash-low-bench-b-aggregates.json)
 - **DeepSeek 4.1 Flash low.** 42 invalides (`J=0, V=31, Pr=0, T=11`). Vibe a exporté 7 arrêts à la limite d'un tour et 4 interruptions de flux Mistral (`1110`). Concurrence 10, 89 appels avec code 0, zéro outil. [Agrégats B](deepseek-4.1-flash-low-bench-b-aggregates.json)
+- **Mistral 5 Flash.** 58/100 acceptés, 42 invalides (`J=4, V=23, Pr=0, T=15`, 15 arrêts `turn_limit` au tour 1), 0 outil. Concurrence 4, 85/100 appels `code 0`, 45,60 min (`p50 92,6 s`, `p90 198,4 s`), 4 134 142 jetons (`2 319 180` entrée dont `198 656` cache, `1 814 962` sortie), coût `missing source`. Autres métriques : F1 large `0,269`, tolérant étape F1 `0,325` (`+27`), souple F1 `0,288` (`+6`), F1 4 docs humains `0,308`. [Agrégats B](mistral-5-flash-bench-b-aggregates.json)
+- **Mistral 5 Nano.** Interrompu à 6/100 PV par verrouillage du trousseau système à `2026-12-18T21:29:40Z` (`Failed to unlock the collection`). 94 échecs d'authentification archivés hors cache (`cache-failed-20261218T2131/`), non scoré.
 
 ---
 
@@ -132,7 +149,8 @@ Notes C :
 - `tools/classif/run-seat.mjs`, `tools/classif/csets/{seat,run,bench-b,bench-b-score,bench-b-cp,inputs,matching,quota}.mjs` et `tools/classif/csets.mk` couvrent B, B-CP+ et C par `BENCH_MODEL` et `BENCH_CONCURRENCY`.
 - Identifiants vérifiés : `gemini-4-hydrogen-low`, `gemini-4-neon-low`, `gemini-3.8-flash-low` (`agy`), `gpt-6.2-astra` (`astra-6.2-low`, Codex `0.171.0+`), `claude-fable-5-2` (`fable-5.2-low`, `claude -p --output-format stream-json --verbose`, `rate_limit_event` suivi sur chaque appel).
 - Vibe 3.2.0 a exécuté `zai-glm-5-3-flash` et `deepseek-v4-1-flash-1017` en effort `low`, avec une concurrence de 10, un tour maximal et le plafond de 0,50 USD par appel. Les montants sont estimés à partir des exports Vibe et des tarifs publics Mistral. [Tarifs en USD](https://docs.mistral.ai/inference/pricing?currency=usd)
-- Garde de quota : arrêt à 90 % hebdo (`used_percent >= 90` ou statut rejeté) et arrêt immédiat sur `429`/refus quota/auth sans mise en cache, reprise par cache.
+- Vibe 3.2.7 a exécuté `mistral-5-flash` (alias `mistral-5-flash-classif`, effort `low`) sur B avec concurrence 4, `--max-turns 1` et `--max-price 0.50` ; le siège `mistral-5-nano` (`mistral-5-nano-classif`, effort `low`) suit le même schéma.
+- Garde de quota : arrêt à 90 % hebdo (`used_percent >= 90` ou statut rejeté) et arrêt immédiat sur `429`/refus quota/auth (y compris verrouillage du trousseau système Vibe) sans mise en cache, reprise par cache.
 
 ---
 
@@ -147,3 +165,5 @@ Notes C :
 | 5 | **Fable 5.2 low** | Claude | Terminé (B + C) | Hebdo `18 % -> 34 %` (0 refus, reset 26 nov. 17 h 00 Montréal) |
 | 6 | **GLM 5.3 Flash low** | Vibe | Terminé (B + C) | 0 refus |
 | 7 | **DeepSeek 4.1 Flash low** | Vibe | Terminé (B + C) | 0 refus |
+| 8 | **Mistral 5 Flash** | Vibe | B terminé ; C bloqué | B : 0 refus ; C bloqué (trousseau verrouillé + `CLASSIF_BLIND_KEY` non défini) |
+| 9 | **Mistral 5 Nano** | Vibe | Bloqué (B à 6/100, C non lancé) | Verrouillage trousseau système à `2026-12-18T21:29:40Z` |
