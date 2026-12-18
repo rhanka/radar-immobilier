@@ -76,6 +76,51 @@ keyring-summary:
 	  -v "$(OVERLAY)/keyring-summary.mjs:/workspace/keyring-summary.mjs:ro" "$(LOCAL_IMAGE)" \
 	  -ceu 'mkdir /keyring; cp -a /source/. /keyring/; node /workspace/keyring-summary.mjs'
 
+.PHONY: keyring-list-accounts
+keyring-list-accounts: ## List accounts (id, transport, targetProvider, ownerScopeRef, status; no secrets)
+	@test -n "$(LOCAL_IMAGE)" || { echo "LOCAL_IMAGE is required" >&2; exit 1; }
+	@test -d "$(KEYRING_SOURCE_DIR)" -a -f "$(KEYRING_SOURCE_DIR)/.key" \
+	  || { echo "KEYRING_SOURCE_DIR with .key is required" >&2; exit 1; }
+	@set -euo pipefail; \
+	  src="$$(cd -- "$(KEYRING_SOURCE_DIR)" && pwd -P)"; \
+	  docker run --rm --init --network none --entrypoint node --user "$$(id -u):$$(id -g)" \
+	    -v "$$src:/source:ro" \
+	    -v "$(OVERLAY)/keyring-extract.mjs:/workspace/keyring-extract.mjs:ro" \
+	    "$(LOCAL_IMAGE)" /workspace/keyring-extract.mjs list /source
+
+EXTRACT_TRANSPORT ?=
+EXTRACT_ACCOUNT_ID ?=
+
+.PHONY: keyring-extract-account
+keyring-extract-account: ## Extract one account from a local keyring into a new 0700 dir with a fresh .key
+	@test -n "$(LOCAL_IMAGE)" || { echo "LOCAL_IMAGE is required" >&2; exit 1; }
+	@test -d "$(KEYRING_SOURCE_DIR)" -a -f "$(KEYRING_SOURCE_DIR)/.key" \
+	  || { echo "KEYRING_SOURCE_DIR with .key is required" >&2; exit 1; }
+	@[[ "$(EXTRACT_TRANSPORT)" =~ ^(codex|cloud-code|muse)$$ ]] \
+	  || { echo "EXTRACT_TRANSPORT must be codex, cloud-code or muse" >&2; exit 1; }
+	@test -n "$(EXTRACT_OUT)" || { echo "EXTRACT_OUT is required" >&2; exit 1; }
+	@set -euo pipefail; umask 077; out="$(EXTRACT_OUT)"; \
+	  out="$${out%/}"; \
+	  test -n "$$out" || { echo "EXTRACT_OUT must name a new directory" >&2; exit 1; }; \
+	  if [ -L "$$out" ] || [ -e "$$out" ]; then \
+	    echo "EXTRACT_OUT must not exist yet (no symlink, no overwrite)" >&2; exit 1; fi; \
+	  base="$$(basename -- "$$out")"; \
+	  case "$$base" in ""|"."|"..") echo "EXTRACT_OUT must name a new directory" >&2; exit 1;; esac; \
+	  dir="$$(dirname -- "$$out")"; \
+	  test -d "$$dir" || { echo "EXTRACT_OUT parent directory must exist" >&2; exit 1; }; \
+	  dir="$$(cd -- "$$dir" && pwd -P)"; root="$$(cd -- "$(ROOT)" && pwd -P)"; \
+	  case "$$dir/" in "$$root/"*) echo "EXTRACT_OUT must be outside the repository" >&2; exit 1;; esac; \
+	  if git -C "$$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then \
+	    echo "EXTRACT_OUT must be outside any git work tree" >&2; exit 1; fi; \
+	  { test -O "$$dir" && test "$$(stat -c %a -- "$$dir")" = 700; } \
+	    || { echo "EXTRACT_OUT parent directory must be yours with mode 0700" >&2; exit 1; }; \
+	  src="$$(cd -- "$(KEYRING_SOURCE_DIR)" && pwd -P)"; \
+	  docker run --rm --init --network none --entrypoint node --user "$$(id -u):$$(id -g)" \
+	    -v "$$src:/source:ro" \
+	    -v "$$dir:/out-parent:rw" \
+	    -v "$(OVERLAY)/keyring-extract.mjs:/workspace/keyring-extract.mjs:ro" \
+	    "$(LOCAL_IMAGE)" /workspace/keyring-extract.mjs extract /source "/out-parent/$$base" "$(EXTRACT_TRANSPORT)" "$(EXTRACT_ACCOUNT_ID)"
+
 .PHONY: enroll-cloud-code
 enroll-cloud-code:
 	@test "$(ENV)" = "test-refresh-018" || { echo "ENV=test-refresh-018 is required" >&2; exit 1; }
@@ -323,10 +368,17 @@ cleanup-keyring-import-prod:
 	  echo "cleanup guard: prod identity confirmed"; \
 	  $(IMPORT_K_PROD) delete $(IMPORT_OBJECTS) --ignore-not-found --wait=true
 
+.PHONY: test-keyring-extract
+test-keyring-extract: ## Hermetic and container tests of keyring account listing and extraction
+	@bash "$(OVERLAY)/keyring-extract.test.sh"
+
 .PHONY: test-keyring-import
-test-keyring-import: ## Hermetic tests of the keyring account import (no cluster)
-	@node --test "$(OVERLAY)/keyring-import/account-import.selftest.mjs"
+test-keyring-import: ## Hermetic tests of the keyring account import and extraction (no cluster)
+	@docker run --rm --init --network none --entrypoint node --user "$$(id -u):$$(id -g)" \
+	  -v "$(OVERLAY):/overlay:ro" \
+	  node:24-bookworm-slim --test /overlay/keyring-import/account-import.selftest.mjs
 	@bash "$(OVERLAY)/keyring-import/keyring-import.test.sh"
+	@$(MAKE) -s -f "$(lastword $(MAKEFILE_LIST))" test-keyring-extract ENV=$(ENV)
 
 .PHONY: test-enroll-targets
 test-enroll-targets: ## Hermetic guard tests of the enroll targets (no cluster, no enrollment run)
