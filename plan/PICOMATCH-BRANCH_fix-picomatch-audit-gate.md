@@ -30,5 +30,5 @@ Remove the eight expired exceptions for GHSA-fc5q-39xc-vjpf and verify the audit
 ## Plan / Todo (lot-based)
 - [x] Confirm the isolated worktree and baseline audit tests.
 - [x] Remove the Vite, Vitest, svelte-check and typescript-estree exceptions.
-- [ ] Remove the picomatch, fdir and two tinyglobby exceptions and record the withdrawal.
-- [ ] Verify a clean audit after expiry and run all four security test files.
+- [x] Remove the picomatch, fdir and two tinyglobby exceptions and record the withdrawal.
+- [x] Verify a clean audit after expiry and run all four security test files.
