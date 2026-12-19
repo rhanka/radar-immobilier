@@ -218,6 +218,62 @@ make -f deploy/k8s/refresh-cronjobs/refresh-018.mk run-keyring-import-prod \
 `refresh-pv: model receipt` shows `gpt-6.2-astra` with status `completed`.
 Failed receipts carry `failureDetail` (v1.2.38+).
 
+## Re-enrolling the prod cloud-code seat (standard procedure)
+
+**When.** Gemini receipts (`gemini-3.8-flash` verifier, `gemini-4-hydrogen`
+fallback) fail with `http-403` / `auth_failed`, then `no-route` ("cloud-code
+authentication must be renewed").
+
+**Rules.**
+- **Google account: the dedicated throwaway account only** — the same account
+  the workstation `agy` CLI uses. Never the owner's personal account. In the
+  Google account chooser, pick the throwaway account explicitly; do not take the
+  account that happens to be signed in.
+- **Exactly one cloud-code account in prod.** Import the new seat, then remove
+  every other cloud-code account (step 6).
+- A `403 PERMISSION_DENIED` with reason `TOS_VIOLATION` means Google disabled
+  Cloud Code on that Google account. Re-enrolling the same account never fixes
+  it. The library maps it to `auth_failed` and hides the reason: test locally
+  (step 3) to see it.
+- Automated bursts on a consumer seat triggered both known suspensions. The
+  workstation `agy` and prod share the quota of the throwaway account.
+
+**1. Fresh source keyring.** A new `0700` directory under `~/.sentropic/`
+holding only a copy of the master `.key`, no account.
+
+**2. Enroll** with `enroll-cloud-code` (OAuth in the browser; the callback
+listens on `127.0.0.1`, so the container runs with `--network host`). Pass the
+prod owner scope from Secret `radar-refresh-runtime` (never echoed). Choose the
+throwaway account. Check with `keyring-list-accounts`: one `cloud-code` account,
+status `active`.
+
+**3. Local test before import.** Make one `gemini-3.8-flash` call through the
+llm-mesh cloud-code transport of the prod jobs image, on a container copy of the
+source keyring, printing only status and error reason. Expected: success, or
+`429 QUOTA_EXHAUSTED` (quota shared with workstation `agy`; it resets).
+`403 TOS_VIOLATION` means the wrong or a disabled Google account: stop.
+
+**4. Extract, render, import.** Steps 1-3 of this runbook with
+`EXTRACT_TRANSPORT=cloud-code`, `IMPORT_TRANSPORT=cloud-code`,
+`IMPORT_PRIORITY=` (empty). The import refuses while a refresh pod runs.
+
+**5. Compute the pseudonym** of the new seat: `acct-` + the first 10 hex of
+`sha256(accountId)`.
+
+**6. Remove the other cloud-code accounts.** Run a one-off Job with the prod jobs
+image, under `flock -n /keyring/runtime/.refresh.lock`, that lists accounts with
+the `@sentropic/llm-mesh-refresh` facade for the owner scope, exits if the new
+seat is absent, and calls `facade.removeAccount(accountId, { ownerScope })` on
+every other account whose `providerId` is `cloud-code`. Delete the Job after it
+completes. Never touch accounts of other transports.
+
+**7. Shred** the extracted directory and the render; keep the source keyring
+`0700`.
+
+**8. Log and verify.** Add a sealed operations log entry. On the next
+`radar-refresh-pv` cycle, check that `gemini-3.8-flash` receipts show
+`completed`.
+
 ## Local verification (hermetic, no cluster)
 
 To run the offline import and extraction test suite locally without touching
