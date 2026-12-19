@@ -32,7 +32,7 @@ See also [docs/runbooks/prod-promotion.md](../runbooks/prod-promotion.md) and
   reseal, commit). Keep an offline backup copy of the key outside this machine.
 - Format: `REFC1` | IV (12 bytes) | GCM tag (16 bytes) | AES-256-GCM ciphertext,
   handled by `scripts/reference-seal.mjs`.
-- Plaintext SHA-256: `017be7732a7d7217580179b481919bd736e2eb62cd8f6c3b110275568064afa0`
+- Plaintext SHA-256: `579396edf66cd9789d9c2cb8e1863a19cddb696eb1ff37a648b44e97c15109e9`
 
 ## Append procedure
 
