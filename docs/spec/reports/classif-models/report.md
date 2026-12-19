@@ -43,17 +43,10 @@
 - **Sur C, écarté en primaire et en repli au seuil D4.** En mise au point, **21/95** P ∪ S manqués et 54 invalides. La précision de 75,51 % dépasse celle d'Astra 6.2 low (68,12 %) et de Fable 5.2 low (73,64 %). Le rappel est de 77,89 %, contre 98,95 % et 100,00 %. En aveugle, **28/94** P ∪ S manqués, rappel 70,21 %, précision 81,48 %, 67 invalides et **D4 échoué**.
   - Le protocole figé limite Vibe à un tour (`--max-turns 1`). Les arrêts `turn_limit` expliquent la majorité des réponses invalides en C (120/121, dont 66/67 en aveugle).
 
-### Mistral 5 Flash (`mistral-5-flash`, siège Vibe, effort `low`)
+### Mistral 5 Flash and Nano (Vibe, effort `low`)
 
-- **Sur B (100 PV / oracle 676)** : **58/100** acceptés, **42** invalides (`J=4, V=23, Pr=0, T=15`, 15 arrêts `turn_limit` au tour 1), P **34,13 %**, R **23,37 %** `[20,34 % ; 26,71 %]`, F1 strict **0,277** (mise au point **0,268**, aveugle **0,290**), 518/676 manqués, 100 appels, 45,60 min, 4 134 142 jetons, coût `missing source`.
-  - Comparaison Hydrogen low (F1 0,303, P 28,05 %, R 32,99 %, 96/100 acceptés) : F1 `-0,026`, P `+6,08 pts`, R `-9,62 pts`, `-38` acceptés.
-  - Comparaison Neon low (F1 0,278, P 24,41 %, R 32,40 %, 92/100 acceptés) : F1 `-0,001`, P `+9,72 pts`, R `-9,03 pts`, `-34` acceptés.
-  - Comparaison Astra low (v12 : F1 0,424, P 37,30 %, R 49,10 %, 100/100 acceptés ; GPT-6.2-Astra low : F1 0,363, P 27,59 %, R 53,25 %, 99/100 acceptés) : F1 `-0,147` vs v12 (`-0,086` vs 6.2), P `-3,17 pts` vs v12 (`+6,54 pts` vs 6.2), R `-25,73 pts` vs v12 (`-29,88 pts` vs 6.2).
-- **Sur C** : non exécuté (verrouillage du trousseau système à `2026-12-18T21:29:40Z`, `Failed to unlock the collection` ; `CLASSIF_BLIND_KEY` non défini dans l'environnement pour le jeu aveugle).
-
-### Mistral 5 Nano (`mistral-5-nano`, siège Vibe, effort `low`)
-
-- **Sur B et C** : interrompu à 6/100 PV sur B puis bloqué sur C par le verrouillage du trousseau système (`Can't read MISTRAL_API_KEY from the system keyring for mistral provider (Failed to unlock the collection!)` à `2026-12-18T21:29:40Z`). Les 94 entrées en échec d'authentification ont été archivées hors cache (`cache-failed-20261218T2131/`) ; les 6 PV avec `code 0` restent en cache pour reprise après déverrouillage.
+- On B, Flash and Nano scored strict F1 of 0.277 and 0.202. Hydrogen low scored 0.303, Neon low 0.278 and Astra 6.2 low 0.363. Flash had the highest precision of the five at 34.13%. Nano accepted 70/100 documents versus 58/100 for Flash, while the three references accepted 92–99/100.
+- On C tuning, Flash and Nano each missed 3/95 P ∪ S units. Hydrogen low and Neon low missed none, and Astra 6.2 low missed 1/95. On C blind, Flash and Nano missed 5/94 and 4/94 versus 2/94 for Hydrogen low and 3/94 for Neon low. Astra 6.2 low alone passed blind D4 among these five with 0/94 misses. Blind precision was 77.39% for Flash and 75.00% for Nano versus 76.67%, 78.45% and 76.42% for Hydrogen, Neon and Astra 6.2.
 
 ---
 
@@ -85,9 +78,12 @@ Protocole figé : 100 PV du manifeste `v101b` (50 mise au point = 372 actes, 50 
 | Total (100 PV, 676) | **Gemini 4 Neon low (agy)** | **92/100** | **457/676** | **32,40 %** | **[28,98 % ; 36,02 %]** | **24,41 %** | **0,278** | **8** | **48,34 min actifs** | **114 (100 PV)** | **3 771 530** | `missing source` |
 | Mise au point (50 PV, 372) | Gemini 4 Neon low (agy) | 46/50 | 230/372 | 38,17 % | [33,38 % ; 43,21 %] | 27,10 % | 0,317 | 4 | — | 50 | — | `missing source` |
 | Aveugle (50 PV, 304) | Gemini 4 Neon low (agy) | 46/50 | 227/304 | 25,33 % | [20,77 % ; 30,50 %] | 20,64 % | 0,227 | 4 | — | 50 | — | `missing source` |
-| Total (100 PV, 676) | **Mistral 5 Flash (Vibe, low)** | **58/100** | **518/676** | **23,37 %** | **[20,34 % ; 26,71 %]** | **34,13 %** | **0,277** | **42** | **45,60 min** | **100** | **4 134 142** | `missing source` |
-| Mise au point (50 PV, 372) | Mistral 5 Flash (Vibe, low) | 31/50 | 287/372 | 22,85 % | [18,87 % ; 27,38 %] | 32,32 % | 0,268 | 19 | — | 50 | — | `missing source` |
-| Aveugle (50 PV, 304) | Mistral 5 Flash (Vibe, low) | 27/50 | 231/304 | 24,01 % | [19,55 % ; 29,12 %] | 36,50 % | 0,290 | 23 | — | 50 | — | `missing source` |
+| Total (100 PV, 676) | **Mistral 5 Flash (Vibe, low)** | **58/100** | **518/676** | **23.37%** | **[20.34%, 26.71%]** | **34.13%** | **0.277** | **42** | **45.60 min** | **100** | **4,134,142** | `missing source` |
+| Tuning (50 PV, 372) | Mistral 5 Flash (Vibe, low) | 31/50 | 287/372 | 22.85% | [18.87%, 27.38%] | 32.32% | 0.268 | 19 | 45.60 min | 50 | 2,090,797 | `missing source` |
+| Blind (50 PV, 304) | Mistral 5 Flash (Vibe, low) | 27/50 | 231/304 | 24.01% | [19.55%, 29.12%] | 36.50% | 0.290 | 23 | 43.94 min | 50 | 2,043,345 | `missing source` |
+| Total (100 PV, 676) | **Mistral 5 Nano (Vibe, low)** | **70/100** | **557/676** | **17.60%** | **[14.92%, 20.66%]** | **23.80%** | **0.202** | **30** | **107.53 min** | **199 (100 PV)** | **3,795,000** | `missing source` |
+| Tuning (50 PV, 372) | Mistral 5 Nano (Vibe, low) | 32/50 | 316/372 | 15.05% | [11.78%, 19.04%] | 23.24% | 0.183 | 18 | 107.53 min | 98 (50 PV) | 1,915,077 | `missing source` |
+| Blind (50 PV, 304) | Mistral 5 Nano (Vibe, low) | 38/50 | 241/304 | 20.72% | [16.55%, 25.63%] | 24.32% | 0.224 | 12 | 88.92 min | 101 (50 PV) | 1,879,923 | `missing source` |
 | Total (100 PV, 676) | **DeepSeek 4.1 Flash low (Vibe)** | **58/100** | **562/676** | **16,86 %** | **[14,23 % ; 19,87 %]** | **22,98 %** | **0,195** | **42** | **19,72 min** | **100** | **3 644 106** | **2,06416 USD** |
 | Mise au point (50 PV, 372) | DeepSeek 4.1 Flash low (Vibe) | 27/50 | 315/372 | 15,32 % | [12,02 % ; 19,34 %] | 20,21 % | 0,174 | 23 | — | 50 | 1 828 973 | 1,08810 USD |
 | Aveugle (50 PV, 304) | DeepSeek 4.1 Flash low (Vibe) | 31/50 | 247/304 | 18,75 % | [14,76 % ; 23,52 %] | 26,64 % | 0,220 | 19 | — | 50 | 1 815 133 | 0,97606 USD |
@@ -104,7 +100,10 @@ Notes B :
 - **GLM 5.3 Flash low.** 76 invalides (`J=4, V=58, Pr=0, T=14`). Vibe a arrêté 14 appels à la limite d'un tour. Concurrence 10, 86 appels avec code 0, zéro outil. [Agrégats B](glm-5.3-flash-low-bench-b-aggregates.json)
 - **DeepSeek 4.1 Flash low.** 42 invalides (`J=0, V=31, Pr=0, T=11`). Vibe a exporté 7 arrêts à la limite d'un tour et 4 interruptions de flux Mistral (`1110`). Concurrence 10, 89 appels avec code 0, zéro outil. [Agrégats B](deepseek-4.1-flash-low-bench-b-aggregates.json)
 - **Mistral 5 Flash.** 58/100 acceptés, 42 invalides (`J=4, V=23, Pr=0, T=15`, 15 arrêts `turn_limit` au tour 1), 0 outil. Concurrence 4, 85/100 appels `code 0`, 45,60 min (`p50 92,6 s`, `p90 198,4 s`), 4 134 142 jetons (`2 319 180` entrée dont `198 656` cache, `1 814 962` sortie), coût `missing source`. Autres métriques : F1 large `0,269`, tolérant étape F1 `0,325` (`+27`), souple F1 `0,288` (`+6`), F1 4 docs humains `0,308`. [Agrégats B](mistral-5-flash-bench-b-aggregates.json)
-- **Mistral 5 Nano.** Interrompu à 6/100 PV par verrouillage du trousseau système à `2026-12-18T21:29:40Z` (`Failed to unlock the collection`). 94 échecs d'authentification archivés hors cache (`cache-failed-20261218T2131/`), non scoré.
+- **B Flash precision.** Wilson 95% intervals are [29.95%, 38.56%] overall, [26.96%, 38.19%] on tuning and [30.14%, 43.37%] on blind. Token counts include the 15 calls that stopped at the turn limit.
+- **Mistral 5 Nano.** The 30 invalid responses break down as `J=6, V=24, Pr=0, T=0` (tuning `J=3, V=15`, blind `J=3, V=9`). Precision Wilson 95% intervals are [20.28%, 27.72%] overall, [18.35%, 28.96%] on tuning and [19.50%, 29.90%] on blind.
+- **B Nano execution.** Five cache resumes followed Vibe Pro account or quota refusals, with 35 and 40 calls in the two longest batches after the keyring stop. The log records 199 calls, including 94 keyring failures and 5 nonzero exits during the resumes. The 100 calls with exit code 0 account for the table's 3,795,000 tokens. The log records 4,019,775 tokens across all attempts.
+- **B elapsed time.** Each Mistral time spans the first request through the last response for that row and includes pauses. The tuning and blind spans overlap.
 
 ---
 
@@ -119,6 +118,8 @@ Protocole figé : jeux C (252 unités mise au point dont 95 P ∪ S ; 252 unité
 | Mise au point | **GPT-6.2-Astra low** | **1/95** | **98,95 %** | **[94,28 % ; 99,81 %]** | **68,12 %** | **échoué** | **0** | **3,85 min actifs** | **262 (252 u.)** | **4 346 303** | `missing source` |
 | Mise au point | **Gemini 4 Hydrogen low** | **0/95** | **100,00 %** | **[96,11 % ; 100,00 %]** | **70,90 %** | **réussi** | **1** | ~11 min | 252 | ~4,8 M | `missing source` |
 | Mise au point | **Gemini 4 Neon low** | **0/95** | **100,00 %** | **[96,11 % ; 100,00 %]** | **75,40 %** | **réussi** | **0** | **16,78 min** | **252** | **4 735 833** | `missing source` |
+| Tuning | Mistral 5 Flash (Vibe, low) | 3/95 | 96.84% | [91.12%, 98.92%] | 73.60% | Fail | 0 | 16.98 min | 252 | 4,547,184 | `missing source` |
+| Tuning | Mistral 5 Nano (Vibe, low) | 3/95 | 96.84% | [91.12%, 98.92%] | 68.15% | Fail | 4 | 12.02 min | 252 | 4,491,072 | `missing source` |
 | Mise au point | Muse Wonder 1.0 low (série 13, P0) | 0/95 | 100,00 % | [96,11 % ; 100,00 %] | 59,01 % | réussi | 0 | `missing source` | 252 | `missing source` | `missing source` |
 | Mise au point | **GLM 5.3 Flash low (Vibe)** | **26/95** | **72,63 %** | **[62,92 % ; 80,59 %]** | **71,13 %** | **échoué** | **43** | **3,30 min** | **252** | **3 835 571** | **0,28302 USD** |
 | Mise au point | **DeepSeek 4.1 Flash low (Vibe)** | **21/95** | **77,89 %** | **[68,56 % ; 85,06 %]** | **75,51 %** | **échoué** | **54** | **4,32 min actives** | **252** | **4 074 155** | **0,40649 USD** |
@@ -128,6 +129,8 @@ Protocole figé : jeux C (252 unités mise au point dont 95 P ∪ S ; 252 unité
 | Aveugle | **Fable 5.2 low (claude)** | **1/94** | **98,94 %** | **[94,22 % ; 99,81 %]** | **78,81 %** | **échoué** | **0** | **2,19 min** | **252** | **3 296 525** | `missing source` |
 | Aveugle | **Gemini 4 Hydrogen low** | **2/94** | **97,87 %** | **[92,57 % ; 99,41 %]** | **76,67 %** | **échoué** | **1** | 9,91 min | 252 | ~4,8 M | `missing source` |
 | Aveugle | **Gemini 4 Neon low** | **3/94** | **96,81 %** | **[91,03 % ; 98,91 %]** | **78,45 %** | **échoué** | **0** | **16,79 min** | **252** | **4 787 924** | `missing source` |
+| Blind | Mistral 5 Flash (Vibe, low) | 5/94 | 94.68% | [88.15%, 97.71%] | 77.39% | Fail | 0 | 24.23 min | 253 (252 units) | 4,533,128 | `missing source` |
+| Blind | Mistral 5 Nano (Vibe, low) | 4/94 | 95.74% | [89.56%, 98.33%] | 75.00% | Fail | 1 | 11.76 min | 252 | 4,474,065 | `missing source` |
 | Aveugle | Muse Wonder 1.0 low (série 13, P0) | 1/94 | 98,94 % | [94,22 % ; 99,81 %] | 62,84 % | échoué | 0 | `missing source` | 252 | `missing source` | `missing source` |
 | Aveugle | Gemini 3.8 Flash low (v2 B) | `missing source` | — | — | — | — | — | — | — | — | `missing source` |
 | Aveugle | **GLM 5.3 Flash low (Vibe)** | **30/94** | **68,09 %** | **[58,11 % ; 76,64 %]** | **82,05 %** | **échoué** | **45** | **2,96 min** | **252** | **3 813 708** | **0,28477 USD** |
@@ -141,6 +144,9 @@ Notes C :
 - **Muse Wonder 1.0 low** : série 13 existante (prompt P0, comparaison indicative ; quota Muse à 92 % hebdo préservé).
 - **GLM 5.3 Flash low.** 217 appels avec code 0 et 35 arrêts à la limite d'un tour, zéro outil. [Agrégats C mise au point](glm-5.3-flash-low-tuning-aggregates.json) [Agrégats C aveugle](glm-5.3-flash-low-blind-aggregates.json)
 - **DeepSeek 4.1 Flash low.** 198 appels avec code 0 et 54 arrêts à la limite d'un tour, zéro outil. Après un faux signal 402 du garde-fou local, la reprise a réutilisé 235 unités en cache et lancé les 17 appels restants. Le score conserve l'appel concerné comme invalide sur la base de l'export Vibe `turn_limit`. Total de 5,51 min écoulées et 252 appels uniques. [Agrégats C mise au point](deepseek-4.1-flash-low-tuning-aggregates.json) [Agrégats C aveugle](deepseek-4.1-flash-low-blind-aggregates.json)
+- **C Flash.** Accepted 252/252 on each half. P ∪ S F1 was 0.836 on tuning and 0.852 on blind. Precision Wilson 95% intervals were [65.25%, 80.54%] and [68.93%, 84.08%]. The blind span and token count include the call that was retried. The resume used 144 cached units, and the 252 calls with exit code 0 used 4,515,032 tokens.
+- **C Nano.** Accepted 248/252 on tuning and 251/252 on blind. P ∪ S F1 was 0.800 and 0.841. Precision Wilson 95% intervals were [59.88%, 75.41%] and [66.56%, 81.89%].
+- **C execution.** Flash and Nano ran in parallel with concurrency 4 per model. Blind used `CLASSIF_ROLE=test-executor`. [Reproduction commands](../classif-csets/reproduce.md)
 
 ---
 
@@ -149,7 +155,8 @@ Notes C :
 - `tools/classif/run-seat.mjs`, `tools/classif/csets/{seat,run,bench-b,bench-b-score,bench-b-cp,inputs,matching,quota}.mjs` et `tools/classif/csets.mk` couvrent B, B-CP+ et C par `BENCH_MODEL` et `BENCH_CONCURRENCY`.
 - Identifiants vérifiés : `gemini-4-hydrogen-low`, `gemini-4-neon-low`, `gemini-3.8-flash-low` (`agy`), `gpt-6.2-astra` (`astra-6.2-low`, Codex `0.171.0+`), `claude-fable-5-2` (`fable-5.2-low`, `claude -p --output-format stream-json --verbose`, `rate_limit_event` suivi sur chaque appel).
 - Vibe 3.2.0 a exécuté `zai-glm-5-3-flash` et `deepseek-v4-1-flash-1017` en effort `low`, avec une concurrence de 10, un tour maximal et le plafond de 0,50 USD par appel. Les montants sont estimés à partir des exports Vibe et des tarifs publics Mistral. [Tarifs en USD](https://docs.mistral.ai/inference/pricing?currency=usd)
-- Vibe 3.2.7 a exécuté `mistral-5-flash` (alias `mistral-5-flash-classif`, effort `low`) sur B avec concurrence 4, `--max-turns 1` et `--max-price 0.50` ; le siège `mistral-5-nano` (`mistral-5-nano-classif`, effort `low`) suit le même schéma.
+- Vibe 3.2.7 ran `mistral-5-flash` and `mistral-5-nano` on B and C with aliases `mistral-5-flash-classif` and `mistral-5-nano-classif`, effort `low`, concurrency 4, `--max-turns 1` and `--max-price 0.50`.
+- Known issue. The import in `matching.mjs` and the defaults in `bench-b*.mjs` hardcode the removed worktree path `.claude/worktrees/agent-ae1c01a14a9859391/tools/bench-v11`, which resolved through a local symlink to staging for these runs.
 - Garde de quota : arrêt à 90 % hebdo (`used_percent >= 90` ou statut rejeté) et arrêt immédiat sur `429`/refus quota/auth (y compris verrouillage du trousseau système Vibe) sans mise en cache, reprise par cache.
 
 ---
@@ -165,5 +172,5 @@ Notes C :
 | 5 | **Fable 5.2 low** | Claude | Terminé (B + C) | Hebdo `18 % -> 34 %` (0 refus, reset 26 nov. 17 h 00 Montréal) |
 | 6 | **GLM 5.3 Flash low** | Vibe | Terminé (B + C) | 0 refus |
 | 7 | **DeepSeek 4.1 Flash low** | Vibe | Terminé (B + C) | 0 refus |
-| 8 | **Mistral 5 Flash** | Vibe | B terminé ; C bloqué | B : 0 refus ; C bloqué (trousseau verrouillé + `CLASSIF_BLIND_KEY` non défini) |
-| 9 | **Mistral 5 Nano** | Vibe | Bloqué (B à 6/100, C non lancé) | Verrouillage trousseau système à `2026-12-18T21:29:40Z` |
+| 8 | **Mistral 5 Flash** | Vibe | Completed B + C | C blind resumed once |
+| 9 | **Mistral 5 Nano** | Vibe | Completed B + C | B resumed from cache five times |
