@@ -51,3 +51,24 @@ saint-gabriel-de-valcartier after 3 `REFRESH_PDF_EXTRACT` failures: the fixed
     ceiling 300 s; env-tunable (REFRESH_PDFTOTEXT_*).
   - [x] Unit tests (5) via `make test-api SCOPE=... ENV=test-pdftotext-timeout`.
   - [x] Typecheck via the test stack's tsc.
+- [x] **Lot 3 — Review round 1 (PR #1232, Gemini Helium REQUEST-CHANGES)**
+  - [x] B1: clamp the floor branch to `ceilingMs` in `pdfToTextTimeoutMs`
+    (defense in depth for an exported pure function) + fail-fast validation
+    `floorMs <= ceilingMs` in `main()` + unit test.
+  - [x] B2: verified `DEFAULT_REFRESH_DOCUMENT_TIMEOUT_MS = 120_000` bounds
+    ONLY the document download (`readBodyWithinCap`,
+    `proces-verbaux-generic.ts:629`), never pdftotext or model calls — the
+    pdftotext cap applies through its own timer in `runPdftotext`. No cross
+    invariant required; actual values documented in the PR body.
+  - [x] B3: failure counter is durable in the coverage ledger (3 failures =
+    across sweeps, not per sweep); 1 document per city per pass; sweep
+    deadline 5 h 15 (`REFRESH_SWEEP_DEADLINE_MS=18900000`), CronJob
+    `activeDeadlineSeconds: 19800` (5 h 30), `concurrencyPolicy: Forbid`.
+    Worst case 300 s x 1 document x 1 city = 5 min on a 5 h 15 budget: no
+    starvation possible, ceiling kept at 300 s.
+  - [x] Risks: `positive()` rejects 0/NaN/floats (throws); `runPdftotext`
+    SIGKILLs the child on timeout (verified in code).
+  - [x] Nits: NaN/negative bytes guarded; boundary tests (floorBytes+1,
+    exact ceiling crossing at 275_000_000, floorMs > ceilingMs clamp).
+  - [x] Tests 9/9 via `make test-api SCOPE=... ENV=test-pdftotext-timeout`;
+    typecheck clean (tsc exit 0 on the api workspace).
