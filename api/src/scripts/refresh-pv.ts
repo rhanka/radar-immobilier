@@ -142,15 +142,19 @@ async function seedSavedInput(store: S3ObjectStore, city: string): Promise<Refre
  * failures. poppler's CPU time grows with the document, so the cap does too:
  * `floorMs` below `floorBytes`, then `msPerMB` per megabyte above it, capped
  * at `ceilingMs`. Defaults are read from the env (REFRESH_PDFTOTEXT_*) by the
- * caller; this function is pure for testing.
+ * caller; this function is pure for testing. The result is always clamped to
+ * `ceilingMs` — including the floor branch — so an inconsistent configuration
+ * (floorMs > ceilingMs) can never give a small PDF a longer timeout than a
+ * large one; main() additionally refuses such a configuration at startup.
  */
 export function pdfToTextTimeoutMs(
   bytes: number,
   options: { floorMs: number; floorBytes: number; msPerMB: number; ceilingMs: number },
 ): number {
-  if (bytes <= options.floorBytes) return options.floorMs;
+  const size = Number.isNaN(bytes) ? 0 : Math.max(0, bytes);
+  if (size <= options.floorBytes) return Math.min(options.floorMs, options.ceilingMs);
   return Math.min(
-    options.floorMs + Math.ceil((bytes - options.floorBytes) * options.msPerMB / 1_000_000),
+    options.floorMs + Math.ceil((size - options.floorBytes) * options.msPerMB / 1_000_000),
     options.ceilingMs,
   );
 }
@@ -271,6 +275,15 @@ export async function main(): Promise<void> {
       ceilingMs: positive("REFRESH_PDFTOTEXT_CEILING_MS", 300_000, 3_600_000),
     },
   };
+  // Fail fast on an inconsistent pdftotext configuration: a floor above the
+  // ceiling would give small PDFs a longer timeout than large ones. Note that
+  // REFRESH_DOCUMENT_TIMEOUT_MS (default 120 s) bounds only the document
+  // DOWNLOAD (readBodyWithinCap), not pdftotext or the model calls — the
+  // pdftotext cap applies through its own timer in runPdftotext, so no
+  // cross-invariant between the two is required.
+  if (runOptions.pdfToTextTimeout.floorMs > runOptions.pdfToTextTimeout.ceilingMs) {
+    throw new Error("REFRESH_PDFTOTEXT_FLOOR_MS must not exceed REFRESH_PDFTOTEXT_CEILING_MS");
+  }
   const sweepOptions = {
     // The sweep must stop itself, cursor up to date, before the Job's own
     // activeDeadlineSeconds SIGKILLs the pod. The value belongs to the manifest,
