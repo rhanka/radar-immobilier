@@ -213,8 +213,9 @@ test('gepa series shape: a non-empty subset of the GEPA routes, ceiling <= 5 %, 
   assert.throws(() => assertGepaSeriesShape({ ...ok, recallNonRegression: { baselineSeries: 0 } }, 5), /own verdict/);
 });
 
-test('agy seats: argon, carbon and 3.8 flash low on the same agy route; the stream parser fails closed', () => {
-  for (const [label, family] of [['gemini-4-argon-low', 'Gemini 4 Argon'], ['gemini-4-carbon-low', 'Gemini 4 Carbon'], ['gemini-3.8-flash-low', 'Gemini 3.8 Flash']]) {
+test('agy seats: argon, carbon, 3.8 flash, hydrogen, neon and helium low on the same agy route; the stream parser fails closed', () => {
+  for (const [label, family] of [['gemini-4-argon-low', 'Gemini 4 Argon'], ['gemini-4-carbon-low', 'Gemini 4 Carbon'], ['gemini-3.8-flash-low', 'Gemini 3.8 Flash'],
+    ['gemini-4-hydrogen-low', 'Gemini 4 Hydrogen'], ['gemini-4-neon-low', 'Gemini 4 Neon'], ['gemini-helium-low', 'Gemini Helium']]) {
     const r = ROUTES[label];
     assert.equal(r.family, family);
     assert.equal(r.effort, 'low');

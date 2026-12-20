@@ -24,7 +24,7 @@ function ensureLaneCodexRoute(label){
 }
 // BENCH_MODEL is a route label of the shared catalogue (run-seat.mjs ROUTES):
 // astra-low, astra-6.2-low (codex seats), gemini-4-hydrogen-low,
-// gemini-4-neon-low, gemini-3.8-flash-low (agy seats). Unknown labels fail
+// gemini-4-neon-low, gemini-3.8-flash-low, gemini-helium-low (agy seats). Unknown labels fail
 // in callSeat, never silently fall back.
 export const benchModel=process.env.BENCH_MODEL??'astra-low';
 export const isCodexBench=isCodexSeat(benchModel);

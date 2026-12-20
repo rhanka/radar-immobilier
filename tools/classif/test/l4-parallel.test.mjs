@@ -158,6 +158,7 @@ test('l4 families: routes grouped by seat family, input order kept inside a fami
   assert.equal(seatFamily('deepseek-4.1-flash-low'), 'vibe', 'owner 01/12: the flash DeepSeek seat joins the vibe family');
   assert.equal(seatFamily('mistral-5-flash'), 'vibe', 'owner 18/12: Mistral 5 Flash joins the vibe family');
   assert.equal(seatFamily('mistral-5-nano'), 'vibe', 'owner 18/12: Mistral 5 Nano joins the vibe family');
+  assert.equal(seatFamily('gemini-helium-low'), 'agy', 'owner 19/12: Gemini Helium low joins the agy family');
   assert.deepEqual(groupRoutesByFamily(['glm-5.3-low']), [{ family: 'vibe', routes: ['glm-5.3-low'] }]);
   assert.deepEqual(groupRoutesByFamily([]), []);
 });
