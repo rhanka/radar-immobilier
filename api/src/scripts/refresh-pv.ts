@@ -132,6 +132,29 @@ async function seedSavedInput(store: S3ObjectStore, city: string): Promise<Refre
   return async () => [{ city, sourceId, status: "seen", casKeys: [key], count: 1 }];
 }
 
+/**
+ * pdftotext timeout for one document, scaled by its byte size.
+ *
+ * A fixed 30 s cap abandoned real documents: the 61 MB / 354-page
+ * PROJET_Regl-262-Zonage.pdf of saint-gabriel-de-valcartier needed ~52 s per
+ * attempt under the CronJob's 150m CPU limit (measured 2026-12-20), so every
+ * pass failed REFRESH_PDF_EXTRACT and the document was abandoned after 3
+ * failures. poppler's CPU time grows with the document, so the cap does too:
+ * `floorMs` below `floorBytes`, then `msPerMB` per megabyte above it, capped
+ * at `ceilingMs`. Defaults are read from the env (REFRESH_PDFTOTEXT_*) by the
+ * caller; this function is pure for testing.
+ */
+export function pdfToTextTimeoutMs(
+  bytes: number,
+  options: { floorMs: number; floorBytes: number; msPerMB: number; ceilingMs: number },
+): number {
+  if (bytes <= options.floorBytes) return options.floorMs;
+  return Math.min(
+    options.floorMs + Math.ceil((bytes - options.floorBytes) * options.msPerMB / 1_000_000),
+    options.ceilingMs,
+  );
+}
+
 export async function main(): Promise<void> {
   const classifyMode = refreshClassifyMode();
   const classifyConfig = classifyMode !== "off" ? refreshClassifyConfig() : undefined;
@@ -237,6 +260,16 @@ export async function main(): Promise<void> {
     // defaults live in code, not in the manifests.
     maxDocumentBytes: positive("REFRESH_MAX_DOCUMENT_BYTES", DEFAULT_REFRESH_MAX_DOCUMENT_BYTES, 1_073_741_824),
     documentTimeoutMs: positive("REFRESH_DOCUMENT_TIMEOUT_MS", DEFAULT_REFRESH_DOCUMENT_TIMEOUT_MS, 3_600_000),
+    // pdftotext timeout scaled by document size (see pdfToTextTimeoutMs): a
+    // fixed 30 s abandoned a 61 MB bylaw that needs ~52 s under the CronJob's
+    // 150m CPU limit. Floor for small PDFs, per-MB slope above 5 MB, ceiling
+    // so one monster cannot hold a pass hostage.
+    pdfToTextTimeout: {
+      floorMs: positive("REFRESH_PDFTOTEXT_FLOOR_MS", 30_000, 600_000),
+      floorBytes: positive("REFRESH_PDFTOTEXT_FLOOR_BYTES", 5_000_000, 1_073_741_824),
+      msPerMB: positive("REFRESH_PDFTOTEXT_MS_PER_MB", 1_000, 60_000),
+      ceilingMs: positive("REFRESH_PDFTOTEXT_CEILING_MS", 300_000, 3_600_000),
+    },
   };
   const sweepOptions = {
     // The sweep must stop itself, cursor up to date, before the Job's own
@@ -307,7 +340,10 @@ export async function main(): Promise<void> {
           "refresh-pv: model receipt");
       },
       onNote: (note, detail) => logger.info({ citySlug, ...detail }, `refresh-pv: ${note}`),
-      extractPdf: async (bytes, url) => pdfToTextViaPoppler(url)(bytes, 30_000),
+      // poppler's CPU time grows with the document: scale the cap with the
+      // byte size instead of a fixed 30 s that abandoned large bylaws.
+      extractPdf: async (bytes, url) => pdfToTextViaPoppler(url)(bytes,
+        pdfToTextTimeoutMs(bytes.length, runOptions.pdfToTextTimeout)),
       transcribeScannedPdf,
       profileHash: profileContext.profile.profile_hash,
       registryHash: canonicalHash(profileContext.registryExtraction), packageVersion: "0.18.0",
