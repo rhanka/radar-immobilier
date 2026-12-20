@@ -5,7 +5,7 @@ CSETS_VERSION ?= v1
 CSETS_MODES ?= B
 export CSETS_VERSION CSETS_MODES
 # Model under test: a route label of tools/classif/run-seat.mjs ROUTES
-# (astra-low | astra-6.2-low | gemini-4-hydrogen-low | gemini-4-neon-low | gemini-3.8-flash-low).
+# (astra-low | astra-6.2-low | gemini-4-hydrogen-low | gemini-4-neon-low | gemini-3.8-flash-low | gemini-helium-low).
 BENCH_MODEL ?= astra-low
 BENCH_CONCURRENCY ?= 10
 export BENCH_MODEL BENCH_CONCURRENCY
