@@ -1,9 +1,11 @@
 import {existsSync} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 const oracleCandidates=[
  process.env.BENCH_B_DIR&&`${process.env.BENCH_B_DIR}/harness/oracle-v3-lib.mjs`,
- '/home/antoinefa/src/radar-immobilier/tmp/refresh-single-pass/tools/bench-v11/harness/oracle-v3-lib.mjs',
- '/home/antoinefa/src/radar-immobilier/.claude/worktrees/agent-ae1c01a14a9859391/tools/bench-v11/harness/oracle-v3-lib.mjs',
+ path.join(os.homedir(),'src','radar-immobilier','tmp','refresh-single-pass','tools','bench-v11','harness','oracle-v3-lib.mjs'),
+ path.join(os.homedir(),'src','radar-immobilier','.claude','worktrees','agent-ae1c01a14a9859391','tools','bench-v11','harness','oracle-v3-lib.mjs'),
 ].filter(Boolean);
 const oraclePath=oracleCandidates.find(existsSync)??oracleCandidates[0];
 const {pairOneToOne}=await import(pathToFileURL(oraclePath).href);

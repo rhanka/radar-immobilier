@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { callSeat } from '../run-seat.mjs';
 import { privateDir } from '../lib/paths.mjs';
@@ -12,12 +14,12 @@ const BLIND_IDS_SHA256 = '61b8d4d544e4a00d02193f6b05b1d86fe467d90baa18cd52b82188
 const QUOTA_RE = /(\b429\b|\b401\b|\b403\b|rate.?limit|quota|overloaded|capacity|usage limit|individual quota|authentication|unauthori[sz]ed|token.*expired|not logged in)/i;
 const sha256 = (x) => createHash('sha256').update(x).digest('hex');
 
-const benchDir = process.env.BENCH_B_DIR || '/home/antoinefa/src/radar-immobilier/.claude/worktrees/agent-ae1c01a14a9859391/tools/bench-v11';
+const benchDir = process.env.BENCH_B_DIR || path.join(os.homedir(), 'src', 'radar-immobilier', '.claude', 'worktrees', 'agent-ae1c01a14a9859391', 'tools', 'bench-v11');
 const sourceModel = process.env.CP_SOURCE_MODEL || 'astra-6.2-low';
 const verifyModel = process.env.CP_VERIFY_MODEL || 'gemini-3.8-flash-low';
-const sourceHome = process.env.CP_SOURCE_HOME || `/home/antoinefa/.local/share/radar-classif/bench-b-models/${sourceModel}`;
-const cpHome = privateDir(process.env.CP_HOME || `/home/antoinefa/.local/share/radar-classif/bench-b-models/cp-${sourceModel}-${verifyModel}`);
-const splitFile = process.env.BENCH_B_SPLIT_FILE || '/home/antoinefa/src/radar-immobilier/tmp/classif-1passe/tools/classif/1passe/split.json';
+const sourceHome = process.env.CP_SOURCE_HOME || path.join(os.homedir(), '.local', 'share', 'radar-classif', 'bench-b-models', sourceModel);
+const cpHome = privateDir(process.env.CP_HOME || path.join(os.homedir(), '.local', 'share', 'radar-classif', 'bench-b-models', `cp-${sourceModel}-${verifyModel}`));
+const splitFile = process.env.BENCH_B_SPLIT_FILE || path.join(os.homedir(), 'src', 'radar-immobilier', 'tmp', 'classif-1passe', 'tools', 'classif', '1passe', 'split.json');
 const outPath = process.env.CP_OUT || null;
 const concurrency = Math.min(8, Math.max(1, Number(process.env.BENCH_CONCURRENCY ?? 4) || 4));
 
@@ -35,7 +37,7 @@ const filterPrompt = match[1];
 if (sha256(filterPrompt) !== FILTER_PROMPT_SHA256) throw new Error('Frozen CP filter prompt checksum mismatch');
 
 // Cross-check exact parity with production REFRESH_VERIFICATION_PROMPT when present.
-const prodPromptPath = '/home/antoinefa/src/radar-immobilier/tmp/ops-main/api/src/services/graph/refresh-verification-prompt.ts';
+const prodPromptPath = process.env.CP_PROD_PROMPT_PATH || path.join(os.homedir(), 'src', 'radar-immobilier', 'tmp', 'ops-main', 'api', 'src', 'services', 'graph', 'refresh-verification-prompt.ts');
 let prodPromptSha256 = null;
 if (existsSync(prodPromptPath)) {
   const prodTs = readFileSync(prodPromptPath, 'utf8');
