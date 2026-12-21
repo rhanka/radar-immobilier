@@ -347,6 +347,27 @@ eq("chooseDate — latest → latestComplete (not the newest partial)",
   eq("planDocsRestore — excluded entry skipped (not a refusal), counted apart", [pEx.excluded, pEx.notInBackup, pEx.unresolved, pEx.upToDate, pEx.toCopy.length], [1, 0, 0, 1, 0]);
   const pPend = br.planDocsRestore({ inventory: { ...invEx, objects: [{ key: "p", size: 1, state: "pending" }] }, versionsIndex: new Map(), destIndex: new Map() });
   eq("planDocsRestore — pending entry still blocks (notInBackup)", [pPend.notInBackup, pPend.excluded], [1, 0]);
+  // `vanished` (source gone at copy time, confirmed by HEAD, under the backup cap):
+  // non-blocking, counted apart — a `complete` backup may carry such entries.
+  const invVan = { createdAt: "2026-09-26T03:40:00Z", objects: [{ key: "raw/gone.pdf", size: 5, state: "vanished", backupEtag: null, versionId: null },
+    { key: "y", size: 2, etag: '"e"', backupEtag: '"e"', state: "backed-up" }] };
+  const pVan = br.planDocsRestore({ inventory: invVan, destIndex: new Map([["y", { Size: 2, ETag: '"e"' }]]) });
+  eq("planDocsRestore — vanished entry non-blocking, counted apart",
+    [pVan.vanished, pVan.notInBackup, pVan.excluded, pVan.upToDate, pVan.toCopy.length], [1, 0, 0, 1, 0]);
+  const rVan = br.reconInventory(invVan, new Map([["y", { Size: 2, ETag: '"e"' }]]));
+  eq("reconInventory — vanished entry not required, recon ok",
+    [rVan.ok, rVan.vanished, rVan.notInBackup, rVan.missing], [true, 1, 0, 0]);
+  // A vanished key INSIDE a mirror prefix is not wanted: the mirror prune deletes
+  // it from the destination (the source deleted it at D — mirror == source at D).
+  const invVanMirror = { objects: [{ key: "graph/gone/latest.json", size: 5, state: "vanished" },
+    { key: "graph/a/latest.json", size: 1, state: "backed-up", backupEtag: '"e"' }] };
+  const pruneVan = br.planMirrorPrune({ inventory: invVanMirror,
+    destIndex: new Map([["graph/a/latest.json", {}], ["graph/gone/latest.json", {}]]), maxDeleteRatio: 1 });
+  eq("planMirrorPrune — a vanished mirror key is pruned (source state at D)",
+    pruneVan.toDelete, ["graph/gone/latest.json"]);
+  const rVanMirror = br.reconInventory(invVanMirror, new Map([["graph/a/latest.json", { Size: 1 }], ["graph/gone/latest.json", { Size: 5 }]]));
+  eq("reconInventory — a vanished mirror key still present counts as mirrorExtra (pruned by docs)",
+    [rVanMirror.ok, rVanMirror.vanished, rVanMirror.mirrorExtra], [false, 1, 1]);
   const sweep = { objects: [{ key: "refresh/018/sweep/cursor.json", size: 4, state: "pending" }] };
   const sweepPlan = br.planDocsRestore({ inventory: sweep, destIndex: new Map() });
   const sweepRecon = br.reconInventory(sweep, new Map());
@@ -596,6 +617,24 @@ async function suite() {
     s.b.get(B).delete("docs/raw/b.pdf");
     const r = await step({ s, env: docsEnv(manSha) });
     eq("docs — an unrestorable object ⇒ refused before any copy", [r.code, s.copies.length, r.t.unresolved], [2, 0, 1]);
+  }
+  {
+    // Review round 1 (B1): a `complete` backup carrying one `vanished` entry must
+    // NOT be refused — docs restores the rest, recon passes, the counter is
+    // reported apart (non-blocking).
+    const { s, inventory, manifest } = fixture();
+    inventory.objects.push({ key: "raw/gone.pdf", size: 5, etag: null, state: "vanished", backupEtag: null, versionId: null });
+    inventory.counts.objects = manifest.docs.objects = inventory.objects.length;
+    const inv = JSON.stringify(inventory); manifest.docs.inventorySha256 = sha(inv);
+    const man = JSON.stringify(manifest);
+    s.put(B, br.keysFor(D).inventory, inv); s.put(B, br.keysFor(D).manifest, man);
+    const manSha = sha(man);
+    const r = await step({ s, env: docsEnv(manSha) });
+    eq("docs — a complete backup with one vanished entry is NOT refused",
+      [r.code, r.t.vanished, r.t.notInBackup, r.t.recon?.ok], [0, 1, 0, true]);
+    ok("docs — the vanished note is logged (no key)", r.logs.some((l) => /vanished/.test(l) && !l.includes("raw/gone.pdf")));
+    const rec = await step({ s, env: { ...docsEnv(manSha), BR_STEP: "recon" } });
+    eq("recon — vanished entry non-blocking", [rec.code, rec.t.ok, rec.t.vanished, rec.t.notInBackup], [0, true, 1, 0]);
   }
   {
     const { s, manSha } = fixture();

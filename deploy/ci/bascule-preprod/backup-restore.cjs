@@ -32,6 +32,15 @@
 //               so they come from the same snapshot D as the restored database.
 //               LAYOUT.preservedPrefixes (preprod sweep cursor) are never touched.
 //               Then recon dest ⊇ inventory(D) and dest(mirror) == inventory(D).
+//               Inventory entries `vanished` (source gone when the copy ran,
+//               confirmed by a HEAD of the source, under the backup's vanished
+//               cap) are NOT blocking: there is nothing to restore for them.
+//               Inside a mirror prefix a `vanished` key is absent from
+//               inventory(D), so the mirror prune deletes it from the destination:
+//               the source deleted it at D and the restored mirror matches the
+//               source state at D. (A backup with vanished OVER the cap is
+//               `incomplete`, never `complete`, and checkManifest refuses it
+//               upstream — a mass deletion cannot reach this step as complete.)
 //               DOCS_DRY=1 = plan only (copies + deletions counted), no write.
 //   recon       same Job template, recon only (G4 re-check before the flip);
 //               fails on any mirror extra (coherence with the restored database).
@@ -290,11 +299,17 @@ function destUpToDate(entry, d) {
 //
 // `excluded` entries (prefixes the backup deliberately skips, BACKUP_EXCLUDE_PREFIXES:
 // the backup is still `complete`) are treated as the backup treats them: not
-// required, counted apart (`excluded`) and logged. Any other state that is not
+// required, counted apart (`excluded`) and logged. `vanished` entries (source
+// object gone when the copy ran, confirmed by a HEAD of the source, under the
+// backup's vanished cap — the manifest is `complete` only under the cap) are
+// not restorable either: counted apart (`vanished`), never blocking. Inside a
+// mirror prefix a `vanished` key stays OUT of `wanted` (planMirrorPrune), so the
+// prune deletes it from the destination: the source deleted it at D, the
+// restored mirror matches the source state at D. Any other state that is not
 // `backed-up` (pending, failed: never in a complete backup) stays `notInBackup`
 // and blocks.
 function planDocsRestore({ inventory, destIndex, verifyCandidates = false }) {
-  const plan = { objects: 0, upToDate: 0, excluded: 0, notInBackup: 0, unresolved: 0, unresolvedReasons: {}, toCopy: [], needsHead: [], bytesToCopy: 0, how: {},
+  const plan = { objects: 0, upToDate: 0, excluded: 0, vanished: 0, notInBackup: 0, unresolved: 0, unresolvedReasons: {}, toCopy: [], needsHead: [], bytesToCopy: 0, how: {},
     inventoryAnomalies: [], expectedSizes: new Map() };
   const entries = new Map();
   for (const e of inventory.objects) {
@@ -302,6 +317,7 @@ function planDocsRestore({ inventory, destIndex, verifyCandidates = false }) {
     if (isPreserved(e.key)) { plan.excluded += 1; continue; }
     if (e.state === 'excluded' && isMirrored(e.key)) { plan.notInBackup += 1; continue; }
     if (e.state === 'excluded') { plan.excluded += 1; continue; }
+    if (e.state === 'vanished') { plan.vanished += 1; continue; }
     if (e.state !== 'backed-up') { plan.notInBackup += 1; continue; }
     entries.set(e.key, { ...e, size: Number(e.size), backupEtag: normEtag(e.backupEtag) });
   }
@@ -329,9 +345,14 @@ function planDocsRestore({ inventory, destIndex, verifyCandidates = false }) {
 
 // Destination objects of the mirror prefixes that inventory(D) does not hold:
 // what the docs step deletes. Pure; keys stay in the pod, only counts leave it.
-// Volume guard: refuse when snapshot D holds nothing in a mirror prefix that the
-// destination fills, or when deletions exceed maxDeleteRatio of the prefix; `force`
-// (MIRROR_FORCE=1) overrides both. Non-canonical keys are anomalies, never deleted.
+// `wanted` = the `backed-up` entries only: `excluded` and `vanished` entries are
+// NOT wanted, so inside a mirror prefix they are pruned from the destination —
+// for `vanished` that matches the source state at D (the source deleted the key
+// before the copy; the backup proved it with a HEAD and stayed `complete` under
+// its vanished cap). Volume guard: refuse when snapshot D holds nothing in a
+// mirror prefix that the destination fills, or when deletions exceed
+// maxDeleteRatio of the prefix; `force` (MIRROR_FORCE=1) overrides both.
+// Non-canonical keys are anomalies, never deleted.
 function planMirrorPrune({ inventory, destIndex, maxDeleteRatio = LAYOUT.maxDeleteRatio, force = false }) {
   const wanted = new Set(inventory.objects.filter((e) => e.state === 'backed-up').map((e) => e.key));
   const toDelete = [];
@@ -360,15 +381,20 @@ function planMirrorPrune({ inventory, destIndex, maxDeleteRatio = LAYOUT.maxDele
 // a server-side copy of a multipart object may re-chunk). Outside the mirror
 // prefixes, extra preprod objects are tolerated and counted (`extra`). Inside
 // them, any extra (`mirrorExtra`) means the S3 state is not the snapshot of the
-// restored database: recon fails. `excluded` entries are not required.
+// restored database: recon fails. `excluded` entries are not required. `vanished`
+// entries (source gone at copy time, confirmed by HEAD, under the cap) are not
+// required either and counted apart (`vanished`); they stay out of `keys`, so a
+// vanished key still present in a mirror prefix counts as `mirrorExtra` — the
+// docs step prunes it (the source deleted it at D).
 function reconInventory(inventory, destIndex, expectedSizes = new Map()) {
-  const r = { checked: 0, missing: 0, sizeMismatch: 0, excluded: 0, notInBackup: 0, extra: 0, mirrorExtra: 0, mirrorAnomalies: 0 };
+  const r = { checked: 0, missing: 0, sizeMismatch: 0, excluded: 0, vanished: 0, notInBackup: 0, extra: 0, mirrorExtra: 0, mirrorAnomalies: 0 };
   const keys = new Set();
   for (const e of inventory.objects) {
     if (e.state === 'backed-up') keys.add(e.key);
     if (isPreserved(e.key)) { r.excluded += 1; continue; }
     if (e.state === 'excluded' && isMirrored(e.key)) { r.notInBackup += 1; continue; }
     if (e.state === 'excluded') { r.excluded += 1; keys.add(e.key); continue; }
+    if (e.state === 'vanished') { r.vanished += 1; continue; }
     if (e.state !== 'backed-up') { r.notInBackup += 1; continue; }
     r.checked += 1;
     const d = destIndex.get(e.key);
@@ -755,15 +781,17 @@ async function runDocs({ cfg, reader, copier, log }) {
     `preserved=${JSON.stringify(LAYOUT.preservedPrefixes)}`);
   if (prune.anomalies > 0) log(`WARN ${prune.anomalies} non-canonical key(s) ('.', '..' or empty segment) in the mirror prefixes: counted, never deleted`);
   log(`PLAN date=${cfg.date} inventory=${plan.objects} up_to_date=${plan.upToDate} to_copy=${plan.toCopy.length} ` +
-    `bytes_to_copy=${plan.bytesToCopy} excluded=${plan.excluded} not_in_backup=${plan.notInBackup} unresolved=${plan.unresolved} ` +
+    `bytes_to_copy=${plan.bytesToCopy} excluded=${plan.excluded} vanished=${plan.vanished} not_in_backup=${plan.notInBackup} unresolved=${plan.unresolved} ` +
     `reasons=${JSON.stringify(plan.unresolvedReasons)} how=${JSON.stringify(plan.how)} dest_objects=${destIndex.size} ` +
     `dry=${cfg.dry}`);
   const base = { step: 'docs', date: cfg.date, manifestSha256: cfg.pinManifestSha256, dry: cfg.dry, inventory: plan.objects,
     upToDate: plan.upToDate, toCopy: plan.toCopy.length, toDelete: prune.toDelete.length, mirrorByPrefix: prune.byPrefix,
     mirrorDestByPrefix: prune.destByPrefix, mirrorAnomalies: prune.anomalies, mirrorGuard: prune.guard,
-    bytesToCopy: plan.bytesToCopy, excluded: plan.excluded, notInBackup: plan.notInBackup, unresolved: plan.unresolved, unresolvedReasons: plan.unresolvedReasons,
+    bytesToCopy: plan.bytesToCopy, excluded: plan.excluded, vanished: plan.vanished, notInBackup: plan.notInBackup, unresolved: plan.unresolved, unresolvedReasons: plan.unresolvedReasons,
     ...anomalyReport(plan, log), ...counters };
   if (plan.excluded > 0) log(`NOTE ${plan.excluded} inventory object(s) excluded by the backup itself (excluded prefixes): not required, not restored`);
+  if (plan.vanished > 0) log(`NOTE ${plan.vanished} inventory object(s) vanished at copy time (source gone, confirmed by HEAD, under the backup cap): ` +
+    'nothing to restore; inside a mirror prefix the key is pruned from the destination (source state at D)');
   if (plan.notInBackup > 0 || plan.unresolved > 0) {
     log(`DOCS REFUSED — ${plan.notInBackup} inventory object(s) not in the backup of ${cfg.date}, ${plan.unresolved} without a restorable version (fail-closed)`);
     return { exitCode: EXIT.REFUSED, termination: { ok: false, ...base } };
@@ -858,7 +886,7 @@ async function runRecon({ cfg, reader, copier, log }) {
   const recon = reconInventory(inventory, destIndex, plan.expectedSizes);
   recon.ok = recon.ok && plan.unresolved === 0;
   log(`${recon.ok ? 'RECON OK' : 'RECON FAIL'} date=${cfg.date} checked=${recon.checked} missing=${recon.missing} ` +
-    `size_mismatch=${recon.sizeMismatch} excluded=${recon.excluded} not_in_backup=${recon.notInBackup} ` +
+    `size_mismatch=${recon.sizeMismatch} excluded=${recon.excluded} vanished=${recon.vanished} not_in_backup=${recon.notInBackup} ` +
     `mirror_extra=${recon.mirrorExtra} mirror_anomalies=${recon.mirrorAnomalies} dest_extra=${recon.extra}`);
   if (recon.mirrorExtra > 0) log(`RECON FAIL — ${recon.mirrorExtra} object(s) in the mirror prefixes are not in the snapshot ${cfg.date}: S3 and the restored database are not aligned`);
   if (recon.mirrorAnomalies > 0) log(`RECON FAIL — ${recon.mirrorAnomalies} non-canonical object(s) ('.', '..' or empty segment) in the mirror prefixes: ` +
