@@ -88,7 +88,14 @@ known, the `versionId` of the backup copy (`docs/<key>`). Objects in state
 `pending`, `failed`, `excluded` or `vanished` are not in the backup of D —
 `vanished` means the source object was gone when the copy ran (404 confirmed by
 a HEAD of the source, counted in `docs.vanished`): there is nothing to restore
-for it at D.
+for it at D. The automated restore (`deploy/ci/bascule-preprod/backup-restore.cjs`)
+treats `vanished` as a **non-blocking** counter (`plan.vanished` / `recon.vanished`):
+a `complete` backup may carry `vanished` entries (under the backup's cap) and must
+not be refused for them. Inside a mirror prefix (`graph/`, `refresh/018/`) a
+`vanished` key is absent from the snapshot, so the mirror prune deletes it from
+the destination — the source deleted it at D, the restored mirror matches the
+source state at D. (`pending`/`failed` never appear in a `complete` backup and
+still block; an `excluded` entry inside a mirror prefix still blocks, like before.)
 
 For each `backed-up` entry:
 
