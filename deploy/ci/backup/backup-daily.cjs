@@ -279,7 +279,12 @@ function checkDocsSource({ count, previousCount, minRatio }) {
 // Cap on objects that vanished between the listing and the copy. Over EITHER cap
 // (absolute count or ratio of the listed objects) the day stays incomplete, so a
 // mass deletion of the source bucket is never hidden behind "vanished". 0
-// disables a cap.
+// disables a cap. The ratio denominator is ALL source objects listed at D
+// (counts.objects), not only the day's copies: the cap measures how much of the
+// source disappeared during the run, which is what a mass deletion would look
+// like. With the prod defaults (maxCount 50, maxRatio 0.01 of ~464k objects)
+// the count cap binds first; the ratio cap matters when maxCount is lowered to
+// 0 or on small volumes (selftests).
 function vanishedOverCap(vanished, objects, maxCount, maxRatio) {
   if (!vanished) return false;
   const overCount = maxCount > 0 && vanished > maxCount;
@@ -318,7 +323,13 @@ function partialReasonOf(docs, budgetSeconds) {
   if (docs.stopReason === 'terminated') parts.push('terminated (SIGTERM) before the copy finished');
   else if (docs.budgetExhausted) parts.push(`docs copy budget reached (${budgetSeconds} s)`);
   if (docs.failed) parts.push(`${docs.failed} object(s) failed`);
-  if (docs.vanishedOverCap) parts.push(`${docs.vanished} object(s) vanished (over the cap ${docs.vanishedCap})`);
+  if (docs.vanishedOverCap) {
+    // vanishedCap is { maxCount, maxRatio } — format it explicitly (never [object Object]).
+    const cap = docs.vanishedCap && typeof docs.vanishedCap === 'object'
+      ? `count=${docs.vanishedCap.maxCount}, ratio=${docs.vanishedCap.maxRatio}`
+      : 'unknown';
+    parts.push(`${docs.vanished} object(s) vanished (over the cap ${cap})`);
+  }
   if (docs.pending) parts.push(`${docs.pending} object(s) pending${docs.timedOut ? ` (${docs.timedOut} timed out)` : ''}`);
   if (!docs.inventoryKey) parts.push(`inventory not written (${docs.inventoryError || 'unknown'})`);
   return parts.length ? parts.join('; ') : 'docs not complete';
@@ -386,10 +397,12 @@ function inventoryEntry(o, dstIndex, copied, failed, excludePrefixes, vanished) 
 const byKey = (a, b) => (a.Key < b.Key ? -1 : a.Key > b.Key ? 1 : 0);
 function buildInventory({ date, createdAt, sourceBucket, backupBucket, excludePrefixes, versionIds, srcObjs, dstIndex, copied, failed, vanished }) {
   const objects = [...srcObjs].sort(byKey).map((o) => inventoryEntry(o, dstIndex, copied, failed, excludePrefixes, vanished));
+  // totalBytes sums the backed-up bytes only: `excluded`, `pending`, `failed`
+  // and `vanished` entries have no backup copy at D, so their (source) size is
+  // not part of the backed-up volume.
   const counts = { objects: objects.length, totalBytes: 0, backedUp: 0, pending: 0, failed: 0, excluded: 0, vanished: 0 };
   for (const o of objects) {
-    counts.totalBytes += o.size;
-    if (o.state === 'backed-up') counts.backedUp += 1;
+    if (o.state === 'backed-up') { counts.totalBytes += o.size; counts.backedUp += 1; }
     else counts[o.state] += 1;
   }
   return {
@@ -412,11 +425,11 @@ function buildInventory({ date, createdAt, sourceBucket, backupBucket, excludePr
 // upload then streams that file. Only counts are returned, never the array.
 async function writeInventoryFile(file, { date, createdAt, sourceBucket, backupBucket, excludePrefixes, versionIds, srcObjs, dstIndex, copied, failed, vanished }) {
   const sorted = [...srcObjs].sort(byKey);
+  // Same convention as buildInventory: totalBytes = backed-up bytes only.
   const counts = { objects: sorted.length, totalBytes: 0, backedUp: 0, pending: 0, failed: 0, excluded: 0, vanished: 0 };
   for (const o of sorted) {
     const e = inventoryEntry(o, dstIndex, copied, failed, excludePrefixes, vanished);
-    counts.totalBytes += e.size;
-    if (e.state === 'backed-up') counts.backedUp += 1;
+    if (e.state === 'backed-up') { counts.totalBytes += e.size; counts.backedUp += 1; }
     else counts[e.state] += 1;
   }
   const head = JSON.stringify({
@@ -512,7 +525,7 @@ function readConfig(env, mode = 'backup') {
     minDocsRatio: num('MIN_DOCS_RATIO', 0.5, { min: 0, integer: false }),
     // Cap on source objects that vanished between the listing and the copy
     // (404 confirmed gone by a HEAD of the source): counted `vanished`, excluded
-    // from the inventory, not a failure — unless BOTH caps are exceeded, which
+    // from the inventory, not a failure — unless EITHER cap is exceeded, which
     // keeps the day incomplete so a mass deletion is never hidden. 0 disables
     // a cap (0/0 = no cap at all).
     vanishedMaxCount: num('DOCS_VANISHED_MAX_COUNT', 50, { min: 0 }),
@@ -896,7 +909,9 @@ async function backupDocs(ctx, date, srcObjs) {
           // Re-check the source BEFORE deciding: only an object confirmed gone
           // (HEAD 404) is `vanished` — a 404 whose source still exists (race,
           // transient provider answer) stays a failure. Fail-closed either way.
-          let gone = false;
+          // A HEAD re-check that times out leaves the object pending (`timedOut`),
+          // like every other request deadline: no answer is not an error answer.
+          let gone = false; let unverified = null;
           try {
             await s3send(ctx, new ctx.sdk.HeadObjectCommand({ Bucket: cfg.sourceBucket, Key: o.Key }), { signal: stop.signal });
           } catch (h) {
@@ -904,12 +919,18 @@ async function backupDocs(ctx, date, srcObjs) {
               interrupted += 1;
               continue;
             }
+            if (isRequestTimeout(h)) { timedOut += 1; continue; } // stays pending, retried next run
             gone = isNotFound(h);
-            if (!gone && errorsLogged < 5) { errorsLogged += 1; log(`docs source re-check error ${errName(h)} (object key not logged)`); }
+            if (!gone) unverified = h; // 403/5xx: the source state is unverified, not "still present"
           }
           if (gone) vanished.add(o.Key);
           else failed.add(o.Key);
-          if (errorsLogged < 5) { errorsLogged += 1; log(`docs copy not found, source ${gone ? 'vanished' : 'still present'} (object key not logged)`); }
+          if (errorsLogged < 5) {
+            errorsLogged += 1;
+            log(unverified
+              ? `docs copy not found, source re-check unverified (${errName(unverified)}) (object key not logged)`
+              : `docs copy not found, source ${gone ? 'vanished' : 'still present'} (object key not logged)`);
+          }
         } else {
           failed.add(o.Key);
         }

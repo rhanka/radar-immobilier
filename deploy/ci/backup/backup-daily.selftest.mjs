@@ -674,6 +674,42 @@ const VPREV = JSON.stringify({ date: '2026-09-25', status: 'complete', pgSizeByt
     [res.code, res.r && res.r.manifest.status, res.r && res.r.manifest.docs.failed], [4, 'incomplete', 1]);
 }
 {
+  // 3b) Copy 404 + the source HEAD re-check errors non-404 (403): the source
+  //     state is UNVERIFIED, not "still present" — fail-closed (failed) and the
+  //     log says so, with errorsLogged incremented ONCE (not twice).
+  const { clock, fake } = mkWorld();
+  fake.seed(BK, 'manifests/latest.json', VPREV);
+  fake.hooks.CopyObject = (input) => (input.Key.endsWith('x.pdf') ? s3err('NoSuchKey', 404) : undefined);
+  fake.hooks.HeadObject = (input) => (input.Bucket === DOCS && input.Key.endsWith('x.pdf') ? s3err('AccessDenied', 403) : undefined);
+  const w = makeWork(VD);
+  const res = await run(fake, clock, envFor(w.dir));
+  const m = res.r && res.r.manifest;
+  eq('404 + HEAD re-check 403 → failed (unverified), incomplete, exit 4',
+    [res.code, m && m.status, m && m.docs.failed, m && m.docs.vanished], [4, 'incomplete', 1, 0]);
+  const recheckLogs = res.logs.filter((l) => l.includes('re-check') || l.includes('copy not found'));
+  ok('…log says unverified (never "still present"), logged once',
+    recheckLogs.length === 1 && recheckLogs[0].includes('unverified') && !recheckLogs[0].includes('still present'));
+  noLeak('404 re-check 403', res.logs);
+}
+{
+  // 3c) Copy 404 + the source HEAD re-check TIMES OUT (S3RequestTimeout): the
+  //     object stays pending (timedOut), like every other request deadline —
+  //     partial, exit 0, NOT failed/incomplete.
+  const { clock, fake } = mkWorld();
+  fake.seed(BK, 'manifests/latest.json', VPREV);
+  fake.hooks.CopyObject = (input) => (input.Key.endsWith('x.pdf') ? s3err('NoSuchKey', 404) : undefined);
+  fake.hooks.HeadObject = (input) => (input.Bucket === DOCS && input.Key.endsWith('x.pdf') ? s3err('S3RequestTimeout', 0) : undefined);
+  const w = makeWork(VD);
+  const res = await run(fake, clock, envFor(w.dir, { DOCS_VANISHED_MAX_RATIO: '0' }));
+  const m = res.r && res.r.manifest;
+  eq('404 + HEAD re-check timeout → pending (timedOut), partial, exit 0',
+    [res.code, m && m.status, m && m.docs.failed, m && m.docs.pending, m && m.docs.timedOut, m && m.docs.vanished],
+    [0, 'partial', 0, 1, 1, 0]);
+  eq('…inventory state=pending (not failed, not vanished)',
+    vInvOf(fake).objects.find((o) => o.key.endsWith('x.pdf')).state, 'pending');
+  noLeak('404 re-check timeout', res.logs);
+}
+{
   // 4) Vanished over the cap → the day stays INCOMPLETE (mass deletion not hidden).
   //    7 listed objects, ratio cap 0.01 → 1 vanished already exceeds 7*0.01.
   const { clock, fake } = mkWorld();
@@ -688,7 +724,9 @@ const VPREV = JSON.stringify({ date: '2026-09-25', status: 'complete', pgSizeByt
   const m = res.r && res.r.manifest;
   eq('vanished over the ratio cap → incomplete, exit 4, vanishedOverCap recorded',
     [res.code, m && m.status, m && m.docs.vanished, m && m.docs.vanishedOverCap], [4, 'incomplete', 1, true]);
-  ok('…reason names the cap', /vanished.*over the cap/.test(m.partialReason || ''));
+  // The reason must format the cap object explicitly (never "[object Object]").
+  ok('…reason names the cap with explicit count/ratio (no [object Object])',
+    /vanished.*over the cap count=50, ratio=0\.01\b/.test(m.partialReason || '') && !(m.partialReason || '').includes('[object Object]'));
   eq('…plan: no purge after an incomplete backup', readPlan(w.dir).keys.length, 0);
   // Same vanished count under a disabled ratio cap (0) and a high count cap → complete again.
   // The source object is re-seeded (it was deleted during the previous run's copy).

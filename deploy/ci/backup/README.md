@@ -45,7 +45,9 @@ use the size and version from the same backup version listing.
 TOC entry count, PostgreSQL / PostGIS / pg_dump versions, globals key + sha256,
 schema version (applied drizzle migrations count + last migration
 id/hash/createdAt/tag, read **from the dump itself**), the served prod code sha
-(public `/health`), docs counts (objects, bytes, copied, up to date, pending,
+(public `/health`), docs counts (objects, bytes — `totalBytes` sums the
+backed-up objects only, `excluded`/`pending`/`failed`/`vanished` entries have no
+backup copy —, copied, up to date, pending,
 failed, excluded, vanished, source guard) + inventory key + sha256, and the script
 sha256 / image digest that produced it. One manifest = one coherent backup of the
 day: the DB is dumped first, the docs are listed after, and prod docs are
@@ -57,8 +59,12 @@ the key only, no versionId, so a source deleted in between answers 404) is
 re-checked by a HEAD of the source: confirmed gone → counted `vanished`, recorded
 as `state: "vanished"` in the inventory, **not a failure** — the day stays
 `complete`. A 404 whose source still exists, or any other error, stays `failed`
-(fail-closed). Over `DOCS_VANISHED_MAX_COUNT` (50) or `DOCS_VANISHED_MAX_RATIO`
-(1 % of the listed objects) the day stays `incomplete`, so a mass deletion of the
+(fail-closed); a HEAD re-check that times out leaves the object `pending`
+(`timedOut`), like every other request deadline. Over `DOCS_VANISHED_MAX_COUNT`
+(50) or `DOCS_VANISHED_MAX_RATIO` (1 % of **all listed source objects** — the cap
+measures how much of the source disappeared during the run; with the prod defaults
+the count cap binds first, the ratio cap matters when `maxCount` is 0 or on small
+volumes) the day stays `incomplete`, so a mass deletion of the
 source bucket is never hidden; 0 disables a cap.
 
 `status`:
