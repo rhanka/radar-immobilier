@@ -1,4 +1,4 @@
-# Engram project for the Steve classification profile. The corpus is NOT in the repository: the
+# Engram project for the Chaperon Immobilier classification profile. The corpus is NOT in the repository: the
 # classification tooling copies this folder into a private run workspace ($CLASSIF_HOME) and writes
 # one corpus/<itemId>.md per item there (frozen immo input; dev-truth runs may add external/ files).
 version: 1
