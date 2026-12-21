@@ -20,7 +20,7 @@ export function loadSeed(kind, override) {
 export const hashKey = (seed, id) => createHash('sha256').update(`${seed}\u0000${id}`).digest('hex');
 export const seededOrder = (seed, items, idOf = (x) => x.id) => [...items].sort((a, b) => (hashKey(seed, idOf(a)) < hashKey(seed, idOf(b)) ? -1 : 1));
 
-/** Exclusion lists: the guard's exclusions.json when present, else the public Gold Steve 30 cities. */
+/** Exclusion lists: the guard's exclusions.json when present, else the public gold-steve-30 cities. */
 export function loadExclusions(home, { require = false } = {}) {
   const file = path.join(home, 'guard', 'exclusions.json');
   if (existsSync(file)) {

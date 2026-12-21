@@ -1,4 +1,4 @@
-// Synthetic, label-free-by-construction fixtures: a fake Steve workbook (124 rows, 28 codes)
+// Synthetic, label-free-by-construction fixtures: a fake client workbook (124 rows, 28 codes)
 // written as a stored (uncompressed) XLSX, and a fake reference-c folder sealed with a test key.
 // No real data is used anywhere in the tests.
 import { Buffer } from 'node:buffer';
