@@ -16,7 +16,7 @@ half makes the series exploratory.
   à surveiller (S). Execution failures and unread inputs count as shown (fail closed).
 - **Pertinent masked**: a P case predicted non_pertinent (N). On reference D the P support
   is tiny (≈ 5/504 in pass 1): Pertinent masked is NOT a selection criterion on D.
-- **Secondary measure S113** (Steve's labels, ≈ 38 P, flagged `golden-exposed`): Pertinent
+- **Secondary measure S113** (Chaperon Immobilier's labels, ≈ 38 P, flagged `golden-exposed`): Pertinent
   masked with the exact one-sided 95 % Clopper–Pearson upper bound on the effective n.
   Diagnostic only, outside selection (annotators consulted the golden set in phase A).
 - **Noise**: share of shown cases whose reference is N. **P alone** is the second operating

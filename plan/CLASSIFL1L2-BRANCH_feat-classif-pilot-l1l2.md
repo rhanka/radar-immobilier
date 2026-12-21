@@ -1,12 +1,12 @@
 # Feature: Classification pilot L1–L2 — Engram profile, guide G0, convergence passes
 
 ## Objective
-Lots L1 and L2 of the Steve-aligned classification pilot (plan-pilote-v2 §B-L1, §B-L2): steve-classification profile on Engram 0.21.2 unchanged, guide G0, convergence of the 3 max-effort annotators on the 504 dev items.
+Lots L1 and L2 of the Chaperon Immobilier-aligned classification pilot (plan-pilote-v2 §B-L1, §B-L2): steve-classification profile on Engram 0.21.2 unchanged, guide G0, convergence of the 3 max-effort annotators on the 504 dev items.
 
 ## Scope / Guardrails
 - Scope limited to `tools/classif/**`, `radar/ontology/steve-classification/**` and this branch file.
 - No DB, cluster or S3 write; Engram unchanged (0.21.2); 0 Python; private outputs in `$CLASSIF_HOME`.
-- Annotators and optimisers never see the sealed evaluation set; Steve's text stays private (pack in `$CLASSIF_HOME`).
+- Annotators and optimisers never see the sealed evaluation set; Chaperon Immobilier's text stays private (pack in `$CLASSIF_HOME`).
 - Long runs under `systemd-run --user --slice=h2a-agents.slice`, 2 concurrent calls per seat, paid calls never repeated.
 - In every `make` command, `ENV=<env>` is the last argument. All new text in English.
 
