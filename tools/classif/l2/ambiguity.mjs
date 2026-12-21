@@ -103,10 +103,10 @@ export function renderQuestions(map) {
     if (!rs.length) continue;
     const general = {
       'code-pair-confusion': `When two codes of the registry both seem to apply, which observable fact in the item text decides between them?`,
-      'definition-gap': `Which rule is missing from the guide to decide these items consistently with Steve's criteria?`,
+      'definition-gap': `Which rule is missing from the guide to decide these items consistently with Chaperon Immobilier's criteria?`,
       'missing-information': `Which external source would decide these items, and is it in scope for the radar?`,
       'data-outside-immo': `These items need data outside the immo-served text. Should the radar fetch it, or are they out of scope?`,
-      'golden-set-conflict': `Steve's triage rows cited as precedent point to different codes than the item text suggests. Which reading wins, and why?`,
+      'golden-set-conflict': `Chaperon Immobilier's triage rows cited as precedent point to different codes than the item text suggests. Which reading wins, and why?`,
     }[cause];
     out.push(`## ${cause} (${rs.length})`, ``, general, ``);
     for (const r of rs.slice(0, 8)) out.push(`- ${r.itemId} (${r.kind}): codes ${r.codes.join('/')} — ${r.detail}`);
