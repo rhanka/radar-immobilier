@@ -85,7 +85,10 @@ Verify: `select count(*), max(id) from drizzle.__drizzle_migrations;` equals
 `docs-inventory/$D.json` lists every source object at D: `key`, `size`, source
 `etag`, `lastModified`, and for `state: "backed-up"` the `backupEtag` and, when
 known, the `versionId` of the backup copy (`docs/<key>`). Objects in state
-`pending`, `failed` or `excluded` are not in the backup of D.
+`pending`, `failed`, `excluded` or `vanished` are not in the backup of D —
+`vanished` means the source object was gone when the copy ran (404 confirmed by
+a HEAD of the source, counted in `docs.vanished`): there is nothing to restore
+for it at D.
 
 For each `backed-up` entry:
 
