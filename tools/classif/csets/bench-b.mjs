@@ -1,5 +1,7 @@
 import {createHash} from 'node:crypto';
 import {existsSync,readFileSync,writeFileSync} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {call,benchModel,isCodexBench} from './seat.mjs';
 import {privateDir} from '../lib/paths.mjs';
 import {createQuotaGuard,quotaFields} from '../lib/codex-quota.mjs';
@@ -9,8 +11,8 @@ const SYSTEM_SHA256='bdc1327904ac4c5a36b91dfdbe887a6f1a900b8fe5f1427249e54d83c25
 const QUOTA_RE=/(\b429\b|\b401\b|\b403\b|rate.?limit|quota|overloaded|capacity|usage limit|individual quota|authentication|unauthori[sz]ed|token.*expired|not logged in|system keyring|failed to unlock|can't read [A-Z0-9_]+_api_key)/i;
 const sha256=x=>createHash('sha256').update(x).digest('hex');
 
-const benchDir=process.env.BENCH_B_DIR??'/home/antoinefa/src/radar-immobilier/.claude/worktrees/agent-ae1c01a14a9859391/tools/bench-v11';
-const benchHome=privateDir(process.env.BENCH_B_HOME??`/home/antoinefa/.local/share/radar-classif/bench-b-models/${benchModel}`);
+const benchDir=process.env.BENCH_B_DIR??path.join(os.homedir(),'src','radar-immobilier','.claude','worktrees','agent-ae1c01a14a9859391','tools','bench-v11');
+const benchHome=privateDir(process.env.BENCH_B_HOME??path.join(os.homedir(),'.local','share','radar-classif','bench-b-models',benchModel));
 const rawDir=privateDir(`${benchHome}/raw`);
 const cacheDir=privateDir(`${benchHome}/cache`);
 const log=`${benchHome}/calls.jsonl`;

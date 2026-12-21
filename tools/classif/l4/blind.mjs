@@ -425,7 +425,7 @@ function readdirSyncSafe(dir) {
     const blindByRoute = await runFamiliesParallel(groupRoutesByFamily(routes), runBlindRoute);
     for (const route of routes) perRoute[route] = blindByRoute.get(route);
   }
-  // S113 secondary: Steve's labels, flagged golden-exposed, diagnostic, outside selection.
+  // S113 secondary: Chaperon Immobilier's labels, flagged golden-exposed, diagnostic, outside selection.
   // Review N2/D3 + §11c: the shared isS113Done predicate (verified s113 file +
   // eval-run audit) skips before the guard, and the per-route guard runs BEFORE
   // opening the eval set. The eval dir honours CLASSIF_EVAL_DIR in test mode only.

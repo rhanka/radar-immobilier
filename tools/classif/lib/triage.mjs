@@ -1,4 +1,4 @@
-// Steve's workbook (the original "Triage" and "Codes de motif" tabs carried inside reference-c.xlsx).
+// Chaperon Immobilier's workbook (the original "Triage" and "Codes de motif" tabs carried inside reference-c.xlsx).
 // Layout from origin/feat/oracle-c-draft 01-extract-triage.mjs: header row 5, Q = "Classement",
 // R = "Code de motif"; A = line number (#), C = city, H = bylaw, L = object (node ids).
 // Partitions from the gap analysis (etude-classif sources-bundle.md:478 and :34, :595-613):
@@ -189,7 +189,7 @@ export function codebookFromMigration(sqlText) {
 
 export function codesMarkdown(codes) {
   const lines = ['# Reason codes (28): definitions only', '',
-    'Source: Steve\'s workbook, tab "Codes de motif" (unsealed from reference-c). No count, no example.', ''];
+    'Source: Chaperon Immobilier\'s workbook, tab "Codes de motif" (unsealed from reference-c). No count, no example.', ''];
   for (const c of codes) lines.push(`- \`${c.code}\` (${verdictOfCode(c.code)}): ${sanitizeDefinition(c.meaning)}`);
   return `${lines.join('\n')}\n`;
 }

@@ -1,6 +1,6 @@
 # Classification pilot evaluation set (sealed)
 
-Steve's non-ambiguous rows (survey of 2026-09-21): Triage 124 rows, minus #14, #55, #58 (no
+Chaperon Immobilier's non-ambiguous rows (survey of 2026-09-21): Triage 124 rows, minus #14, #55, #58 (no
 resolvable radar node) = 121 retained, minus the 8 rows not evaluated in the final pass of the gap
 analysis (#18, #27, #77, #82, #93, #104, #112, #119) = **113 rows**. Rows shaped
 R′ and guides v2/v3, and the annotator families are evaluated families: every result on this set
@@ -14,7 +14,7 @@ Sealed on 2026-10-31T08:57:07.226Z from reference-c (xlsx plaintext `4a81b4d744a
 | Sealed file | Content | SHA-256 of plaintext |
 |---|---|---|
 | `eval-inputs.jsonl.sealed` | One JSON line per row: evalId, line #, city slug, node ids, frozen model input (what the radar serves), input sha256 | `07cc1eab3079c0af117c6b764c78b5443fb10c2f12605b8f2afad68bf57221c3` |
-| `eval-expected.jsonl.sealed` | One JSON line per row: evalId, line #, Steve verdict, Steve reason code, observed pass | `6e23bb3b593655714b4c39bc24bb3b372fb721817d1db0165489f4cdd5f9f2a3` |
+| `eval-expected.jsonl.sealed` | One JSON line per row: evalId, line #, Chaperon Immobilier verdict, Chaperon Immobilier reason code, observed pass | `6e23bb3b593655714b4c39bc24bb3b372fb721817d1db0165489f4cdd5f9f2a3` |
 
 Counts: 113 rows, 113 with a rendered input, 0 without any node found
 in the graph (kept, input null, scored as `execution-failure` or excluded per Annex M).

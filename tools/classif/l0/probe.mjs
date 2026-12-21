@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // make classif-l0-probe ENV=preprod — 12 route probes (plan §B-L0.4, §D, budget table "L0 probes"):
-// 2 calls per model family on SYNTHETIC non-Steve items (one signal, one PV excerpt).
+// 2 calls per model family on SYNTHETIC non-client items (one signal, one PV excerpt).
 // Reports JSON validity against the expected answer schema, latency, tokens and cost.
 import path from 'node:path';
 import process from 'node:process';
@@ -15,7 +15,7 @@ import { sha256 } from '../lib/render.mjs';
 
 const CODES = codebookFromMigration(readFileSync(MIGRATION_CODES, 'utf8'));
 
-// Synthetic items: invented municipality, bylaw, lots and text. No real or Steve data.
+// Synthetic items: invented municipality, bylaw, lots and text. No real or Chaperon Immobilier data.
 export const SYNTHETIC = {
   signal: `Municipalité : municipalite-fictive-probe
 
