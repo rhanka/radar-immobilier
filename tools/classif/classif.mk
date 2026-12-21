@@ -34,7 +34,7 @@ classif-l0-signals: ## Classification pilot: signal pool + strata (DRY_RUN=1 pri
 	@test "$(ENV)" = "preprod" || { echo "[classif-l0-signals] ENV=preprod required"; exit 2; }
 	@$(CLASSIF_NODE) $(CLASSIF_DIR)/l0/signals.mjs --seed "$(CLASSIF_SEED)" $(if $(DRY_RUN),--dry-run,) $(CLASSIF_ARGS)
 
-classif-l0-probe: ## Classification pilot: 12 route probes on one synthetic non-Steve item
+classif-l0-probe: ## Classification pilot: 12 route probes on one synthetic non-client item
 	@test "$(ENV)" = "preprod" || { echo "[classif-l0-probe] ENV=preprod required"; exit 2; }
 	@$(CLASSIF_NODE) $(CLASSIF_DIR)/l0/probe.mjs $(CLASSIF_ARGS)
 

@@ -1,7 +1,7 @@
 // B′ pass state of Signal / DesignationEvent nodes, computed by the repository code
 // (api/src/services/graph/graph-store.ts + vivier-v2.ts + @radar/domain) run with tsx inside a
 // throw-away node:24 container (docker run --rm, read-only mounts, no network):
-//   pass1 = z ∧ r ∧ p ∧ ¬hidden (Steve's 5 filters) · pass2 = z ∧ r ∧ ¬p ∧ ¬hidden · pass3 = rest.
+//   pass1 = z ∧ r ∧ p ∧ ¬hidden (Chaperon Immobilier's 5 filters) · pass2 = z ∧ r ∧ ¬p ∧ ¬hidden · pass3 = rest.
 // Rows come from a read-only SELECT (same columns as listCitiesWithSignalNodes).
 import path from 'node:path';
 import process from 'node:process';

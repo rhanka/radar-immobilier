@@ -1,6 +1,6 @@
 // Annotation circuit through Engram (plan §B-L1 "Annotation with current Engram"):
 //  prompt = Engram profile prompt (skill-runtime profile-prompt) + classification instruction
-//  (pack: Steve's criteria, 28 definitions, guide Gk) + items; the seat returns compact JSON that
+//  (pack: Chaperon Immobilier's criteria, 28 definitions, guide Gk) + items; the seat returns compact JSON that
 //  this module turns into an Engram Extraction (Annotation / Evidence / anchor / registry nodes and
 //  targets / justified_by / has_verdict / cites edges), validated by `engram profile
 //  validate-extraction`. Invalid output = execution failure.
@@ -44,7 +44,7 @@ function itemsBlock(items, extra = () => '') {
 export function buildPrompt({ profilePrompt, pack, items, mode = 'independent', context = new Map(), goldenPack = null }) {
   const head = `${profilePrompt.trim()}
 
-# Classification task — Steve's residential densification radar (guide ${pack.guideVersion})
+# Classification task — Chaperon Immobilier's residential densification radar (guide ${pack.guideVersion})
 
 You are one of three independent annotators. For EACH item below, choose exactly ONE reason code of the
 registry \`reason_codes\`; the main category (verdict) is the registry partition of that code and is never
@@ -54,7 +54,7 @@ cause. Quote the item text verbatim. The harness converts each entry into the En
 above: Annotation —targets→ the item anchor, —justified_by→ ReasonCode (registry_record_id = code),
 —has_verdict→ Verdict (registry partition), —cites→ Evidence (quote, source_file = corpus/<item_id>.md, page).
 
-## Steve's criteria
+## Chaperon Immobilier's criteria
 
 ${pack.criteria.trim()}
 
@@ -69,10 +69,10 @@ ${pack.guide.trim()}
   const task = mode === 'reconcile'
     ? `\n## Reconciliation\n\nEach item below did not reach agreement. You see your previous annotation, the two other annotations (anonymised) with their evidence, and any traced external complement. Keep or change your annotation; the \`reason\` must cite the evidence that decides. Add "changed": true|false to each entry.\n`
     : mode === 'crossreview'
-      ? `\n## Cross-review\n\nEach item below did not reach agreement, or was flagged ambiguous. You see your previous annotation, the two other annotations (anonymised) with their evidence, any traced external complement, and the golden pack (Steve's 2026-09-21 triage rows: verdict, reason code, frozen input as served). Keep or change your annotation; the \`reason\` must cite the item evidence that decides (verbatim localized quote + fact from the item), never the precedent alone. When a golden row guided you, cite its number in \`golden_precedent\` with the resemblance AND the difference; when none did, leave it empty. Set \`label_provenance\` to "mixed" when you cite a precedent, "model_consensus" otherwise. NEVER copy a golden excerpt into \`quote\` or \`reason\`: \`quote\` is verbatim from the item text only.\n`
+      ? `\n## Cross-review\n\nEach item below did not reach agreement, or was flagged ambiguous. You see your previous annotation, the two other annotations (anonymised) with their evidence, any traced external complement, and the golden pack (Chaperon Immobilier's 2026-09-21 triage rows: verdict, reason code, frozen input as served). Keep or change your annotation; the \`reason\` must cite the item evidence that decides (verbatim localized quote + fact from the item), never the precedent alone. When a golden row guided you, cite its number in \`golden_precedent\` with the resemblance AND the difference; when none did, leave it empty. Set \`label_provenance\` to "mixed" when you cite a precedent, "model_consensus" otherwise. NEVER copy a golden excerpt into \`quote\` or \`reason\`: \`quote\` is verbatim from the item text only.\n`
       : '';
   const extra = (it) => context.get(it.itemId) ?? '';
-  const packSection = mode === 'crossreview' && goldenPack ? `\n## Golden pack (precedent only, Steve's triage 2026-09-21)\n\n${goldenPack.trim()}\n` : '';
+  const packSection = mode === 'crossreview' && goldenPack ? `\n## Golden pack (precedent only, Chaperon Immobilier's triage 2026-09-21)\n\n${goldenPack.trim()}\n` : '';
   return `${head}${task}${packSection}
 ## Output
 

@@ -22,8 +22,8 @@
    "costUsd": null,
    "effectiveModel": null,
    "outcome": null,
-   "textTail": "load\":{\"command_id\":\"01a19146-ca36-7ce1-affe-480ac9adc25e\",\"kind\":\"run_terminal\",\"reason\":\"model `muse-wonder` does not exist or you lack access [request_id=06fc254f-0a7f-4e07-a10f-3a5b938b3ae2]\",\"run_stream\":{\"id\":\"01a19146-ca36-7ce1-affe-480ac9adc25e\",\"kind\":\"run\"},\"terminal\":\"failed\",\"text\":\"\"}}\n",
-   "stderrTail": "muse: local session messaging disabled: session logging is required\nmuse: workspace root: /home/antoinefa/.local/share/radar-classif/l0/seat-tmp/seat-lPgRpy/work (explicit)\nmuse: Agent delegation: auto unavailable: workspace is untrusted.\nrun ended with Failed: model `muse-wonder` does not exist or you lack access [request_id=06fc254f-0a7f-4e07-a10f-3a5b938b3ae2]\n"
+   "textTail": "load\":{\"command_id\":\"01a19146-ca36-7ce1-affe-480ac9adc25e\",\"kind\":\"run_terminal\",\"reason\":\"model `muse-wonder` does not exist or you lack access [request_id=<redacted>]\",\"run_stream\":{\"id\":\"01a19146-ca36-7ce1-affe-480ac9adc25e\",\"kind\":\"run\"},\"terminal\":\"failed\",\"text\":\"\"}}\n",
+   "stderrTail": "muse: local session messaging disabled: session logging is required\nmuse: workspace root: <home>/.local/share/radar-classif/l0/seat-tmp/seat-lPgRpy/work (explicit)\nmuse: Agent delegation: auto unavailable: workspace is untrusted.\nrun ended with Failed: model `muse-wonder` does not exist or you lack access [request_id=<redacted>]\n"
   },
   {
    "label": "muse-wonder-max",
@@ -42,8 +42,8 @@
    "costUsd": null,
    "effectiveModel": null,
    "outcome": null,
-   "textTail": "load\":{\"command_id\":\"01a19146-ca60-7ad2-98c6-f5abf8d389e0\",\"kind\":\"run_terminal\",\"reason\":\"model `muse-wonder` does not exist or you lack access [request_id=1f7feba3-c2e1-4eab-952c-70c16f2916f9]\",\"run_stream\":{\"id\":\"01a19146-ca60-7ad2-98c6-f5abf8d389e0\",\"kind\":\"run\"},\"terminal\":\"failed\",\"text\":\"\"}}\n",
-   "stderrTail": "muse: local session messaging disabled: session logging is required\nmuse: workspace root: /home/antoinefa/.local/share/radar-classif/l0/seat-tmp/seat-pVULTN/work (explicit)\nmuse: Agent delegation: auto unavailable: workspace is untrusted.\nrun ended with Failed: model `muse-wonder` does not exist or you lack access [request_id=1f7feba3-c2e1-4eab-952c-70c16f2916f9]\n"
+   "textTail": "load\":{\"command_id\":\"01a19146-ca60-7ad2-98c6-f5abf8d389e0\",\"kind\":\"run_terminal\",\"reason\":\"model `muse-wonder` does not exist or you lack access [request_id=<redacted>]\",\"run_stream\":{\"id\":\"01a19146-ca60-7ad2-98c6-f5abf8d389e0\",\"kind\":\"run\"},\"terminal\":\"failed\",\"text\":\"\"}}\n",
+   "stderrTail": "muse: local session messaging disabled: session logging is required\nmuse: workspace root: <home>/.local/share/radar-classif/l0/seat-tmp/seat-pVULTN/work (explicit)\nmuse: Agent delegation: auto unavailable: workspace is untrusted.\nrun ended with Failed: model `muse-wonder` does not exist or you lack access [request_id=<redacted>]\n"
   },
   {
    "label": "muse-spark-1.3-medium",

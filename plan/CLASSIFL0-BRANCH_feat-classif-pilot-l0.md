@@ -1,13 +1,13 @@
 # Feature: Classification pilot L0 — guard, draws, route probes
 
 ## Objective
-Lot L0 of the Steve-aligned classification pilot (plan-pilote-v2 §B-L0, §H): seal the evaluation set with the reference-c mechanism, draw the dev PVs and signals, probe the 12 model routes.
+Lot L0 of the Chaperon Immobilier-aligned classification pilot (plan-pilote-v2 §B-L0, §H): seal the evaluation set with the reference-c mechanism, draw the dev PVs and signals, probe the 12 model routes.
 
 ## Scope / Guardrails
 - Scope limited to `tools/classif/**`, the sealed evaluation folder and this branch file.
 - No DB, cluster or S3 write: DB = SELECT in a READ ONLY transaction; S3 = `s5cmd ls/cp` read-only.
 - Engram unchanged (0.21.2 pinned); 0 Python; private outputs in `$CLASSIF_HOME` (mode 700).
-- Steve's labels never leave the machine, are never printed and never reach optimisers.
+- Chaperon Immobilier's labels never leave the machine, are never printed and never reach optimisers.
 - Branch development in `./tmp/classif-pilot-l0`; `ENV` last in every `make` command.
 - All new text in English.
 

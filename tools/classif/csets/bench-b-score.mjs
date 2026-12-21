@@ -1,6 +1,8 @@
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {existsSync,readFileSync,writeFileSync} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {benchModel} from './seat.mjs';
 import {wilson} from './metrics.mjs';
@@ -9,9 +11,9 @@ const SYSTEM_SHA256='bdc1327904ac4c5a36b91dfdbe887a6f1a900b8fe5f1427249e54d83c25
 const TUNING_IDS_SHA256='60ca595a97187eaef736723bb5ff313efafa8a1ed08c80d5fe6b97d76a180505';
 const BLIND_IDS_SHA256='61b8d4d544e4a00d02193f6b05b1d86fe467d90baa18cd52b821883b7b89620b';
 const sha256=x=>createHash('sha256').update(x).digest('hex');
-const benchDir=process.env.BENCH_B_DIR??'/home/antoinefa/src/radar-immobilier/.claude/worktrees/agent-ae1c01a14a9859391/tools/bench-v11';
-const benchHome=process.env.BENCH_B_HOME??`/home/antoinefa/.local/share/radar-classif/bench-b-models/${benchModel}`;
-const splitFile=process.env.BENCH_B_SPLIT_FILE??'/home/antoinefa/src/radar-immobilier/tmp/classif-1passe/tools/classif/1passe/split.json';
+const benchDir=process.env.BENCH_B_DIR??path.join(os.homedir(),'src','radar-immobilier','.claude','worktrees','agent-ae1c01a14a9859391','tools','bench-v11');
+const benchHome=process.env.BENCH_B_HOME??path.join(os.homedir(),'.local','share','radar-classif','bench-b-models',benchModel);
+const splitFile=process.env.BENCH_B_SPLIT_FILE??path.join(os.homedir(),'src','radar-immobilier','tmp','classif-1passe','tools','classif','1passe','split.json');
 const outPath=process.env.BENCH_B_OUT??null;
 // Step 1: validate raw outputs with the exact frozen bench-v11 validator (v9 contract + provenance).
 process.env.BENCH_DIR=benchDir;

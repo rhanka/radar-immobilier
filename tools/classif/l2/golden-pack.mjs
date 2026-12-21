@@ -41,7 +41,7 @@ export function loadGoldenPack(home) {
 export function renderPack(inputs, expected) {
   const byId = new Map(expected.map((e) => [e.evalId, e]));
   const rows = inputs.map((i) => ({ ...i, ...(byId.get(i.evalId) ?? {}) }));
-  const body = [`# Golden pack — Steve's triage 2026-09-21 (S113, precedent only)`,
+  const body = [`# Golden pack — Chaperon Immobilier's triage 2026-09-21 (S113, precedent only)`,
     ``,
     `113 sourced rows: verdict, reason code, observed pass, frozen input as served. Precedence:`,
     `item text > code definitions > guide > golden analogy. NEVER copy a golden excerpt into a`,
@@ -97,7 +97,7 @@ export async function main(argv = process.argv.slice(2)) {
   privateDir(packDir);
   writeFileSync(path.join(packDir, PACK_FILES.doc), body, { mode: 0o600 });
   writeFileSync(path.join(packDir, PACK_FILES.rows), `${JSON.stringify(rowNos)}\n`, { mode: 0o600 });
-  // Row numbers → Steve code/verdict for the golden-set-conflict cause class (private, never committed).
+  // Row numbers → Chaperon Immobilier code/verdict for the golden-set-conflict cause class (private, never committed).
   writeFileSync(path.join(packDir, PACK_FILES.codes), `${JSON.stringify(Object.fromEntries(expected.map((e) => [e.lineNo, { code: e.code, verdict: e.verdict }])) )}\n`, { mode: 0o600 });
   // 5. Label-free repo manifest.
   const manifest = {
