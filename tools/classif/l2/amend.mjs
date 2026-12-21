@@ -123,10 +123,10 @@ export async function main(argv = process.argv.slice(2)) {
   const digest = disagreementDigest(items, latest, residual);
   const seatTmp = privateDir(path.join(home, 'l2', 'seat-tmp'));
   const common = `You maintain the annotation guide used by three annotators to classify municipal regulatory items for
-Steve's residential densification radar. Steve's criteria:\n${criteria}\n\nReason codes:\n${definitions}\n\nCurrent guide ${from}:\n${guide}\n`;
+Chaperon Immobilier's residential densification radar. Chaperon Immobilier's criteria:\n${criteria}\n\nReason codes:\n${definitions}\n\nCurrent guide ${from}:\n${guide}\n`;
   const proposePrompt = `${common}
 After ${n} passes, the annotators still disagree on the development items below (anonymised votes). Propose at most
-${MAX_PER_ANNOTATOR} amendments to guide ${from} that would resolve recurring disagreements consistently with Steve's
+${MAX_PER_ANNOTATOR} amendments to guide ${from} that would resolve recurring disagreements consistently with Chaperon Immobilier's
 criteria and the code definitions (general rules, not item-specific decisions). Return ONLY JSON:
 {"amendments":[{"rule":"<the rule to add, imperative, ≤ 60 words>","rationale":"<≤ 40 words>"}]}
 
@@ -153,7 +153,7 @@ ${digest}
     .sort((x, y) => (sha256(x.rule) < sha256(y.rule) ? -1 : 1)).map((x, i) => ({ id: `X${i + 1}`, ...x }));
   const votePrompt = `${common}
 Candidate amendments to guide ${from} (anonymised, from the three annotators). For each, vote true if it should
-be added to the guide (consistent with Steve's criteria and the code definitions, general, not redundant), else
+be added to the guide (consistent with Chaperon Immobilier's criteria and the code definitions, general, not redundant), else
 false. Return ONLY JSON: {"votes":{"X1":true,"X2":false, ...}}
 
 ${union.map((x) => `- ${x.id}: ${x.rule} (rationale: ${x.rationale})`).join('\n')}

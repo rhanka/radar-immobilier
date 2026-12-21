@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // make classif-l1-guide ENV=preprod — guide G0 (plan §B-L1, last bullet): written by ONE fresh isolated
 // Opus 5.5 max session (claude -p, no tools, no CLAUDE.md, empty cwd) from the allowed pack only:
-// Steve's general criteria, the 28 code definitions (no count, no example), the output schema.
+// Chaperon Immobilier's general criteria, the 28 code definitions (no count, no example), the output schema.
 // Writes $CLASSIF_HOME/l1/pack/guide-G0.md (private) and the L1 manifest (hashes only) in the repo.
 import path from 'node:path';
 import process from 'node:process';
@@ -12,10 +12,10 @@ import { sha256 } from '../lib/render.mjs';
 import { CLASSIF_DIR, classifHome, privateDir } from '../lib/paths.mjs';
 
 export const G0_PROMPT = (criteria, definitions) => `You write the annotation guide G0 for three independent AI annotators who will classify municipal
-regulatory items (Québec) for a residential densification radar, following the client Steve's criteria.
+regulatory items (Québec) for a residential densification radar, following Chaperon Immobilier's criteria.
 
 Inputs you may use (and nothing else):
-1. Steve's general criteria (verbatim quotes):
+1. Chaperon Immobilier's general criteria (verbatim quotes):
 ${criteria.trim()}
 
 2. The 28 reason codes with their definitions; each code belongs to one verdict (pertinent, a_surveiller,
@@ -31,7 +31,7 @@ Write guide G0 in Markdown, at most 1,200 words, that tells an annotator how to 
   maps to codes;
 - tie-break rules between neighbouring codes (e.g. S-RESTRICTIF vs N-RESTRICTIF, S-PLANIFIE vs P- codes,
   S-PORTEE-FLOUE vs S-INFO-MANQUANTE, N-ACCESSOIRE, V2-PRECEDENT);
-- Steve's asymmetry reserve: when the direction or scope cannot be read, prefer a code that keeps the item shown;
+- Chaperon Immobilier's asymmetry reserve: when the direction or scope cannot be read, prefer a code that keeps the item shown;
 - when to set "ambiguous" and which ambiguity_cause to give; absence of information is never evidence for N;
 - the quote rule (verbatim, from the item text, the passage that decides the code).
 Do not invent facts about real municipalities; illustrate only with clearly invented phrases if needed.
@@ -70,7 +70,7 @@ export async function main() {
     lot: 'L1', kind: 'guide-G0', createdAt: new Date().toISOString(), author: 'opus-5.5-max (isolated claude -p)', calls,
     promptSha256: sha256(prompt), pack: { criteriaSha256: sha256(criteria), definitionsSha256: sha256(definitions) },
     guideG0Sha256: sha256(`${guide}\n`), guideWords: guide.split(/\s+/).length, latencyMs: r.latencyMs, usage: r.usage ?? null,
-    note: 'Guide text and pack stay private ($CLASSIF_HOME/l1/pack): they derive from Steve\'s text.',
+    note: 'Guide text and pack stay private ($CLASSIF_HOME/l1/pack): they derive from Chaperon Immobilier\'s text.',
   };
   writeFileSync(path.join(manifestDir, 'guide-g0.json'), `${JSON.stringify(manifest, null, 1)}\n`);
   process.stdout.write(`${JSON.stringify(manifest, null, 2)}\n`);

@@ -3,7 +3,7 @@
 //
 //  1. Unseals reference-c IN MEMORY with $REFERENCE_C_KEY (env only, never .env, never printed)
 //     and checks each plaintext sha256 against docs/spec/reports/reference-c/README.md.
-//  2. Parses Steve's Triage tab; partitions retained (121) and evaluation set (113).
+//  2. Parses Chaperon Immobilier's Triage tab; partitions retained (121) and evaluation set (113).
 //  3. Read-only SELECT of the referenced graph nodes; renders the frozen model inputs.
 //  4. Seals the evaluation set with $CLASSIF_EVAL_KEY using the reference-c mechanism (REFC1,
 //     encrypted content only, plaintext hashes in a README, byte-for-byte round trip), split into
@@ -48,7 +48,7 @@ function csvIdsByLine(csvText, retained) {
 function evalReadme({ files, counts, refcHashes, at }) {
   return `# Classification pilot evaluation set (sealed)
 
-Steve's non-ambiguous rows (survey of 2026-09-21): Triage 124 rows, minus #14, #55, #58 (no
+Chaperon Immobilier's non-ambiguous rows (survey of 2026-09-21): Triage 124 rows, minus #14, #55, #58 (no
 resolvable radar node) = 121 retained, minus the 8 rows not evaluated in the final pass of the gap
 analysis (#18, #27, #77, #82, #93, #104, #112, #119) = **${counts.evaluation} rows**. Rows shaped
 R′ and guides v2/v3, and the annotator families are evaluated families: every result on this set
@@ -62,7 +62,7 @@ Sealed on ${at} from reference-c (xlsx plaintext \`${refcHashes.xlsx}\`, csv pla
 | Sealed file | Content | SHA-256 of plaintext |
 |---|---|---|
 | \`${EVAL_FILES.inputs}.sealed\` | One JSON line per row: evalId, line #, city slug, node ids, frozen model input (what the radar serves), input sha256 | \`${files.inputs.plainSha256}\` |
-| \`${EVAL_FILES.expected}.sealed\` | One JSON line per row: evalId, line #, Steve verdict, Steve reason code, observed pass | \`${files.expected.plainSha256}\` |
+| \`${EVAL_FILES.expected}.sealed\` | One JSON line per row: evalId, line #, Chaperon Immobilier verdict, Chaperon Immobilier reason code, observed pass | \`${files.expected.plainSha256}\` |
 
 Counts: ${counts.evaluation} rows, ${counts.withInput} with a rendered input, ${counts.withoutInput} without any node found
 in the graph (kept, input null, scored as \`execution-failure\` or excluded per Annex M).
@@ -153,7 +153,7 @@ export async function run({
   const exclusions = {
     version: 1,
     createdAt: now(),
-    note: 'Label-free exclusion lists derived from reference-c (Steve survey) and Gold Steve 30. No verdict, no code.',
+    note: 'Label-free exclusion lists derived from reference-c (Chaperon Immobilier survey) and gold-steve-30.expected.json. No verdict, no code.',
     citySlugs: [...new Set([...wb.rows.map((r) => r.citySlug), ...exposedNodes.map((n) => baseCity(n.city_slug)), ...gold.map(baseCity)])].filter(Boolean).sort(),
     dbCitySlugs: [...new Set(exposedNodes.map((n) => n.city_slug))].sort(),
     nodeIds: allIds,
