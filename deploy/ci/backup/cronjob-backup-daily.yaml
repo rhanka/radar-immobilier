@@ -240,6 +240,12 @@ spec:
                 - { name: MIN_DUMP_BYTES, value: "1048576" }
                 - { name: MIN_DUMP_RATIO, value: "0.5" }
                 - { name: MIN_DOCS_RATIO, value: "0.5" }
+                # Source objects that vanished between the listing and the copy
+                # (404 confirmed gone by a HEAD of the source, incident 2026-12-20/21):
+                # counted `vanished`, not a failure — unless over EITHER cap, which
+                # keeps the day incomplete (mass deletion never hidden). 0 disables.
+                - { name: DOCS_VANISHED_MAX_COUNT, value: "50" }
+                - { name: DOCS_VANISHED_MAX_RATIO, value: "0.01" }
                 - { name: RETENTION_DAILY_DAYS, value: "7" }
                 - { name: RETENTION_WEEKLY_WEEKS, value: "4" }
                 - { name: RETENTION_MONTHLY_MONTHS, value: "6" }
