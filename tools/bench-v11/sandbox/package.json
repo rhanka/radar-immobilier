@@ -12,5 +12,13 @@
   "type": "commonjs",
   "dependencies": {
     "@sentropic/graphify": "^0.18.0"
+  },
+  "overrides": {
+    "zod": "4.6.6",
+    "pdfjs-dist": "6.2.108",
+    "csv-parse": "7.0.2",
+    "ollama-ai-provider": {
+      "@ai-sdk/provider-utils": "3.0.28"
+    }
   }
 }
