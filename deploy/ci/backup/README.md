@@ -46,10 +46,20 @@ TOC entry count, PostgreSQL / PostGIS / pg_dump versions, globals key + sha256,
 schema version (applied drizzle migrations count + last migration
 id/hash/createdAt/tag, read **from the dump itself**), the served prod code sha
 (public `/health`), docs counts (objects, bytes, copied, up to date, pending,
-failed, excluded, source guard) + inventory key + sha256, and the script sha256 /
-image digest that produced it. One manifest = one coherent backup of the day: the
-DB is dumped first, the docs are listed after, and prod docs are append-mostly,
-so every doc the DB references is in the inventory.
+failed, excluded, vanished, source guard) + inventory key + sha256, and the script
+sha256 / image digest that produced it. One manifest = one coherent backup of the
+day: the DB is dumped first, the docs are listed after, and prod docs are
+append-mostly, so every doc the DB references is in the inventory.
+
+A source object that **vanished between the listing and the copy** (incident
+2026-12-20/21: the PV refresh writes to the same bucket; the `CopySource` names
+the key only, no versionId, so a source deleted in between answers 404) is
+re-checked by a HEAD of the source: confirmed gone → counted `vanished`, recorded
+as `state: "vanished"` in the inventory, **not a failure** — the day stays
+`complete`. A 404 whose source still exists, or any other error, stays `failed`
+(fail-closed). Over `DOCS_VANISHED_MAX_COUNT` (50) or `DOCS_VANISHED_MAX_RATIO`
+(1 % of the listed objects) the day stays `incomplete`, so a mass deletion of the
+source bucket is never hidden; 0 disables a cap.
 
 `status`:
 
@@ -157,8 +167,12 @@ behaviour):
   (`TERMINATION_GRACE_SECONDS` = 120 = the pod grace). SIGTERM before the PG part
   is recorded aborts the run (exit 1, nothing written: no valid backup to record).
 - **Never `complete` with an object missing**: `complete` needs 0 pending, 0
-  failed, backedUp + excluded = objects, and the inventory written; an inventory
-  that could not be written leaves the backup `partial`.
+  failed, backedUp + excluded + vanished = objects, and the inventory written; an
+  inventory that could not be written leaves the backup `partial`. `vanished`
+  objects (source gone after the listing, confirmed by HEAD) are the only
+  exception to "backed up": they are excluded from the inventory completeness and
+  capped by `DOCS_VANISHED_MAX_COUNT` / `DOCS_VANISHED_MAX_RATIO` (over either cap
+  the day stays `incomplete`).
 - **Final writes measured** (selftest, inventory sized like the current 59 017
   docs): 14.9 MiB, built + hashed in ~0.3 s, uploaded in 1.9 s at the 8 MiB/s
   floor; with the manifest and `latest.json` ≈ 12 s worst case, far below the
@@ -334,7 +348,10 @@ scratch database.
 `COPY_CONCURRENCY` (8), `DOCS_COPY_BUDGET_SECONDS` (5400), `DOCS_EXCLUDE_PREFIXES`
 (empty), `MIN_DUMP_BYTES` (1048576), `MIN_DUMP_RATIO` (0.5), `MIN_DOCS_RATIO` (0.5)
 — for both ratios 0 disables the relative check; after a legitimate large
-cleanup, set it to 0 by PR for one run, then back — `RETENTION_*` (see
+cleanup, set it to 0 by PR for one run, then back — `DOCS_VANISHED_MAX_COUNT`
+(50), `DOCS_VANISHED_MAX_RATIO` (0.01) — caps on source objects that vanished
+between the listing and the copy, over either the day stays `incomplete`; 0
+disables a cap — `RETENTION_*` (see
 `RETENTION.md`), `PURGE_DRY_RUN` (false), `SCHEDULED_WINDOW_START/END`
 (0200/0530), `FRESHNESS_MAX_AGE_DAYS` (1), `FRESHNESS_MAX_INCOMPLETE_DAYS` (3).
 S3 deadlines (all three modes, set explicitly on `backup`, defaults elsewhere):
