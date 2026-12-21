@@ -15,7 +15,7 @@ b5645b42396fb7c173a8791f5a071e2aaedd385f803430e7d38ab5e2c722646a  ./cp-plus-repo
 16c875a5bbf64f617e83864c3c7e774c43f8089ddeb1fdfec4383ab194ff3e9f  ./full/build-summary.mjs
 77a3f3c48710fd5f324c727cbeca8c72cebe9f103337c471af8652a1a595d6db  ./full/dl-corpus.mjs
 e6580fa6c3ef46a76cccb3bc644e6e09ea83a4749ac5b6974de722779ed49e29  ./full/extract-usage.mjs
-06f72f1f7a172361bc9b4ff781dcc4969e7bd4e679d376f044065c1ce161a871  ./full/frozen-profile.mjs
+e51b496f1d5e1f12d3b245cddb18160c20af46c9a5ba5a17032e582c1e342773  ./full/frozen-profile.mjs
 9e126adfa54a5dd17317c17cb00786cdbe9004d61ae6f3467d51c32920129440  ./full/prepare-prompts.mjs
 b33e1afa4e6152183aaa43806776c670a4cdaf0e2ea86bd45a3b78961ced77d8  ./full/run-arm-argon-retry.mjs
 b871364c11d72cee471b0289320de22bb1ab2efc673d7a466b66d68744b4bba9  ./full/run-arm-argon.mjs
@@ -56,8 +56,8 @@ a717c68fe22511cf2aaccc4988ae2ea5f3a010d5ef6344a84cf14092f54c1f82  ./harness/scor
 e4a1c8f8005c841183b697eb00bb3cc5474224adf964bc2c6998096d5c7a2b2b  ./oracle-676/unresolved.json
 698201c281118eb7b0f13eb426ef28276a323e2f0f9fe3f17aa0a4e22f7726e4  ./print-report.mjs
 bf540302e3075f1b2a6772d3050062aa6096e6da5f184d50549a0c2980d206b7  ./prompts-verify.json
-5c3c63b3459904d0c311d6b4b7149eaeb4184179e5c89b5545a6068f74bc111f  ./sandbox/package-lock.json
-e92293af2d442fdb7ec5d2d70691dc8c1e2d4aef3f5f736a85c6922633754fce  ./sandbox/package.json
+e10ba4eba761aa315573471fe1716d58fd839b64cf0b543d57fea42abbfaf0bf  ./sandbox/package-lock.json
+785d821f6204539b03d90cc145edf5d13927bbb422ff06681dd89f84e9cc7002  ./sandbox/package.json
 37c85a34feb97c12466b48360f92c82f5278ead479c2bd9317bff5b849ce9c37  ./t1/frozen-ontology-profile.yaml
 1e884005c1fc8fd43d1577440bb5b897e58f7d6ef057deb2a2080effbbdaaac4  ./t1/frozen-refresh-corpus.ts
 65e06be3e4df82cf9e6452b8bde96557e2433c305b7a73be2c5fe8e8d6383fac  ./t1/frozen-refresh-profile.ts

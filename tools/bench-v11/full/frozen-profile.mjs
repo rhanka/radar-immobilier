@@ -15,10 +15,18 @@ const ONTOLOGY_OUTPUTS_ANCHOR = "outputs:\n  ontology:\n    enabled: true\n";
 
 export async function loadFrozenProfile(engram, profilePath) {
   const source = await readFile(profilePath, "utf8");
+  if (/^\s*artifact_schema\s*:/m.test(source)) {
+    throw new Error(`frozen profile drift: artifact_schema already present in ${profilePath}`);
+  }
   const yaml = source.replace(ONTOLOGY_OUTPUTS_ANCHOR,
     `${ONTOLOGY_OUTPUTS_ANCHOR}    artifact_schema: ${FROZEN_ARTIFACT_SCHEMA}\n`);
   if (yaml === source) throw new Error(`frozen profile drift: no outputs.ontology block in ${profilePath}`);
   return engram.normalizeOntologyProfile(engram.parseOntologyProfile(yaml, profilePath), profilePath);
 }
 
-export const restoreFrozenNames = (prompt) => prompt.replace(ENGRAM_HEADING, FROZEN_HEADING);
+export const restoreFrozenNames = (prompt) => {
+  if (!prompt.includes(ENGRAM_HEADING)) {
+    throw new Error("frozen profile drift: engram heading not found in prompt");
+  }
+  return prompt.replace(ENGRAM_HEADING, FROZEN_HEADING);
+};

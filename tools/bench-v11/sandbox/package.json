@@ -11,6 +11,6 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "@sentropic/engram": "^0.23.2"
+    "@sentropic/engram": "0.23.2"
   }
 }
