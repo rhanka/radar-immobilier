@@ -2,7 +2,7 @@
 // make classif-l4-p0 ENV=preprod — authors the series baseline P0 (plan v3 C/D, review §A-2a).
 //
 // P0 has no max-AI author: the builder authors it deterministically (0 model call) from the
-// frozen FINAL guide, the 28 code definitions and Steve's criteria. It is the first evaluated
+// frozen FINAL guide, the 28 code definitions and Chaperon Immobilier's criteria. It is the first evaluated
 // prompt of series 0 and the optimiser input for P1. Shingle-checked (no verbatim golden
 // excerpt, review §C) before it lands in tools/classif/l4/prompts/P0.md; the conductor commits
 // it (freeze + commit before the tuning run).
@@ -21,7 +21,7 @@ category (verdict) is the registry partition of that code and is never chosen se
 Judge from the item text only. Precedence: item text > code definitions > guide. Quote the item
 text verbatim (at most 300 characters) as the citation.
 
-## Steve's criteria
+## Chaperon Immobilier's criteria
 
 ${criteria.trim()}
 
