@@ -1,12 +1,12 @@
 import {readFileSync,writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
-import {json,hash,home,refresh} from './inputs.mjs';
+import {json,hash,home,refresh,source} from './inputs.mjs';
 import {wilson} from './metrics.mjs';
 const files=['api/src/services/graph/refresh-profile.ts','api/src/services/graph/refresh-single-pass.ts',
  'radar/prompts/refresh-single-pass-v1.md','radar/prompts/refresh-single-pass.json',
  'radar/ontology/ontology-profile.yaml','package-lock.json'];
 const tuning=json('tools/classif/l4/manifests/series-7-dev.json').aggregates['astra-low'];
-const blind=json('/home/antoinefa/.local/share/radar-classif/blind/series-7-astra-low.json');
+const blind=json(`${source}/blind/series-7-astra-low.json`);
 const baseline=s=>({units:s.scored,refShown:s.refShown,predShown:s.predShown,recall:s.recall,precision:s.precision,
  historicalRecallLowerBound:s.recallLB,historicalPrecisionLowerBound:s.precisionLB,failures:s.failures,
  recallWilson95:wilson(s.refShown,s.refShown),
