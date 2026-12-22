@@ -611,8 +611,10 @@ console.log('# runBackup — refusals and degraded paths');
 // source object vanished between the listing and the copy (the PV refresh writes
 // to the same bucket). A 404 re-checked by a HEAD of the source is `vanished`
 // when the source is confirmed gone — counted, excluded from the inventory
-// completeness, NOT a failure; a 404 whose source still exists stays a failure.
-console.log('# runBackup — copy 404: source vanished vs still present (incident 2026-12-20/21)');
+// completeness, NOT a failure; a 404 whose source still exists is retried a
+// bounded number of times (prod 2026-12-22: transient 404, source present) and
+// stays a failure only when every attempt 404s.
+console.log('# runBackup — copy 404: source vanished vs still present (incidents 2026-12-20/21, 2026-12-22)');
 const VD = '2026-09-26';
 const vInvOf = (fake) => JSON.parse(fake.text(BK, `docs-inventory/${VD}.json`));
 const VPREV = JSON.stringify({ date: '2026-09-25', status: 'complete', pgSizeBytes: 1000, docsObjects: 7,
@@ -649,16 +651,42 @@ const VPREV = JSON.stringify({ date: '2026-09-25', status: 'complete', pgSizeByt
   noLeak('vanished copy', res.logs, JSON.stringify(m));
 }
 {
-  // 2) Copy 404 but the source object STILL EXISTS (transient provider answer):
-  //    fail-closed → failed, day incomplete, exit 4.
+  // 2a) Prod 2026-12-22: copy 404 but the source object STILL EXISTS and the
+  //     retry succeeds (transient provider answer) → copied, day COMPLETE.
+  //     Exactly one retry: the source is never counted vanished on a 404 whose
+  //     HEAD still resolves.
+  const { clock, fake } = mkWorld();
+  fake.seed(BK, 'manifests/latest.json', VPREV);
+  let attempts = 0;
+  fake.hooks.CopyObject = (input) => {
+    if (!input.Key.endsWith('x.pdf')) return undefined;
+    attempts += 1;
+    return attempts === 1 ? s3err('NoSuchKey', 404) : undefined;
+  };
+  const w = makeWork(VD);
+  const res = await run(fake, clock, envFor(w.dir));
+  const m = res.r && res.r.manifest;
+  eq('transient 404, source present, retry succeeds → complete, exit 0, one retry',
+    [res.code, m && m.status, m && m.docs.copied, m && m.docs.failed, m && m.docs.vanished, attempts], [0, 'complete', 6, 0, 0, 2]);
+  eq('…inventory state=backed-up (not failed, not vanished)',
+    vInvOf(fake).objects.find((o) => o.key.endsWith('x.pdf')).state, 'backed-up');
+  ok('…retry logged once as attempt=2/3', res.logs.filter((l) => l.includes('retrying attempt=2/3')).length === 1);
+  noLeak('transient copy 404', res.logs);
+}
+{
+  // 2) Copy 404 on EVERY attempt but the source object STILL EXISTS
+  //    (persistent provider answer): bounded retries exhaust → fail-closed,
+  //    failed, day incomplete, exit 4. Exactly DOCS_COPY_NOTFOUND_MAX_ATTEMPTS
+  //    (default 3) CopyObject calls for the key — never more, never passed.
   const { clock, fake } = mkWorld();
   fake.seed(BK, 'manifests/latest.json', VPREV);
   fake.hooks.CopyObject = (input) => (input.Key.endsWith('x.pdf') ? s3err('NoSuchKey', 404) : undefined);
   const w = makeWork(VD);
   const res = await run(fake, clock, envFor(w.dir));
   const m = res.r && res.r.manifest;
-  eq('404 with source still present → failed, incomplete, exit 4',
-    [res.code, m && m.status, m && m.docs.failed, m && m.docs.vanished], [4, 'incomplete', 1, 0]);
+  const xCopies = fake.calls.filter((c) => c.op === 'CopyObject' && c.input.Key === 'docs/' + DOC_KEYS[6]).length;
+  eq('persistent 404 with source still present → failed after 3 attempts, incomplete, exit 4',
+    [res.code, m && m.status, m && m.docs.failed, m && m.docs.vanished, xCopies], [4, 'incomplete', 1, 0, 3]);
   eq('…inventory state=failed (not vanished)',
     vInvOf(fake).objects.find((o) => o.key.endsWith('x.pdf')).state, 'failed');
   noLeak('404 source present', res.logs);
@@ -744,6 +772,9 @@ const VPREV = JSON.stringify({ date: '2026-09-25', status: 'complete', pgSizeByt
   eq('vanishedOverCap: both caps 0 → never over', lib.vanishedOverCap(100000, 10, 0, 0), false);
   throwsCode('readConfig: DOCS_VANISHED_MAX_RATIO >= 1 → exit 2', () => lib.readConfig(envFor('/w', { DOCS_VANISHED_MAX_RATIO: '1' })), 2);
   eq('readConfig: vanished caps defaults', (() => { const c = lib.readConfig(envFor('/w')); return [c.vanishedMaxCount, c.vanishedMaxRatio]; })(), [50, 0.01]);
+  eq('readConfig: copyNotFoundMaxAttempts default 3, capped at 10',
+    [lib.readConfig(envFor('/w')).copyNotFoundMaxAttempts, lib.readConfig(envFor('/w', { DOCS_COPY_NOTFOUND_MAX_ATTEMPTS: '99' })).copyNotFoundMaxAttempts], [3, 10]);
+  throwsCode('readConfig: DOCS_COPY_NOTFOUND_MAX_ATTEMPTS 0 → exit 2', () => lib.readConfig(envFor('/w', { DOCS_COPY_NOTFOUND_MAX_ATTEMPTS: '0' })), 2);
 }
 {
   const { clock, fake } = mkWorld();
@@ -1121,7 +1152,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   ok('no python in any active line of the backup bundle', !/python|\.py\b/i.test(active(cj) + active(read('deploy/ci/backup/backup-daily.cjs'))));
   const cfgKeys = ['S3_ENDPOINT', 'S3_REGION', 'S3_ACCESS_KEY', 'S3_SECRET_KEY', 'BACKUP_BUCKET', 'SOURCE_DOCS_BUCKET', 'EXPECTED_BACKUP_BUCKET',
     'EXPECTED_SOURCE_DOCS_BUCKET', 'WORK_DIR', 'PUBLIC_HEALTH_URL', 'DRIZZLE_JOURNAL', 'COPY_CONCURRENCY', 'DOCS_COPY_BUDGET_SECONDS',
-    'MIN_DUMP_BYTES', 'MIN_DUMP_RATIO', 'MIN_DOCS_RATIO', 'DOCS_VANISHED_MAX_COUNT', 'DOCS_VANISHED_MAX_RATIO',
+    'MIN_DUMP_BYTES', 'MIN_DUMP_RATIO', 'MIN_DOCS_RATIO', 'DOCS_VANISHED_MAX_COUNT', 'DOCS_VANISHED_MAX_RATIO', 'DOCS_COPY_NOTFOUND_MAX_ATTEMPTS',
     'RETENTION_DAILY_DAYS', 'RETENTION_WEEKLY_WEEKS', 'RETENTION_MONTHLY_MONTHS', 'RETENTION_MIN_KEEP',
     'S3_CONNECT_TIMEOUT_MS', 'S3_REQUEST_TIMEOUT_MS', 'S3_META_TIMEOUT_MS', 'S3_MIN_THROUGHPUT_BYTES_PER_SEC', 'TERMINATION_GRACE_SECONDS'];
   ok('every runtime knob is set explicitly in the CronJob', cfgKeys.every((k) => cj.includes(`name: ${k},`)));
