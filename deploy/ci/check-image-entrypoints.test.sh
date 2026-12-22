@@ -21,8 +21,8 @@ CASES=()
 trap 'rm -rf "${CASES[@]}"' EXIT
 # Minimal tree shaped like the real one: api/scripts/build-bundle.mjs holds the
 # esbuild program (an API build, outdir api/dist + outbase api/src, with two
-# entries, and an independent immo-mcp build), api/Dockerfile runs it for both
-# node24 and node26. One Job runs each listed API script.
+# entries, and an independent immo-mcp build), api/Dockerfile runs it for
+# node26. One Job runs each listed API script.
 # $1: extra bundle lines inside the API entryPoints array; $2: extra bundle lines after both builds.
 fixture() {
   CASE_ROOT="$(mktemp -d)"; CASES+=("$CASE_ROOT")
@@ -52,8 +52,6 @@ EOF
     [ -z "${2:-}" ] || printf '%s\n' "$2"
   } >"$CASE_ROOT/api/scripts/build-bundle.mjs"
   cat <<'EOF' >"$CASE_ROOT/api/Dockerfile"
-FROM node:24-bookworm-slim AS build
-RUN npm install --no-save esbuild@0.25.12 && node api/scripts/build-bundle.mjs node24
 FROM ghcr.io/rhanka/base/node-dev AS build26
 RUN npm install --no-save esbuild@0.25.12 && node api/scripts/build-bundle.mjs node26
 EOF
