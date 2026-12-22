@@ -134,8 +134,33 @@ debugging, but this is **best-effort and voie-dependent**:
 | `db-backup-job.tmpl.yaml` | Backup Job template consumed by `run-db-backup.sh`. |
 | `rollback-release.sh` | Roll a Deployment back to a prior image. |
 | `reconcile-preprod.sh` | Targeted server-side apply of preprod manifests. |
-| `kfilter.py` | Manifest filter used by the reconcile step. |
+| `check-preprod-auth-isolation.sh` | Fails if the rendered preprod overlay carries a PROD auth value (PROD IdP/app host outside `preprod.`, client id `radar-immobilier`) or if ConfigMap `radar-api` does not pin the preprod OIDC keys. Run by CI and by `reconcile-preprod.sh` before any apply. |
+| `kfilter.sh`, `kfilter.jq` | jq manifest filter used by reconcile; retains the original YAML text, document order and fields. |
+| `check-no-python.sh` | CI guard rejecting Python source, bytecode and packages under `deploy/`, including linked paths (#851, #810). |
 | `*.test.sh` | Shell tests for the runners above. |
+
+The filter needs Bash, jq and iconv, available on the Ubuntu CD runner. Usage:
+`bash deploy/ci/kfilter.sh [--names] [--name-prefix P] <render> <Kind> [<name>]`.
+It uses the former canonical kustomize field scan (top-level `kind:` and the
+first two-space `name:`); it never parses or serializes YAML. Golden fixtures
+cover exact/prefix/name-only selection, empty results, missing names, literal
+blocks, tabs, Unicode and newline normalization. `kfilter.test.sh` also compares
+whole preprod documents against an independent awk selector. The hermetic
+reconcile suite rejects every attempted Python invocation.
+
+The entire input must decode as strict UTF-8 before the filter emits anything.
+`iconv -f UTF-8 -t UTF-16LE` validates Unicode scalar values; its output is
+discarded. An identity UTF-8 conversion would accept some out-of-range values.
+`jq --rawfile` then reads the original file without splitting multibyte characters
+at raw-input buffer boundaries. Fixtures include long literal lines, malformed
+sequences and a selected document ending at its name field without a final LF.
+
+The deploy guard follows linked directories with `find -L` and checks both each
+exposed filename and its resolved target (`realpath -e`). Matching ignores case
+for `.py`, `.pyw`, `.pyi`, `.pyc`, `.pyo`, `.pyd`, `.pyz`, `.pyzw`, `.whl` and
+`.egg`. Traversal errors, cycles and unresolved links fail the guard. Benign
+links, documentation such as `README.py.md` and ordinary directories named
+`cache.py` remain accepted. These native utilities are present on Ubuntu runners.
 
 ## Resumable whole-bucket inventory
 
@@ -294,12 +319,38 @@ et rougit si `suspend` n'est pas `false` ou si l'image n'est pas l'empreinte
 promue.
 
 Le régime appliqué est celui de la base `deploy/k8s/34-refresh-cronjob.yaml`,
-inchangé entre les deux environnements depuis #736 : `--all` sur les ~528
-villes, **quatre passages par jour** (`17 5,11,17,23` UTC), échéance de Job
-`19800 s` (5 h 30) et arrêt propre du balayage à `18900000 ms` (5 h 15).
+commun aux deux environnements depuis #736 : `--all` sur les ~528 villes,
+**quatre passages par jour**, échéance de Job `19800 s` (5 h 30) et arrêt
+propre du balayage à `18900000 ms` (5 h 15). Horaires (UTC) :
+
+| Environnement | Planification | Lancements UTC | Toronto, heure d'été (heure normale) |
+| --- | --- | --- | --- |
+| Production | `0 5,11,17,23 * * *` | 05:00, 11:00, 17:00, 23:00 | 01:00, 07:00, 13:00, 19:00 (00:00, 06:00, 12:00, 18:00) |
+| Préproduction | `0 0,6,12,18 * * *` | 00:00, 06:00, 12:00, 18:00 | 20:00 (veille), 02:00, 08:00, 14:00 (19:00 veille, 01:00, 07:00, 13:00) |
+
+Le décalage d'une heure (toujours à l'heure pile) date de l'incident du 2026-10-09 : avec le même
+horaire (`17 5,11,17,23`), les deux pods demandaient l'attachement de leur PVC
+keyring RWO au même nœud à la même minute ; le CSI ne s'en est pas remis, les
+deux passages sont restés Pending 4 h 30 en gardant leurs requests CPU, et la
+sauvegarde de release prod est restée `FailedScheduling`.
+
 `verify-renders` refuse toute divergence entre le rendu préprod et le rendu
-prod en dehors de trois différences voulues : namespace, enveloppe mémoire,
-liaison S3.
+prod en dehors de quatre différences voulues : namespace, enveloppe mémoire,
+liaison S3, liste d'heures du refresh. La minute (`0`) et le nombre de passages
+restent communs, et les lancements prod et préprod les plus proches doivent être
+séparés d'au moins 15 minutes (60 minutes aujourd'hui).
+
+Le même rendu porte le gardien `radar-refresh-pending-watchdog`
+(`deploy/k8s/34-refresh-pending-watchdog.yaml`) : toutes les 5 minutes, il
+demande la suppression d'un pod `radar-refresh-pv-*` encore `Pending` 15 minutes après sa
+création, avec préconditions uid + resourceVersion. Le Job de passage
+(`backoffLimit: 0`) échoue alors au lieu de garder ses requests jusqu'à son
+échéance de 5 h 30 ; un pod vu `Running`, ou qui a changé depuis la liste, n'est
+pas supprimé. Délai nominal : 15 à 20 minutes, si le gardien est lui-même
+ordonnancé à temps (rien ne lui réserve de capacité). La bascule préprod le
+met au repos comme `radar-refresh-pv` (`QUIESCE_CRONJOBS` du job `bascule` de
+`.github/workflows/bascule-preprod.yml`, vérifié par `verify-renders`) : sinon
+un Job du gardien encore actif ferait refuser la restauration par la garde G2. L'étape relit aussi ce CronJob (actif, même empreinte).
 
 ## À vérifier AVANT de définir la variable
 
@@ -325,15 +376,94 @@ liaison S3.
 4. **Occupation du créneau.** Quatre passages de 5 h 30 au pire occupent le pod
    presque en continu, là où le régime précédent était nocturne. Décider si le
    surge `radar-api` doit rester possible, et sinon quand.
-5. **Pic RSS du balayage.** Aucun pic de `refresh-pv --all` n'a jamais été
+5. **Identité du gardien des pods Pending.** Le ServiceAccount
+   `radar-refresh-watchdog` et son Role (pods `list/delete`, ce namespace
+   seulement) sont dans `deploy/k8s/10-rbac.yaml` ; le jumeau préprod est dans
+   `deploy/k8s/11-ci-deployer-preprod-rbac.yaml`. Leur apply est un acte
+   cluster-admin (poc-k8s). Sans eux, chaque Job du gardien échoue en
+   `FailedCreate` (ServiceAccount introuvable) puis s'arrête à son échéance de
+   180 s : le refresh tourne, mais un pod bloqué en `Pending` n'est plus borné.
+   Le gardien demande aussi 10m CPU / 64 Mi (limite 100m / 128 Mi) : il doit
+   tenir dans la marge de quota du namespace, à relire sur le cluster.
+6. **Pic RSS du balayage.** Aucun pic de `refresh-pv --all` n'a jamais été
    mesuré ; les chiffres disponibles (OOM à 512 Mi, pic 815 Mi, plateau
    305-426 Mi à 3 Gi) viennent de `worker-live`, un proxy de ce chemin de code.
    La consigne « validate peak RSS » de l'overlay prod n'est pas encore levée.
    Une mesure sur un balayage réel en préproduction est la pièce manquante.
+
+## Rattrapage récurrent du stock `abandoned`
+
+Le CronJob `radar-refresh-requeue-abandoned`
+(`deploy/k8s/refresh-cronjobs/requeue-recurrent/`, jumeau prod
+`requeue-recurrent-prod/`) fait partie de l'écosystème régulier : chaque
+jour, il sonde un siège puis, si un siège répond, remet en `pending` une
+partie du stock `abandoned`. Les passages réguliers `radar-refresh-pv`
+traitent ensuite ces `pending` (un document par ville et par passage) ;
+le rattrapage ne fait rien d'autre.
+
+- **Horaire (UTC)** : prod `30 3 * * *`, préprod `30 4 * * *`, quotidien.
+  La minute 30 garde chaque lancement à au moins 30 minutes de tout
+  passage `radar-refresh-pv` (prod 05/11/17/23 h, préprod 00/06/12/18 h)
+  et à 60 minutes du rattrapage de l'autre environnement — au-dessus du
+  minimum de 15 minutes de l'incident RWO du 2026-10-09. `verify-renders`
+  vérifie ces écarts sur les rendus (`requeue-stagger.awk`).
+- **Contrôle de siège** : llm-mesh 0.19.2 n'expose aucune API de quota ni
+  de disponibilité de compte. La sonde est donc une génération minimale
+  (prompt `ping`, 16 tokens de sortie, un seul essai de route) sur la
+  cascade régulière — primaire `openai/gpt-6-astra`, puis repli
+  `gemini/gemini-3.8-flash` — via le même `createRefreshMesh` que
+  `refresh-pv`. Aucun document n'est consommé. Si aucune route ne répond,
+  le run écrit une ligne JSON structurée (`decision: "skip"`, raison
+  classée `quota` / `no-route` / `timeout` / `transport`) et sort en 0.
+- **Plafonds par run** (env du CronJob) : `REQUEUE_MAX_AGE_DAYS=90`,
+  `REQUEUE_MAX_PER_RUN=50`, `REQUEUE_MAX_PER_CITY=5`,
+  `REQUEUE_MAX_REQUEUES=2`. Un document remis en file deux fois sans
+  succès reste `abandoned`, tamponné `requeue-ceiling-exceeded`. Le
+  requeue n'a lieu que si la sonde est verte : aucun run ne brûle ses
+  trois tentatives sur un fournisseur sec.
+- **Sécurité** : `concurrencyPolicy: Forbid` (jamais deux rattrapages) et
+  le même flock qu'un passage (`/keyring/runtime/.refresh.lock`) ;
+  `backoffLimit: 0` ; trace d'audit et sauvegardes datées dans S3 comme
+  le Job ponctuel (`refresh/018/_audit/`, `refresh/018/_backup/`).
+
+**Armement — désarmé par défaut.** Le CronJob n'est appliqué que par les
+étapes CD gardées : `REFRESH_REQUEUE_CRONJOB_PREPROD_ENABLED == 'true'`
+(préprod, à chaque push `main`) et
+`REFRESH_REQUEUE_CRONJOB_PROD_ENABLED == 'true'` (prod, à chaque tag
+`v*`, avec `REFRESH_REQUEUE_PROD_IMAGE_REF` = l'empreinte promue
+`ghcr.io/rhanka/radar-api@sha256:…`). Définir ces variables est un acte
+owner ; la fusion seule n'arme rien. Prérequis prod : les mêmes que le
+refresh (Secret `radar-refresh-runtime`, PVC `radar-refresh-keyring`
+semé, marge de quota relue sur le cluster).
+
+**Déclenchement ad hoc** (CronJob déjà appliqué) :
+
+```bash
+kubectl -n radar-immobilier create job radar-refresh-requeue-abandoned-adhoc-01 \
+  --from=cronjob/radar-refresh-requeue-abandoned
+
+# ou, depuis un checkout de la branche :
+make -f deploy/k8s/refresh-cronjobs/refresh-018.mk trigger-requeue-recurrent \
+  KUBECONFIG=<kubeconfig> RUN_ID=01 PREPROD_CONFIRM=1 ENV=preprod
+make -f deploy/k8s/refresh-cronjobs/refresh-018.mk trigger-requeue-recurrent \
+  KUBECONFIG=<kubeconfig-prod> REQUEUE_EXPECTED_SERVER=<serveur-prod> \
+  RUN_ID=01 PROD_CONFIRM=1 ENV=prod
+```
+
+Prod et préprod partagent le même serveur API OVH : `REQUEUE_EXPECTED_SERVER`
+vaut donc le serveur préprod, et `guard-requeue` distingue les deux
+environnements par le namespace cible du contexte kubeconfig et par
+l'identité de l'appelant (`kubectl auth whoami`), jamais par le serveur seul.
+
+**Désarmer** : remettre la variable à autre chose que `'true'` stoppe les
+redéploiements ; suspendre l'existant reste explicite
+(`kubectl -n <ns> patch cronjob radar-refresh-requeue-abandoned --type=merge -p '{"spec":{"suspend":true}}'`).
 
 ## Désarmer
 
 Remettre `REFRESH_CRONJOB_PROD_ENABLED` à autre chose que `'true'` empêche les
 promotions suivantes de redéployer le CronJob, mais **ne suspend pas** celui qui
 tourne déjà : suspendre est un acte explicite
-(`kubectl -n radar-immobilier patch cronjob radar-refresh-pv --type=merge -p '{"spec":{"suspend":true}}'`).
+(`kubectl -n radar-immobilier patch cronjob radar-refresh-pv --type=merge -p '{"spec":{"suspend":true}}'`). Le gardien
+`radar-refresh-pending-watchdog` peut rester actif : sans pod de passage, il ne
+fait rien.

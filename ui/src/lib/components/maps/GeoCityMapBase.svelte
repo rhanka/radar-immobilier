@@ -132,6 +132,7 @@
     MenuTriggerButton,
   } from "@sentropic/design-system-svelte";
   import { isDegenerateBounds } from "$lib/maps/geometry-bounds.js";
+  import { basemapTileTemplate } from "$lib/maps/basemap-tiles.js";
   import { createViewportMemory } from "$lib/maps/viewport-memory.js";
   import { isSatelliteBasemapEnabled, resolveMintUrl } from "$lib/maps/geo-sat-basemap.js";
   import {
@@ -296,6 +297,16 @@
   // Résilience `load` — handle du timeout de repli (annulé dès la finalisation ou
   // au démontage). `undefined` tant qu'aucune carte n'est en cours d'init.
   let readyFallbackTimer: ReturnType<typeof setTimeout> | undefined;
+  // Style readiness of the current map, from MapLibre's `style.load` event. An
+  // inline style is only parsed on an animation frame: a tab that renders no
+  // frame (window occluded, tab driven over CDP without focus) never loads it,
+  // and any `addSource` then throws "Style is not done loading". The fallback
+  // below only finalizes once the style is loaded.
+  let styleReady = false;
+  // Explicit stalled state: the fallback delay elapsed while the style was not
+  // loaded. The overlay then shows an actionable message instead of an endless
+  // "Chargement de la carte…"; finalization resumes on `style.load`.
+  let mapStalled = false;
   // Résilience style-load — FILET DE RÉCUPÉRATION (onglet caché / canvas taille-nulle
   // au montage → `'load'` jamais émis, ou canvas 0×0 devenu visible mais non repeint).
   // `triggerFinalize` expose le corps de finalisation (closure locale d'`initMap`) au
@@ -1823,7 +1834,7 @@
     // au repos), l'emphase hover/focus étant transitoire.
     cptaqLegendEmphasized = false;
     try {
-      const maplibre = (await import("maplibre-gl")).default;
+      const { Map: MapLibreMap } = await import("maplibre-gl");
       // C10 — fond « neutral-gray » : aplat gris + raster OSM DÉSATURÉ
       // (saturation -1) et éclairci, pour faire ressortir zones/lots façon
       // carte de référence. Aucune dépendance tuiles supplémentaire.
@@ -1887,7 +1898,9 @@
       const sources: Record<string, unknown> = {
         "osm-tiles": {
           type: "raster",
-          tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+          // Artifact builds override this at build time with
+          // VITE_BASEMAP_TILE_URL (same-origin tile relay).
+          tiles: [basemapTileTemplate({ VITE_BASEMAP_TILE_URL: import.meta.env.VITE_BASEMAP_TILE_URL })],
           tileSize: 256,
           attribution: "© OpenStreetMap contributors",
         },
@@ -1903,7 +1916,7 @@
       const baseLayers = sat
         ? [{ id: "sat-2d-background", type: "raster" as const, source: "sat-2d" }]
         : osmBaseLayers;
-      const m = new maplibre.Map({
+      const m = new MapLibreMap({
         container: mapContainer,
         // §5 R3 P1 — EXCLUT le contrôle d'attribution PAR DÉFAUT de MapLibre.
         // Sans cette option, MapLibre injecte un `AttributionControl` compact
@@ -1944,6 +1957,7 @@
       const finalizeMapSetup = async (): Promise<void> => {
         if (mapSetupStarted) return;
         mapSetupStarted = true;
+        mapStalled = false;
         // Finalisation engagée → annule le repli s'il est encore en vol (chemin
         // nominal : le timeout ne fera jamais un second passage).
         if (readyFallbackTimer !== undefined) {
@@ -2006,12 +2020,22 @@
       m.on("error", (e: unknown) => handleMapError(e));
       // Chemin nominal (primaire) : l'event `'load'` de MapLibre.
       m.on("load", () => void finalizeMapSetup());
+      // Style parsed: the fallback may finalize from now on; a map already
+      // reported as stalled finalizes right away.
+      m.on("style.load", () => {
+        styleReady = true;
+        if (mapStalled) void finalizeMapSetup();
+      });
       // Repli : si `'load'` ne fire pas dans le délai imparti (flap réseau, tuile
       // stuck, requête que `map.loaded()` attend et qui est avortée), on force la
       // finalisation UNE SEULE fois — le garde d'idempotence côté finalizeMapSetup
-      // absorbe toute course avec un `'load'` tardif.
+      // absorbe toute course avec un `'load'` tardif. Style NOT loaded (tab that
+      // renders no frame): finalizing would throw on every `addSource` and freeze
+      // the view, so the overlay switches to the explicit stalled message instead.
       readyFallbackTimer = setTimeout(() => {
-        void finalizeMapSetup();
+        readyFallbackTimer = undefined;
+        if (styleReady || isMapStyleLoaded(m)) void finalizeMapSetup();
+        else mapStalled = true;
       }, MAP_READY_FALLBACK_MS);
 
       mapInstance = m;
@@ -2055,6 +2079,8 @@
     }
     mapReady = false;
     mapSetupStarted = false;
+    styleReady = false;
+    mapStalled = false;
     // Résilience style-load — la carte est détruite : ses handlers villes et son
     // déclencheur de finalisation deviennent caducs. On les remet à zéro pour que
     // la carte NEUVE relie ses propres handlers et expose sa propre finalisation.
@@ -2094,6 +2120,22 @@
    * `mapSetupStarted`, ré-écoute `'idle'` gardée par `recoverIdleArmed`, couches de
    * base gardées par getSource/getLayer (cf. ensureBaseCityLayers).
    */
+  /** `isStyleLoaded()` when the map exposes it (stricter: also waits on sources). */
+  function isMapStyleLoaded(map: unknown): boolean {
+    const m = map as { isStyleLoaded?: () => boolean | void } | null;
+    return typeof m?.isStyleLoaded === "function" && m.isStyleLoaded() === true;
+  }
+
+  /** "Réessayer" of the stalled overlay: request a frame, then run the recovery net. */
+  function retryMapRender(): void {
+    try {
+      (mapInstance as { triggerRepaint?: () => void } | null)?.triggerRepaint?.();
+    } catch {
+      /* map not far enough along to repaint: the recovery net below still runs */
+    }
+    recoverMapRender();
+  }
+
   function recoverMapRender(): void {
     if (reinitializing) return;
     const m = mapInstance as
@@ -2190,7 +2232,7 @@
   data-last-camera-command={lastCameraCommand}
   data-map-zoom={mapZoom}
 >
-  <div bind:this={mapContainer} class="absolute inset-0"></div>
+  <div bind:this={mapContainer} class="map-canvas"></div>
 
   <!-- ── §5 R3 — ATTRIBUTION légale : overlay LÉGER, PETIT, CENTRÉ sur la bande de
        contrôles bas, CONTEXTUEL à la layer active. Remplace le contrôle
@@ -2400,7 +2442,7 @@
     >
       {#if segments.length > 0}
         <div
-          class="inline-flex w-fit flex-nowrap overflow-hidden whitespace-nowrap rounded border border-slate-200 bg-white/95 text-xs shadow-sm"
+          class="inline-flex w-fit flex-nowrap overflow-hidden whitespace-nowrap rounded-sm border border-slate-200 bg-white/95 text-xs shadow-xs"
         >
           {#each segments as seg (seg.label)}
             {@const segActive = seg.active ?? activeSegment === seg.label}
@@ -2458,7 +2500,7 @@
           <slot name="overlay-bottom-left" />
           {#if legend}
             <div
-              class="max-w-xs rounded border border-slate-200 bg-white/95 px-3 py-2 shadow-sm"
+              class="max-w-xs rounded-sm border border-slate-200 bg-white/95 px-3 py-2 shadow-xs"
             >
               <p
                 class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400"
@@ -2469,7 +2511,7 @@
                 {#each legend.items as item (item.label)}
                   <li class="flex items-center gap-2 text-xs text-slate-600">
                     <span
-                      class="h-3 w-3 rounded-sm border border-slate-300 shrink-0"
+                      class="h-3 w-3 rounded-xs border border-slate-300 shrink-0"
                       style="background-color: {item.color};"
                     ></span>
                     {item.label}
@@ -2487,7 +2529,28 @@
     <div
       class="absolute inset-0 flex items-center justify-center bg-slate-100"
     >
-      <span class="text-xs text-slate-400">Chargement de la carte…</span>
+      {#if mapStalled}
+        <div
+          role="alert"
+          data-testid="map-stalled"
+          class="mx-4 max-w-sm rounded border border-amber-300 bg-amber-50 px-4 py-3 text-center text-xs text-amber-900"
+        >
+          <p class="m-0 font-semibold">La carte ne s'affiche pas : le fond de carte n'a pas fini de charger.</p>
+          <p class="mt-1 mb-2">
+            L'onglet n'affiche aucune image (fenêtre masquée ou en arrière-plan). Les signaux restent
+            consultables dans les panneaux ; ramenez l'onglet au premier plan ou réessayez.
+          </p>
+          <button
+            type="button"
+            class="rounded border border-amber-400 bg-white px-3 py-1 font-semibold text-amber-900"
+            onclick={retryMapRender}
+          >
+            Réessayer
+          </button>
+        </div>
+      {:else}
+        <span class="text-xs text-slate-400">Chargement de la carte…</span>
+      {/if}
     </div>
   {/if}
 
@@ -2495,6 +2558,12 @@
 </div>
 
 <style>
+  /* Keep the map host above MapLibre's unlayered position: relative rule. */
+  .map-canvas {
+    position: absolute;
+    inset: 0;
+  }
+
   /* §5.1 — boutons de contrôle carte (Mesure, Fond de carte, Légende) : 32×32 px,
      même bordure / rayon / focus / état actif, tokens DS (replis slate). */
   .map-ctrl-btn {

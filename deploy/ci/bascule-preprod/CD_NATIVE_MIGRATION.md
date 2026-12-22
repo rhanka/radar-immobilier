@@ -18,15 +18,15 @@ stays **kubectl-only + STATUS-ONLY** (no `kubectl logs`, no S3/DB creds, no PII)
 | **ephemeral** privileged token `KUBE_CONFIG_DATA_PROD_SETUP` | **permanent** `KUBE_CONFIG_DATA_PROD` = SA `radar-ci-bascule-prod`, minted **once** at cluster install |
 | 2 app Secrets materialized from GH secrets (`RADAR_DB_RO_PROD_PASSWORD`, `RADAR_PRA_ADMIN_PROD_*`) | 2 **SealedSecrets committed** → the in-cluster sealed-secrets controller materializes the core Secrets |
 | bootstrap SA `radar-ci-setup-prod` (`rbac-ci-setup-prod.yaml`) | permanent SA `radar-ci-bascule-prod` (`rbac-ci-bascule-prod.yaml`), **0 `secrets:create`** |
-| run only via `workflow_dispatch` | run on a **nightly schedule** (`17 3 * * *`) + `workflow_dispatch` kept |
+| run only via `workflow_dispatch` | run on a **daily schedule** (04:00 UTC, `0 4 * * *`) + `workflow_dispatch` kept |
 
 ## Flow — one-time install, then everything automated
 
 ```
   ┌── ONE-TIME, k8s lane at cluster install (the ONLY human step) ──────────────┐
   │ 1. kubectl apply -f deploy/ci/bascule-preprod/rbac-ci-bascule-prod.yaml      │
-  │      (cluster-admin) → SA radar-ci-bascule-prod (VAP cluster + ns bundle     │
-  │      + impersonate name-scoped, 0 secrets:create).                           │
+  │      (cluster-admin) → SA radar-ci-bascule-prod (ns bundle + impersonate     │
+  │      name-scoped, 0 ClusterRole/VAP rights, 0 secrets:create).               │
   │ 2. kubectl -n radar-immobilier create token radar-ci-bascule-prod            │
   │      → kubeconfig → base64 → GH secret KUBE_CONFIG_DATA_PROD (PERMANENT).     │
   │ 3. gh variable set BASCULE_BUNDLE_CD_ENABLED --body true   (arm the apply)    │
@@ -45,18 +45,18 @@ stays **kubectl-only + STATUS-ONLY** (no `kubectl logs`, no S3/DB creds, no PII)
   │        radar-pra-admin-prod (runner never sees plaintext)                   │
   │   3. Job db-ro-role-provision (wait Complete, fail-closed)                  │
   │   4. apply dormant CronJob radar-db-backup-prod (suspend:true)              │
-  │   5. apply VAP + RBAC T1 + wait propagation                                 │
+  │   5. apply RBAC T1 (VAP owned by poc-k8s platform/78-radar-immobilier-ci-guards.yaml @ 25a4a34) │
   │   6. ANTI-RCE GATE (impersonation --dry-run=server):                        │
   │        (A) jobTemplate mutation → DENIED   (B) suspend flip → ALLOWED       │
   │        fail ⇒ NEUTRALIZE T1 (Role rules emptied) + abort                    │
   └────────────────────────────────────────────────────────────────────────────┘
-  ┌── nightly (03:17 UTC), armed by BASCULE_SCHEDULE_ENABLED ───────────────────┐
+  ┌── daily (04:00 UTC), armed by BASCULE_SCHEDULE_ENABLED ─────────────────────┐
   │ bascule-preprod.yml (the run, auto-CONFIRM = the schedule IS the GO)        │
-  │   job bascule       S0→S7 (dump→restore→migrate→docs→recon G4→flip→S6→smoke)│
-  │   job force-refresh needs: bascule (success) → precipitate radar-refresh-pv │
-  │                     (order bascule→refresh preserved on the scheduled run)  │
+  │   job bascule  MODE=restore from the LATEST complete backup (24 h guard):   │
+  │                R0→restore→migrate→docs at D→recon G4→flip→smoke. NO refresh │
   └────────────────────────────────────────────────────────────────────────────┘
-   bascule-refresh.yml — decoupled on-demand force-refresh (unchanged)
+   bascule-refresh.yml — decoupled on-demand force-refresh (the ONLY refresh path from CI;
+   the bascule never refreshes)
 ```
 
 ## The credential rename (important)
@@ -75,7 +75,7 @@ VAP-constrained) must never be the run runner's cred.
 | `KUBE_CONFIG_DATA_PROD` **(PERMANENT)** | SA `radar-ci-bascule-prod` | `bascule-bundle-cd.yml` | applies the bundle on merge; **0 `secrets:create`**. Minted once at install. |
 | `KUBE_CONFIG_DATA_PROD_TRIGGER` **(renamed)** | name-scoped SA `radar-ci-trigger-prod` | `bascule-preprod.yml` S1 dump trigger | patch `radar-db-backup-prod` suspend, VAP-enforced. Was `KUBE_CONFIG_DATA_PROD`. |
 | `KUBE_CONFIG_DATA_BASCULE_PREPROD` (existing) | SA `radar-ci-bascule-preprod` | `bascule-preprod.yml` bascule job | preprod control-plane (quiesce/dispatch/flip). |
-| `KUBE_CONFIG_DATA_PREPROD` (existing) | SA `radar-ci-deployer-preprod` | force-refresh (wired + standalone) | already has `batch/jobs:create` + `batch/cronjobs:get` — **no RBAC change**. |
+| `KUBE_CONFIG_DATA_PREPROD` (existing) | SA `radar-ci-deployer-preprod` | force-refresh (`bascule-refresh.yml` only; no longer wired into the bascule) | already has `batch/jobs:create` + `batch/cronjobs:get` — **no RBAC change**. |
 
 ### No more app-cred GH secrets
 
@@ -87,15 +87,15 @@ in-cluster sealed-secrets controller materializes. See `CRED_CYCLE.md`.
 
 - `BASCULE_BUNDLE_CD_ENABLED` — arms `bascule-bundle-cd.yml` (off by default; set
   `true` at install once the SA + `KUBE_CONFIG_DATA_PROD` exist).
-- `BASCULE_SCHEDULE_ENABLED` — arms the nightly run (off by default; set `true`
+- `BASCULE_SCHEDULE_ENABLED` — arms the daily run (off by default; set `true`
   once `KUBE_CONFIG_DATA_PROD_TRIGGER` + preprod creds exist). The cron **cadence**
-  (`17 3 * * *`) is fixed in code — GitHub does not allow a variable in the cron
+  (`0 4 * * *`, daily 04:00 UTC on the hour, owner decision 2026-10-10; weekly Sunday 03:17 UTC from 2026-09-26 to 2026-10-10) is fixed in code — GitHub does not allow a variable in the cron
   literal, so tuning the time is a one-line code change; arming is the variable.
 - `EXPECTED_KUBE_APISERVER_HOST_PROD` (falls back to `EXPECTED_KUBE_APISERVER_HOST`,
   then the OVH host) — PROD cluster identity for the apply.
-- `BASCULE_VAP_PROPAGATION_SEC` (default `20`) — VAP propagation wait.
 - `BASCULE_PREPROD_NAMESPACE` (default `radar-immobilier-preprod`),
-  `BASCULE_REFRESH_CRONJOB` (default `radar-refresh-pv`) — force-refresh target.
+  `BASCULE_REFRESH_CRONJOB` (default `radar-refresh-pv`) — force-refresh target
+  (`bascule-refresh.yml`).
 
 ## What is now ELIMINATED
 
@@ -107,9 +107,10 @@ in-cluster sealed-secrets controller materializes. See `CRED_CYCLE.md`.
    install variable, not a per-act validation).
 4. **GH-secret materialization of the 2 app creds** (`kubectl create secret … from
    GH secrets`) — gone; SealedSecrets committed + controller-materialized.
-5. **Manual `kubectl apply`** of VAP / RBAC T1 / RO-role / dump CronJob — all in
-   the on-merge apply.
-6. **Manual dispatch of the run** as the only entry — the run is scheduled nightly
+5. **Manual `kubectl apply`** of RBAC T1 / RO-role / dump CronJob — all in
+   the on-merge apply (while VAP `radar-ci-trigger-suspend-only` is platform-owned in
+   `poc-k8s` `platform/78-radar-immobilier-ci-guards.yaml`, commit `25a4a34`).
+6. **Manual dispatch of the run** as the only entry — the run is scheduled daily at 04:00 UTC
    (`workflow_dispatch` kept for the first run / on-demand).
 7. **`.env` fragility for the app creds** — the material now lives encrypted in git
    (SealedSecrets). `.env` remains a recovery convenience per `CRED_CYCLE.md`, not
@@ -129,12 +130,13 @@ Once this PR is merged and the install is done, these are unused by the pipeline
 - SealedSecrets: `kubectl apply` = create-or-update; the controller reconciles the
   core Secret. The apply waits for `Synced` (tolerant) before the RO-role Job.
 - RO-role Job: immutable → delete `--ignore-not-found` then apply, wait Complete.
-- VAP / RBAC / CronJob: `kubectl apply` is idempotent; the CronJob stays
+- RBAC T1 / CronJob: `kubectl apply` is idempotent (VAP is reconciled by `poc-k8s`); the CronJob stays
   `suspend: true` (dormant) until the bascule's S1 trigger un-suspends it.
 - Anti-RCE gate: non-destructive (`--dry-run=server`); on failure it **empties the
   T1 Role rules** to close the RCE window (the permanent SA has no `delete` verb —
   a deliberate least-privilege trade-off, and a stronger closure than a delete).
-- Run: scheduled = auto-CONFIRM of the day (G3 anti-replay kept); force-refresh
+- Run: scheduled = `MODE=restore` from the latest complete backup, auto-CONFIRM of
+  the day (G3 anti-replay kept), no refresh; force-refresh (`bascule-refresh.yml`)
   per-run Job name, delete-then-create.
 
 ## Still 0 Python, still runner kubectl-only

@@ -197,6 +197,54 @@ const envSchema = z.object({
     .int()
     .positive()
     .default(2_592_000),
+  /**
+   * PW identity tier: preprod or prod. Optional for the app, required to
+   * open PW. No default and no deduction from NODE_ENV, host, or origin.
+   */
+  PW_IDENTITY_TIER: z.preprocess((v) => v === "" ? undefined : v, z.enum(["preprod", "prod"]).optional()),
+
+  // Server-only facade activation; deployment qualification must opt in.
+  MCP_SIGNAL_SEARCH_ENABLED: z.enum(["0", "1"]).default("0").transform((v) => v === "1"),
+
+  // ── H4 P5 strict receiver (exchange-first) — non-secret wiring only ─────
+  // Arming needs operator intent (STRICT_RECEIVER_ARMED=1) PLUS the A2
+  // receipt fields matching the receiver below exactly. Workload sub/client
+  // are non-secret references; the confidential credential stays operator-held.
+  STRICT_RECEIVER_ARMED: z
+    .enum(["0", "1"])
+    .default("0")
+    .transform((v) => v === "1"),
+  STRICT_RECEIVER_WORKLOAD_SUB: optStr(z.string().min(1)),
+  STRICT_RECEIVER_WORKLOAD_CLIENT_ID: optStr(z.string().min(1)),
+  STRICT_RECEIVER_ENVIRONMENT: optStr(z.string().min(1)),
+  STRICT_RECEIVER_RECEIPT_ISSUER: optStr(z.string().url()),
+  STRICT_RECEIVER_RECEIPT_API_AUDIENCE: optStr(z.string().min(1)),
+  STRICT_RECEIVER_RECEIPT_WORKLOAD_SUB: optStr(z.string().min(1)),
+  STRICT_RECEIVER_RECEIPT_WORKLOAD_CLIENT_ID: optStr(z.string().min(1)),
+  STRICT_RECEIVER_RECEIPT_ENVIRONMENT: optStr(z.string().min(1)),
+  STRICT_RECEIVER_RECEIPT_ROUTE_PROFILE: optStr(z.string().min(1)),
+  STRICT_RECEIVER_RECEIPT_SCHEMA_REVISION: optStr(z.string().min(1)),
+  STRICT_RECEIVER_RECEIPT_POLICY_REVISION: optStr(z.string().min(1)),
+  STRICT_RECEIVER_API_IMAGE: optStr(z.string().min(1)),
+  STRICT_RECEIVER_MCP_IMAGE: optStr(z.string().min(1)),
+  STRICT_RECEIVER_RECEIPT_API_IMAGE: optStr(z.string().min(1)),
+  STRICT_RECEIVER_RECEIPT_MCP_IMAGE: optStr(z.string().min(1)),
+
+  // ── Ops recipients port v1 (L4, Sentropic port contract) ───────────────
+  // `GET /api/v1/ops/recipients?target=...` serves the platform alert
+  // service. All three values come from the deployment environment; none
+  // is hardcoded in the route. The static opaque bearer is held by
+  // Sentropic and mirrored in the immo Secret; absent bearer or target
+  // keeps the route closed (503, fail-closed).
+  /** This instance's alerting target: `immo-prod` or `immo-preprod`. */
+  OPS_TARGET: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.enum(["immo-prod", "immo-preprod"]).optional(),
+  ),
+  /** Slug of the reference workspace whose managers are recipients. */
+  OPS_REFERENCE_WORKSPACE_SLUG: optStr(z.string().min(1)),
+  /** Static opaque bearer (Secret radar-ops-recipients, key OPS_RECIPIENTS_BEARER). */
+  OPS_RECIPIENTS_BEARER: optStr(z.string().min(1)),
 
   // ── Scaleway Transactional Email (TEM) — emails d'invitation ────────────
   // L'egress SMTP est BLOQUÉ au niveau plateforme sur ce cluster (BR-37b), donc
@@ -210,6 +258,42 @@ const envSchema = z.object({
   SCW_TEM_FROM_EMAIL: z.string().default("no-reply@sent-tech.ca"),
   SCW_TEM_FROM_NAME: z.string().default("Radar"),
   SCW_TEM_SECRET_KEY: optStr(z.string().min(1)),
+
+  /**
+   * I-1A governed geo facade — served-contract pointer (converged r3 P1).
+   *
+   * These name the READ credential for `exports/immo/geo-served-contract/v1/`
+   * in the geo bucket `sentropic-geo`. The credential does NOT exist yet and
+   * all five are OPTIONAL: when any is absent the facade reports
+   * `missing source` and never fabricates a snapshot. No fallback to another
+   * bucket or credential is ever attempted. See
+   * `docs/runbooks/geo-governed-facade.md` for the grant procedure (geo
+   * tenant operator), rotation, and the negative test.
+   */
+  GEO_SERVED_CONTRACT_S3_ENDPOINT: optStr(z.string().url()),
+  GEO_SERVED_CONTRACT_S3_REGION: optStr(z.string().min(1)),
+  GEO_SERVED_CONTRACT_S3_BUCKET: optStr(z.string().min(1)),
+  GEO_SERVED_CONTRACT_S3_ACCESS_KEY: optStr(z.string().min(1)),
+  GEO_SERVED_CONTRACT_S3_SECRET_KEY: optStr(z.string().min(1)),
+
+  // ── Lot I1 — admission sync prod -> preprod (converged R2 §2.6) ──────
+  // Preprod ingestion is fail-closed: the webhook stays 503 unless
+  // ADMISSION_SYNC_ENABLED=1 AND at least one prod public key is configured.
+  // The prod signing key lives ONLY in prod (k8s Secret, never committed).
+  ADMISSION_SYNC_ENABLED: z
+    .enum(["0", "1"])
+    .default("0")
+    .transform((v) => v === "1"),
+  // Comma-separated prod Ed25519 public keys, each `kid.base64(jwk-json)`.
+  // Two entries during rotation (current + previous); envelope kid selects.
+  ADMISSION_PROD_PUBLIC_KEYS: optStr(z.string().min(1)),
+  // Comma-separated trusted OIDC issuers for JIT email linking
+  // (preprod issuer + prod issuer). Empty = JIT linking disabled.
+  ADMISSION_TRUSTED_ISSUERS: optStr(z.string().min(1)),
+  // Prod-only Ed25519 private key, `kid.base64(jwk-json)`. Secret.
+  ADMISSION_SIGNING_KEY: optStr(z.string().min(1)),
+  // Prod-only push target: the preprod ingest webhook URL (https).
+  ADMISSION_SYNC_PUSH_URL: optStr(z.string().url()),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;
@@ -339,6 +423,93 @@ export interface AuthConfig {
    * disabled.
    */
   readonly bearerAudiences: string[];
+  /**
+   * H4 P5 strict receiver wiring. Always attached by `resolveAuthConfig`;
+   * `enabled` is true only after exchange-first arming (intent plus an exact
+   * A2 receipt match). Hand-built configs without it mean pre-strict.
+   */
+  readonly strict?: StrictReceiverConfig | undefined;
+}
+
+/** Delegated scope the strict receiver accepts on the search route. */
+export const STRICT_RECEIVER_REQUIRED_SCOPE = "immo:search";
+/** Upper bound of an exchanged search-token lifetime, in seconds. */
+export const STRICT_RECEIVER_MAX_LIFETIME_S = 300;
+export const STRICT_RECEIVER_ROUTE_PROFILE = "mcp-signals-search.get.v1";
+export const STRICT_RECEIVER_SCHEMA_REVISION = "scoped-signal-search.v1";
+export const STRICT_RECEIVER_POLICY_REVISION = "a2base-search-v1";
+
+/**
+ * H4 P5 strict receiver wiring (exchange-first activation).
+ *
+ * `enabled` is true only when the operator armed the receiver AND the recorded
+ * A2 receipt matches this receiver exactly (issuer, API audience, workload
+ * subject, environment). A code merge alone never enables enforcement.
+ * `armingRequested` records operator intent (`STRICT_RECEIVER_ARMED=1`).
+ * Requested-but-invalid wiring never falls back to permissive: the resolver
+ * throws instead of returning a disabled config.
+ */
+export interface StrictReceiverConfig {
+  readonly enabled: boolean;
+  readonly armingRequested: boolean;
+  readonly issuer: string;
+  readonly apiAudience: string;
+  readonly mcpAudience: string;
+  readonly workloadSub: string;
+  readonly workloadClientId: string;
+  readonly requiredScope: string;
+  readonly maxLifetimeS: number;
+  readonly environment: string;
+}
+
+/**
+ * Resolve the strict receiver wiring from the app config plus the already
+ * derived issuer/app origins (no trailing slash, exact match semantics).
+ */
+export function resolveStrictReceiverConfig(
+  config: AppConfig,
+  issuerNoSlash: string,
+  appBaseUrlNoSlash: string,
+): StrictReceiverConfig {
+  const workloadSub = config.STRICT_RECEIVER_WORKLOAD_SUB ?? "";
+  const workloadClientId = config.STRICT_RECEIVER_WORKLOAD_CLIENT_ID ?? "";
+  const environment = config.STRICT_RECEIVER_ENVIRONMENT ?? "";
+  const apiAudience = appBaseUrlNoSlash !== "" ? new URL(appBaseUrlNoSlash).origin : "";
+  const armingRequested = config.STRICT_RECEIVER_ARMED === true;
+  const receiptMatches =
+    armingRequested &&
+    issuerNoSlash !== "" &&
+    appBaseUrlNoSlash !== "" &&
+    workloadSub !== "" &&
+    workloadClientId !== "" &&
+    environment !== "" &&
+    config.STRICT_RECEIVER_RECEIPT_ISSUER === issuerNoSlash &&
+    config.STRICT_RECEIVER_RECEIPT_API_AUDIENCE === apiAudience &&
+    config.STRICT_RECEIVER_RECEIPT_WORKLOAD_SUB === workloadSub &&
+    config.STRICT_RECEIVER_RECEIPT_WORKLOAD_CLIENT_ID === workloadClientId &&
+    config.STRICT_RECEIVER_RECEIPT_ENVIRONMENT === environment &&
+    config.STRICT_RECEIVER_RECEIPT_ROUTE_PROFILE === STRICT_RECEIVER_ROUTE_PROFILE &&
+    config.STRICT_RECEIVER_RECEIPT_SCHEMA_REVISION === STRICT_RECEIVER_SCHEMA_REVISION &&
+    config.STRICT_RECEIVER_RECEIPT_POLICY_REVISION === STRICT_RECEIVER_POLICY_REVISION &&
+    /^sha256:[a-f0-9]{64}$/.test(config.STRICT_RECEIVER_API_IMAGE ?? "") &&
+    /^sha256:[a-f0-9]{64}$/.test(config.STRICT_RECEIVER_MCP_IMAGE ?? "") &&
+    config.STRICT_RECEIVER_RECEIPT_API_IMAGE === config.STRICT_RECEIVER_API_IMAGE &&
+    config.STRICT_RECEIVER_RECEIPT_MCP_IMAGE === config.STRICT_RECEIVER_MCP_IMAGE;
+  if (armingRequested && !receiptMatches) {
+    throw new Error("strict_receiver_receipt_invalid");
+  }
+  return {
+    enabled: receiptMatches,
+    armingRequested,
+    issuer: issuerNoSlash,
+    apiAudience,
+    mcpAudience: apiAudience !== "" ? `${apiAudience}/mcp` : "",
+    workloadSub,
+    workloadClientId,
+    requiredScope: STRICT_RECEIVER_REQUIRED_SCOPE,
+    maxLifetimeS: STRICT_RECEIVER_MAX_LIFETIME_S,
+    environment,
+  };
 }
 
 /**
@@ -360,6 +531,9 @@ export function resolveAuthConfig(config: AppConfig): AuthConfig {
     clientSecret !== "" &&
     redirectUri !== "" &&
     sessionSecret !== "";
+  if (config.STRICT_RECEIVER_ARMED && !enabled) {
+    throw new Error("strict_receiver_requires_auth");
+  }
 
   const issuerNoSlash = issuer.replace(/\/$/, "");
   const appBaseUrlNoSlash = appBaseUrl.replace(/\/$/, "");
@@ -383,11 +557,38 @@ export function resolveAuthConfig(config: AppConfig): AuthConfig {
     sessionAbsoluteTtlSeconds: config.SESSION_ABSOLUTE_TTL_SECONDS,
     jwksUri,
     bearerAudiences,
+    strict: resolveStrictReceiverConfig(config, issuerNoSlash, appBaseUrlNoSlash),
   };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return envSchema.parse(env);
+}
+
+/** Alerting target of one deployed instance (port contract v1). */
+export type OpsTarget = "immo-prod" | "immo-preprod";
+
+/**
+ * Ops recipients wiring derived from the environment. Fields stay absent
+ * when unconfigured so the route fails closed instead of guessing a
+ * bearer, a target, or a reference workspace.
+ */
+export interface OpsConfig {
+  readonly expectedTarget?: OpsTarget;
+  readonly referenceWorkspaceSlug?: string;
+  readonly recipientsBearer?: string;
+}
+
+export function resolveOpsConfig(config: AppConfig): OpsConfig {
+  return {
+    ...(config.OPS_TARGET ? { expectedTarget: config.OPS_TARGET } : {}),
+    ...(config.OPS_REFERENCE_WORKSPACE_SLUG
+      ? { referenceWorkspaceSlug: config.OPS_REFERENCE_WORKSPACE_SLUG }
+      : {}),
+    ...(config.OPS_RECIPIENTS_BEARER
+      ? { recipientsBearer: config.OPS_RECIPIENTS_BEARER }
+      : {}),
+  };
 }
 
 /**

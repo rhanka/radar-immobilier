@@ -36,23 +36,26 @@ vi.mock("$lib/maps/geo-sat-basemap.js", async (importOriginal) => {
 });
 
 // ── Clients réseau mockés (aucun fetch réel) ──────────────────────────────────
-vi.mock("$lib/signals/graph-signals-by-city-client.js", async (importOriginal) => {
+vi.mock("$lib/signals/signal-metadata-client.js", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("$lib/signals/graph-signals-by-city-client.js")>();
-  return { ...actual, fetchGraphSignalsByCity: vi.fn(async () => ({ cities: [] })) };
+    await importOriginal<typeof import("$lib/signals/signal-metadata-client.js")>();
+  return { ...actual, fetchSignalMetadata: vi.fn(async () => ({ contract: "metadata-v2", cities: [] })) };
 });
 vi.mock("$lib/signals/graph-signal-detail-client.js", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("$lib/signals/graph-signal-detail-client.js")>();
   return {
     ...actual,
-    fetchGraphSignalDetail: vi.fn(async (citySlug: string) => ({
-      ok: true,
-      citySlug,
-      legacyProjection: null,
-      nodes: [],
+    fetchGraphSignalDetail: vi.fn(async (_scope: unknown, citySlug: string) => ({
+      citySlug, token: "token", legacyProjection: null, nodes: [], heads: [],
+      counts: { total: 0, hidden: 0, visible: 0, selected: 0 },
     })),
   };
+});
+
+vi.mock("$lib/signals/workspace-client.js", async (importOriginal) => {
+  const { readyWorkspaceModule } = await import("./test-stubs/workspace-context-ready.js");
+  return readyWorkspaceModule(await importOriginal());
 });
 
 import SignauxMapView from "./SignauxMapView.svelte";

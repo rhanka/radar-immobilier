@@ -3,7 +3,10 @@
 ## Current refresh contract — 2026-09-18
 
 `deploy/k8s/34-refresh-cronjob.yaml` now declares only `radar-refresh-pv`
-(05:17 UTC): bounded PV acquisition, extraction, canonical publication and
+(four passes a day; since 2026-10-09 prod starts at 05:00, 11:00, 17:00,
+23:00 UTC and preprod at 00:00, 06:00, 12:00, 18:00 UTC, with the pending-pod
+watchdog `deploy/k8s/34-refresh-pending-watchdog.yaml` rendered alongside):
+bounded PV acquisition, extraction, canonical publication and
 PostgreSQL projection in one workload. Both refresh overlays emit this CronJob
 and the keyring PVC. The base is suspended; both release overlays activate it.
 The on-demand bulk scrape Job `deploy/k8s/33-scrape-job.yaml` remains available.
@@ -555,6 +558,8 @@ flowchart LR
 | 4 Canonical projection + separate direct PG feed | **E5** `upsertGraphAtomic` becomes the sole PG writer; the interim direct feed is retired only after the validated cutover |
 
 The target is explicitly an **Immo chain E1–E5 with Geo integration branches**, not a handoff of PV acquisition to Geo. Geo owns geographic acquisition, spatial joins and serving; the **Immo geo-to-graph adapter** consumes those contracts and emits the Immo geographic contribution. Geo never writes Immo `graph_nodes`. Moving inference/orchestration into a shared runtime does not transfer Immo's business pipeline to Geo.
+
+**Proposed change, not ratified: [geo ADR-0035](https://github.com/rhanka/geo/pull/427), status `proposed` (2026-10-31).** The paragraph above is the September 5 target. ADR-0035 proposes, in line with Geo ADR-0023, that **PV detection moves to Geo**: detect, capture, text, extraction, removal-only verification, reconcile into the served PV events, signal detection (the `signals.ts` rules ported unchanged) and the lot/zone/role join run in Geo as a `@sentropic/s3-dag` DAG, one run per city. **Immo consumes the contract `pv-signals/v1`** (`s3://sentropic-geo/exports/immo/pv-signals/v1/latest.json` → `snapshots/<sha256>.json` → immutable per-city objects) through a `radar-pv-consume` Job with no scraping and no LLM. It joins on `event_id`, maps it to its `::` node ids, and keeps canonical merge (`upsertGraphAtomic`, sole writer), facets, scoring and the app; a Geo signal that does not land in the canonical graph stays `needs_review`. The PV ontology profile becomes one versioned artifact co-owned by Immo and Geo, with a digest. Geo still never writes Immo `graph_nodes`. Until the owner ratifies ADR-0035 and the migration lots L0–L8 pass their gates, `radar-refresh-pv` remains the running PV chain. Study: [`spec/reports/etude-geo-dag/`](spec/reports/etude-geo-dag/README.md).
 
 Graphify extraction, evidence and grounding work remains relevant. **Its publication integration is not unchanged:** the full-auto design folds current direct canonical publishers into layer producers plus one merge/writer. Current Immo [#678](https://github.com/rhanka/radar-immobilier/pull/678), `ab98ce5b`, is an **open draft** adding CAS ingestion, bounded extraction and candidate gates. Its author reports 139/139 documents processed in a second dry run with zero uploads; this is not publication, projection or deployment evidence. See the [current continuation audit](architecture/continuation-audit.md), which supersedes the older local branch snapshot.
 

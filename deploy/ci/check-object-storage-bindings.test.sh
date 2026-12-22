@@ -11,7 +11,14 @@ run_ok() { bash "$CHECK" "$1" >/dev/null 2>&1 && ok "$2" || bad "$2"; }
 run_bad() { bash "$CHECK" "$1" >/dev/null 2>&1 && bad "$2" || ok "$2"; }
 run_retired() {
   local output status
-  output="$(bash "$ROOT/$1" 2>&1)"; status=$?
+  if [[ "$1" == object-storage-* ]]; then
+    output="$(make --no-print-directory -C "$ROOT" \
+      -f <(sed '/^-include \.env$/d' "$ROOT/Makefile") "$1" \
+      DOCKER_COMPOSE='docker compose --env-file /dev/null' COMPOSE_DISABLE_ENV_FILE=1 \
+      ENV=test-object-storage-bindings 2>&1)"; status=$?
+  else
+    output="$(bash "$ROOT/$1" 2>&1)"; status=$?
+  fi
   [ "$status" -ne 0 ] && grep -Fq 'retired:' <<<"$output" && ok "$2" || bad "$2"
 }
 
@@ -25,6 +32,8 @@ FILES=(
   deploy/k8s/36-db-migrate-job.yaml deploy/k8s/37-graphify34-apply-job.yaml
   deploy/k8s/38-graphify34-emit-candidates-job.yaml deploy/k8s/39-export-graph-nodes-job.yaml
   deploy/k8s/40-export-gt-designation-events-job.yaml
+  deploy/k8s/41-document-date-recovery-job.yaml
+  deploy/k8s/42-graph-city-key-repair-job.yaml
   deploy/k8s/34-refresh-cronjob.yaml
   deploy/k8s/refresh-cronjobs-prod/kustomization.yaml
   deploy/k8s/10-rbac.yaml deploy/k8s/11-ci-deployer-preprod-rbac.yaml
@@ -44,11 +53,15 @@ fixture() {
 }
 
 run_ok "$ROOT" 'accepts the released manifests'
+# The untouched fixture must pass, so each negative case below fails for its own mutation only
+# (a file missing from FILES would otherwise make every negative case pass vacuously).
+fixture; run_ok "$CASE_ROOT" 'accepts the untouched fixture'; rm -rf "$CASE_ROOT"
 for retired_tool in \
   tools/graphify-v23/preflight.sh tools/graphify-v23/gate.sh tools/graphify-v23/runner.sh \
   tools/graphify-v23/runner-llm-desc-validation.sh tools/grounding/stage-candidate.sh \
   tools/grounding/gate-grounding.sh tools/grounding/worker-grounding.sh \
-  tools/grounding/drive-grounding.sh; do
+  tools/grounding/drive-grounding.sh \
+  object-storage-docs-preprod-fence object-storage-minio-preprod-remove; do
   run_retired "$retired_tool" "fails closed: $retired_tool"
 done
 
@@ -72,6 +85,12 @@ run_bad "$CASE_ROOT" 'rejects DOCS reuse of the GRAPH identity'; rm -rf "$CASE_R
 
 fixture; sed -i '0,/radar-scrape-s3-credentials/{s/radar-scrape-s3-credentials/sentropic-geo-s3-credentials/}' "$CASE_ROOT/deploy/k8s/33b-scrape-cities-job.yaml"
 run_bad "$CASE_ROOT" 'rejects DOCS reuse of a Geo identity'; rm -rf "$CASE_ROOT"
+
+fixture; sed -i 's/name: radar-scrape-s3-credentials, key: SCRAPE_S3_ACCESS_KEY/name: radar-docs-s3-credentials, key: DOCS_S3_ACCESS_KEY/' "$CASE_ROOT/deploy/k8s/41-document-date-recovery-job.yaml"
+run_bad "$CASE_ROOT" 'rejects the preprod docs identity on the PROD recovery Job'; rm -rf "$CASE_ROOT"
+
+fixture; sed -i '/- name: SCRAPE_S3_BUCKET/,+1d' "$CASE_ROOT/deploy/k8s/41-document-date-recovery-job.yaml"
+run_bad "$CASE_ROOT" 'rejects a PROD recovery Job without an explicit bucket binding'; rm -rf "$CASE_ROOT"
 
 fixture; sed -i '0,/DOCS_S3_BUCKET/{s/DOCS_S3_BUCKET/S3_BUCKET/}' "$CASE_ROOT/deploy/k8s/30-api.yaml"
 run_bad "$CASE_ROOT" 'rejects a generic PROD canonical credential binding'; rm -rf "$CASE_ROOT"
@@ -142,6 +161,11 @@ run_bad "$CASE_ROOT" 'rejects a restored preprod MinIO inventory Job'; rm -rf "$
 fixture; sed -i '/object-storage-docs-prod-start:/,/^$$/s/retired: no legacy PROD inventory can be started/kubectl create -f inventory-job.yaml/' \
   "$CASE_ROOT/deploy/ci/object-storage-prod.mk"
 run_bad "$CASE_ROOT" 'rejects a rearmed PROD migration launcher'; rm -rf "$CASE_ROOT"
+
+for target in object-storage-docs-preprod-fence object-storage-minio-preprod-remove; do
+  fixture; sed -i "/^$target:/,/^$/s/exit 1/kubectl create -f retired.yaml/" "$CASE_ROOT/Makefile"
+  run_bad "$CASE_ROOT" "rejects a rearmed preprod migration launcher: $target"; rm -rf "$CASE_ROOT"
+done
 
 fixture; sed -i 's/S3_BUCKET=radar-immobilier-raw/S3_BUCKET=changed/' "$CASE_ROOT/.env.example"
 run_bad "$CASE_ROOT" 'protects local development settings'; rm -rf "$CASE_ROOT"

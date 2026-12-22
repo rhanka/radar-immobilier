@@ -10,7 +10,12 @@ GRAPH_FILES=(
   deploy/k8s/39-export-graph-nodes-job.yaml
   deploy/k8s/40-export-gt-designation-events-job.yaml
 )
-SCRAPE_FILES=(deploy/k8s/33-scrape-job.yaml deploy/k8s/33b-scrape-cities-job.yaml)
+SCRAPE_FILES=(
+  deploy/k8s/33-scrape-job.yaml
+  deploy/k8s/33b-scrape-cities-job.yaml
+  deploy/k8s/41-document-date-recovery-job.yaml
+  deploy/k8s/42-graph-city-key-repair-job.yaml
+)
 FILES=("${GRAPH_FILES[@]}" "${SCRAPE_FILES[@]}" deploy/k8s/36-db-migrate-job.yaml)
 PUBLIC_IMAGE_FILES=(
   deploy/k8s/10-rbac.yaml
@@ -35,6 +40,8 @@ RETIRED_LAUNCHERS=(
   'Makefile|object-storage-docs-preprod-prove-conditional-write'
   'Makefile|object-storage-docs-preprod-copy'
   'Makefile|object-storage-docs-preprod-copy-canonical'
+  'Makefile|object-storage-docs-preprod-fence'
+  'Makefile|object-storage-minio-preprod-remove'
   'deploy/ci/object-storage-prod.mk|object-storage-docs-prod-fast-start'
   'deploy/ci/object-storage-prod.mk|object-storage-docs-prod-proof'
   'deploy/ci/object-storage-prod.mk|object-storage-docs-prod-copy'

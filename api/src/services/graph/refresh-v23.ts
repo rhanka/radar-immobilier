@@ -1,4 +1,4 @@
-import type { Extraction, OntologyCitation } from "@sentropic/graphify";
+import type { Extraction, OntologyCitation } from "@sentropic/engram";
 
 import {
   containsNormalizedPdfExcerpt,
@@ -72,6 +72,9 @@ function refsFor(
       docSha: document.sha256,
       rawRef: document.originalKey,
       sourceUrl: document.sourceUrl,
+      ...(document.documentDate ? { documentDate: document.documentDate } : {}),
+      ...(document.publishedAt ? { publishedAt: document.publishedAt } : {}),
+      ...(document.fetchedAt ? { fetchedAt: document.fetchedAt } : {}),
       page,
       excerpt,
     };

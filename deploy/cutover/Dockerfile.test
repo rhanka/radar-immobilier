@@ -1,0 +1,22 @@
+# UIDFIX-EX2: cutover test image. Hardened dev base (Node 26, bash,
+# busybox) plus the CLI tools the hermetic cutover tests shell out to
+# (make, jq, curl, envsubst from gettext), baked at build time via apk
+# because the api service now runs as the host user and can no longer
+# apt-get at container start (that needed root).
+#
+# GNU-tool exception: the cutover boundary fixture shells out to util-linux
+# `flock -F <file> <cmd>` (and `flock -w <secs>`), and cutover-release.sh
+# calls `realpath -e` — neither is implemented by the busybox applets in
+# the base ("invalid option -- 'F'", "realpath: -e: No such file or
+# directory"). Wolfi's util-linux apk ships no flock binary (busybox
+# provides the applet), so the single flock and realpath binaries (libc
+# only) are copied from the previous base image, pinned by digest, over
+# the busybox symlinks (removed first: COPY would follow the symlinks
+# and overwrite the busybox binary itself).
+FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS tools-src
+FROM ghcr.io/rhanka/base/node-dev@sha256:11975b72663ddc26496810c2619c41b4cdd398ec5bade50847f222264242f2dd
+USER 0:0
+RUN apk add --no-cache make jq curl gettext
+RUN rm -f /usr/bin/flock /usr/bin/realpath
+COPY --from=tools-src /usr/bin/flock /usr/bin/flock
+COPY --from=tools-src /usr/bin/realpath /usr/bin/realpath
