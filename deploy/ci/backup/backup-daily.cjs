@@ -884,7 +884,7 @@ async function backupDocs(ctx, date, srcObjs) {
   const copied = new Map();
   const failed = new Set();
   const vanished = new Set();
-  let next = 0; let errorsLogged = 0; let timedOut = 0; let interrupted = 0;
+  let next = 0; let errorsLogged = 0; let retriesLogged = 0; let timedOut = 0; let interrupted = 0;
   const worker = async () => {
     outer: while (next < plan.todo.length) {
       if (stop.signal.aborted) return;
@@ -952,7 +952,7 @@ async function backupDocs(ctx, date, srcObjs) {
               failed.add(o.Key);
               if (errorsLogged < 5) { errorsLogged += 1; log(`docs copy not found, source re-check unverified (${errName(unverified)}) (object key not logged)`); }
             } else if (attempt < cfg.copyNotFoundMaxAttempts) {
-              if (errorsLogged < 5) { errorsLogged += 1; log(`docs copy not found, source still present, retrying attempt=${attempt + 1}/${cfg.copyNotFoundMaxAttempts} (object key not logged)`); }
+              if (retriesLogged < 5) { retriesLogged += 1; log(`docs copy not found, source still present, retrying attempt=${attempt + 1}/${cfg.copyNotFoundMaxAttempts} (object key not logged)`); }
               await new Promise((res) => setTimeout(res, attempt * 1000)); // let a lagging replica catch up
               continue; // next attempt of THIS object
             } else {
