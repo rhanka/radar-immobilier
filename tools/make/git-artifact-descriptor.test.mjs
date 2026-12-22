@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ARTIFACT_ENV, artifactEnv, dotenvFiles, leaks } from './ui-artifact-env.mjs';
+import { ARTIFACT_ENV, ARTIFACT_HEAP_CAP_MB, artifactEnv, dotenvFiles, leaks } from './ui-artifact-env.mjs';
 
 const CLOSED_FIELDS = ['version', 'buildScript', 'outputDir', 'lockfilePath', 'entry', 'publicEnvNames'];
 const REQUIRED_FIELDS = ['version', 'buildScript', 'outputDir', 'lockfilePath'];
@@ -88,6 +88,15 @@ test('the artifact environment is an allowlist of exactly three VITE_* variables
     assert.equal(k in env, false, k);
     assert.ok(k in dropped, k);
   }
+});
+
+test('the artifact environment appends the heap cap to inherited NODE_OPTIONS and leaves the ui build script untouched', () => {
+  assert.equal(ARTIFACT_HEAP_CAP_MB, 1024);
+  assert.equal(artifactEnv({ PATH: '/usr/bin' }).env.NODE_OPTIONS, '--max-old-space-size=1024');
+  assert.equal(artifactEnv({ NODE_OPTIONS: '--trace-warnings' }).env.NODE_OPTIONS, '--trace-warnings --max-old-space-size=1024');
+  assert.equal(artifactEnv({ NODE_OPTIONS: '' }).env.NODE_OPTIONS, '--max-old-space-size=1024');
+  const ui = JSON.parse(readFileSync('ui/package.json', 'utf8'));
+  assert.equal(ui.scripts.build, 'vite build');
 });
 
 test('a ui/.env* file is detected and a dropped value in the bundle is reported', () => {
