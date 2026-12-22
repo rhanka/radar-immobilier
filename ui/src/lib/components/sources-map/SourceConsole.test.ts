@@ -266,12 +266,13 @@ describe("SourceConsole — Règlements & normes", () => {
         error: "geo-unreachable",
       },
     };
-    const { container, getByRole, queryByRole } = renderConsole([cold, unavailable]);
+    const { container, getByRole, queryByRole, queryAllByLabelText } = renderConsole([cold, unavailable]);
 
     expect(getByRole("columnheader", { name: "Règlements & normes" })).toBeTruthy();
     expect(queryByRole("columnheader", { name: "Normes (grilles)" })).toBeNull();
-    expect(container.querySelectorAll('[aria-label="Règlements & normes : Non mesuré"]')).toHaveLength(1);
-    expect(container.querySelectorAll('[aria-label="Règlements & normes : Indisponible"]')).toHaveLength(1);
+    // jsdom 27 mis-parses " & " inside a quoted attribute selector value, so query by label.
+    expect(queryAllByLabelText("Règlements & normes : Non mesuré")).toHaveLength(1);
+    expect(queryAllByLabelText("Règlements & normes : Indisponible")).toHaveLength(1);
     expect(container.textContent).not.toMatch(/densifie/i);
   });
 
