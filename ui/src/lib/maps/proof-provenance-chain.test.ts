@@ -13,7 +13,7 @@
  * (zone_code / normes conservés sous orphan/candidate/not-ready), et fuites
  * (clé interne / URL privée) écartées sur le vrai chemin.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, fireEvent, cleanup } from "@testing-library/svelte";
 import LotFichePanel from "$lib/components/maps/LotFichePanel.svelte";
 import Harness from "$lib/components/maps/SignauxSelPanelHarness.svelte";
@@ -31,6 +31,10 @@ const PROVENANCE_LABEL: Record<Status, string> = {
   orphan: "Source de géométrie non reliée",
 };
 
+beforeEach(() => {
+  // jsdom has no scrollIntoView; SelPanel scrolls the focused entity into view.
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+});
 afterEach(() => cleanup());
 
 // ─── Fixtures conformes aux contrats (telles que geo les sert) ───────────────

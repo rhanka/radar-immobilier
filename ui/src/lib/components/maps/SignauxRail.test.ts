@@ -339,12 +339,17 @@ describe("SignauxRail — vivier B (vue unique, sans onglets)", () => {
       }
     });
     removed.observe(document.body, { childList: true, subtree: true });
-    proto.showPopover = function showPopover(this: HTMLElement) { open.add(this); };
-    proto.hidePopover = function hidePopover(this: HTMLElement) { open.delete(this); };
+    // jsdom 27 hides [popover]:not(:popover-open) but never matches :popover-open: model it.
+    const openStyle = document.createElement("style");
+    openStyle.textContent = "[data-popover-open] { display: block; }";
+    document.head.append(openStyle);
+    proto.showPopover = function showPopover(this: HTMLElement) { open.add(this); this.toggleAttribute("data-popover-open", true); };
+    proto.hidePopover = function hidePopover(this: HTMLElement) { open.delete(this); this.removeAttribute("data-popover-open"); };
     return {
       isOpen: (el) => el.isConnected && open.has(el),
       restore: () => {
         removed.disconnect();
+        openStyle.remove();
         delete proto.showPopover;
         delete proto.hidePopover;
       },
