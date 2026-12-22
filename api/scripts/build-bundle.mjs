@@ -1,12 +1,9 @@
-// Shared esbuild bundle program for both api/Dockerfile build stages.
+// Shared esbuild bundle program for the api/Dockerfile `build26` stage.
 // Usage: node api/scripts/build-bundle.mjs <node24|node26>
-// The `build` stage (Node 24, jobs target) passes node24; the `build26`
-// stage (node-dev, Node 26, service target) passes node26. The esbuild
-// target is the ONLY difference between the two bundles: entrypoints,
-// externals and outputs are identical, so the jobs output is unchanged
-// from the former inline program. Guard: deploy/ci/check-image-entrypoints.sh
-// parses this file and fails when a manifest runs a bundled path that is
-// not listed as an entrypoint here.
+// The `build26` stage (node-dev, Node 26; both the `service` and `jobs`
+// targets) passes node26. Guard:
+// deploy/ci/check-image-entrypoints.sh parses this file and fails when a
+// manifest runs a bundled path that is not listed as an entrypoint here.
 import process from 'node:process';
 import { build } from 'esbuild';
 

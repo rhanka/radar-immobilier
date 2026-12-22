@@ -32,64 +32,25 @@
 #  - `service`: long-running Deployments on ghcr.io/rhanka/base/node-poppler
 #    (Node 26 + poppler, NO shell). Built by the `build26` stage below
 #    (node-dev, Node 26). Exec-form `node` ENTRYPOINT, no shell script.
-#  - `jobs`: Jobs/CronJobs on the unchanged Node 24 runtime (shell, flock,
-#    util-linux). Built by the `build` stage below (node:24-bookworm-slim)
-#    so its native addons keep the Node 24 ABI. KEEP `jobs` LAST in this
+#  - `jobs`: Jobs/CronJobs on ghcr.io/rhanka/base/node-poppler-jobs
+#    (Node 26 + poppler + busybox sh/flock). Built by the `build26`
+#    stage below (Node 26) so its native addons match the runtime ABI
+#    — same payload sourcing as `service`; the shell entrypoint
+#    dispatch below stays (busybox sh). KEEP `jobs` LAST in this
 #    file: a build without `--target` produces `jobs`, i.e. today's image,
 #    until CI passes `--target` explicitly (see INVENTORY.md in the
 #    hardened-base-images worktree, section 6, for the CI/CD split).
 
-FROM node:24-bookworm-slim AS build
-WORKDIR /workspace
-COPY package.json package-lock.json* tsconfig.base.json ./
-COPY packages/artifacts-host/package.json packages/artifacts-host/
-COPY packages/radar-domain/package.json packages/radar-domain/
-COPY packages/radar-scoring/package.json packages/radar-scoring/
-COPY packages/radar-sources/package.json packages/radar-sources/
-COPY packages/immo-mcp/package.json packages/immo-mcp/
-COPY api/package.json api/
-RUN npm ci --ignore-scripts --strict-peer-deps --workspaces --include-workspace-root
-COPY packages/artifacts-host packages/artifacts-host
-COPY packages/radar-domain packages/radar-domain
-COPY packages/radar-scoring packages/radar-scoring
-COPY packages/radar-sources packages/radar-sources
-COPY packages/immo-mcp packages/immo-mcp
-COPY api api
-# Typecheck (fail fast on type errors), then bundle the API entrypoint with
-# esbuild. A tiny esbuild plugin marks any bare specifier that is NOT @radar/*
-# as external (resolved from node_modules at runtime) so only the @radar/*
-# workspace TS sources get inlined — robust to transitive deps, small bundle.
-RUN npm run typecheck --workspace=api
-# Also fail fast on packages/immo-mcp type errors (own tsconfig, own dist —
-# see the second esbuild call below); not part of the api workspace's own
-# typecheck.
-RUN npm run typecheck --workspace=packages/immo-mcp
-# Bundle ALL runtime entrypoints via the shared, versioned program
-# api/scripts/build-bundle.mjs (see that file for the entrypoint list,
-# the content-deny guard and the separate immo-mcp build). Guard:
-# deploy/ci/check-image-entrypoints.sh (run by `make k8s-validate`) fails
-# when a manifest/workflow runs a `dist/<path>.js` that is not listed
-# there (GH #812).
-RUN npm install --no-save esbuild@0.25.12 \
- && node api/scripts/build-bundle.mjs node24
-# Fail-fast boot smoke for the immo-mcp bundle: run it with mock env; exit 124
-# (killed by timeout ⇒ the server booted and stayed listening) is SUCCESS, any
-# early exit (e.g. ERR_MODULE_NOT_FOUND at import time) fails the image build.
-RUN IMMO_MCP_OAUTH_ISSUER=https://idp.example IMMO_MCP_OAUTH_RESOURCE=https://immo.example/mcp \
-    IMMO_MCP_HTTP_PORT=18848 IMMO_MCP_DATA_MODE=mock \
-    timeout 5 node packages/immo-mcp/dist/server-http.js; test $? -eq 124
-
-# Node 26 build stage for the `service` target: same steps as `build`
-# above, but on node-dev (Node 26) so native addons in node_modules match
-# the Node 26 runtime. Both stages run the shared, versioned bundle
-# program api/scripts/build-bundle.mjs (only its esbuild target differs:
-# node24 for `build`, node26 in this stage); deploy/ci/
+# Node 26 build stage shared by both final targets (`service` and
+# `jobs`): built on node-dev (Node 26) so native addons in node_modules
+# match the Node 26 runtimes. Runs the shared, versioned bundle program
+# api/scripts/build-bundle.mjs (esbuild target node26); deploy/ci/
 # check-image-entrypoints.sh parses that single file. node-dev defaults
-# to uid 65532; build as root so COPY/RUN ownership behaves exactly like
-# the node:24 stage (the `service` runtime stage then COPYs with
-# --chown=65532). No `timeout` boot smoke in this stage: node-dev's
-# timeout does not fire like GNU timeout (see INVENTORY.md section 5),
-# and the `build` stage smoke already covers the bundle logic.
+# to uid 65532; build as root so COPY/RUN ownership behaves predictably
+# (the final stages then COPY with --chown=65532). The immo-mcp boot
+# smoke lives in THIS stage (below, after the bundle): node-dev ships
+# busybox `timeout`, which reports a SIGTERM kill as 143 (128+15)
+# instead of GNU timeout's 124 — measured in this base image.
 FROM ghcr.io/rhanka/base/node-dev@sha256:c5040cd55a12d3a71cda6e9cdab192daf9df12f084959d41b5cde687e2fc5b51 AS build26
 USER 0:0
 WORKDIR /workspace
@@ -121,9 +82,15 @@ RUN npm run typecheck --workspace=packages/immo-mcp
 # the content-deny guard and the separate immo-mcp build). Guard:
 # deploy/ci/check-image-entrypoints.sh (run by `make k8s-validate`) fails
 # when a manifest/workflow runs a `dist/<path>.js` that is not listed
-# there (GH #812). No timeout boot smoke in this stage (see header).
+# there (GH #812).
 RUN npm install --no-save esbuild@0.25.12 \
  && node api/scripts/build-bundle.mjs node26
+# Fail-fast boot smoke for the immo-mcp bundle: run it with mock env; exit 143
+# (busybox timeout SIGTERMs the still-listening server ⇒ it booted) is SUCCESS,
+# any early exit (e.g. ERR_MODULE_NOT_FOUND at import time) fails the image build.
+RUN IMMO_MCP_OAUTH_ISSUER=https://idp.example IMMO_MCP_OAUTH_RESOURCE=https://immo.example/mcp \
+    IMMO_MCP_HTTP_PORT=18848 IMMO_MCP_DATA_MODE=mock \
+    timeout 5 node packages/immo-mcp/dist/server-http.js; test $? -eq 143
 
 # `service` target: long-running Deployments on node-poppler (Node 26 +
 # poppler, no shell, no package manager — nothing can be installed or
@@ -158,56 +125,63 @@ USER 65532:65532
 EXPOSE 3000
 ENTRYPOINT ["/usr/bin/node", "/workspace/api/dist/index.js"]
 
-# `jobs` target: the previous (only) runtime, unchanged — Node 24, shell,
-# poppler-utils + util-linux (flock), system user radar (1001), shell
-# entrypoint dispatch. Jobs/CronJobs keep running on this image until the
-# future base/node-poppler-jobs (busybox) exists. LAST stage on purpose:
-# a build without `--target` keeps producing this image (see header).
-FROM node:24-bookworm-slim AS jobs
+# `jobs` target: Jobs/CronJobs runtime on the hardened jobs base
+# (Node 26 + poppler-utils + busybox sh/flock; rollout.json `current`
+# key node-poppler-jobs). Same payload as `service`, sourced from the
+# Node 26 `build26` stage (the base runtime is Node 26, so native
+# addons must match its ABI). The shell
+# entrypoint dispatch and the release-sha layer stay — jobs manifests
+# run shell commands (`sh /opt/scrape/run-chunks.sh`, `/bin/sh -ceu`
+# keyring bootstrap, `/usr/bin/flock -n … node …`) that the no-shell
+# `node-poppler` service base cannot run; busybox sh/flock provide
+# them (find/shapes exercised in the smoke). No package manager in
+# the base: nothing is installed here — poppler-utils (« pdftotext »,
+# which the live-scrape worker shells out to extract PV PDF text; see
+# packages/radar-sources/.../reglements-urbanisme-valleyfield.ts
+# `pdfToTextViaPoppler` — without it the worker silently yields
+# empty text → 0 signal on real PDFs) and busybox already ship in
+# the base. Image user is the base's 65532; in-cluster, pod
+# securityContexts (runAsUser/fsGroup 1001 in deploy/k8s) override
+# it, as they did the previous radar (1001) user. Built as root so
+# COPY/RUN ownership behaves like the `service` stage. LAST stage on
+# purpose: a build without `--target` keeps producing this image
+# (see header).
+FROM ghcr.io/rhanka/base/node-poppler-jobs@sha256:b2d4bc05c51b65dce1c8c43af4154f1f477f0362a7cb243a7bff5fe2b8d9ed8f AS jobs
+USER 0:0
 ENV NODE_ENV=production
 WORKDIR /workspace
-# poppler-utils ships `pdftotext`, which the live-scrape worker shells out to in
-# order to extract the text layer of every PV PDF (see
-# packages/radar-sources/.../reglements-urbanisme-valleyfield.ts `pdfToTextViaPoppler`).
-# Without it the worker silently yields empty text → 0 signal on real PDFs.
-# ~2 MB; keep the image slim by clearing the apt lists afterwards.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends poppler-utils util-linux \
- && rm -rf /var/lib/apt/lists/*
-RUN groupadd --system --gid 1001 radar \
- && useradd --system --uid 1001 --gid radar radar
-COPY --from=build /workspace/node_modules ./node_modules
-COPY --from=build /workspace/package.json ./package.json
-COPY --from=build /workspace/api/dist ./api/dist
-COPY --from=build /workspace/api/package.json ./api/package.json
+COPY --chown=65532:65532 --from=build26 /workspace/node_modules ./node_modules
+COPY --chown=65532:65532 --from=build26 /workspace/package.json ./package.json
+COPY --chown=65532:65532 --from=build26 /workspace/api/dist ./api/dist
+COPY --chown=65532:65532 --from=build26 /workspace/api/package.json ./api/package.json
 # packages/immo-mcp/dist/server-http.js — the `radar-immo-mcp` K8s Deployment
 # runs this against THIS image with an overridden `command` (see the header
 # comment above + deploy/k8s/40-immo-mcp-http-deploy.yaml). Its deps are
-# already in ./node_modules (installed alongside api/'s in the build stage).
-COPY --from=build /workspace/packages/immo-mcp/dist ./packages/immo-mcp/dist
+# already in ./node_modules (installed alongside api/'s in the build26 stage).
+COPY --chown=65532:65532 --from=build26 /workspace/packages/immo-mcp/dist ./packages/immo-mcp/dist
 # Stateful mesh loaders resolve installed package metadata and platform leaves at runtime.
-COPY --from=build /workspace/packages/immo-mcp/package.json ./packages/immo-mcp/package.json
-COPY --from=build /workspace/packages/immo-mcp/node_modules ./packages/immo-mcp/node_modules
+COPY --chown=65532:65532 --from=build26 /workspace/packages/immo-mcp/package.json ./packages/immo-mcp/package.json
+COPY --chown=65532:65532 --from=build26 /workspace/packages/immo-mcp/node_modules ./packages/immo-mcp/node_modules
 # Drizzle SQL migrations + journal. The migrate entrypoint (api/dist/db/migrate.js)
 # reads `migrationsFolder: "drizzle"` RELATIVE to its CWD, so the db-migrate Job
 # runs with workingDir /workspace/api and finds these files. Without this COPY
 # the migrator would find an empty folder and apply nothing.
-COPY --from=build /workspace/api/drizzle ./api/drizzle
+COPY --chown=65532:65532 --from=build26 /workspace/api/drizzle ./api/drizzle
 # Fixtures simulation CS-L6 (JSON lus depuis le disque à la première requête)
-COPY --from=build /workspace/api/src/services/geo/fixtures ./api/fixtures
+COPY --chown=65532:65532 --from=build26 /workspace/api/src/services/geo/fixtures ./api/fixtures
 # Official Sentropic design-kit stylesheets (verbatim upstream CSS, sha256-pinned
 # in @radar/artifacts-host). Read at runtime by api/dist/artifacts/design-kit.js
 # next to the bundle; served on the reserved content/approval design path.
-COPY --from=build /workspace/api/src/artifacts/design-assets ./api/dist/artifacts/design-assets
+COPY --chown=65532:65532 --from=build26 /workspace/api/src/artifacts/design-assets ./api/dist/artifacts/design-assets
 # Shared ontology profile — the exploitation reconciler (reconcile.ts
 # loadRadarProfile) reads it at RUNTIME. The esbuild bundle flattens the module
 # depth (api/dist/index.js + api/dist/scripts/*.js sit shallower than
 # api/src/services/exploitation/…), so the source-relative `..×4` no longer
 # lands on the repo root inside the image. RADAR_ONTOLOGY_PROFILE_PATH points
 # both the api deploy and every Job entrypoint at this copy (COPY'd from the
-# build context, not the build stage, which does not ship radar/).
-COPY radar/ontology ./radar/ontology
-COPY radar/prompts ./radar/prompts
+# build context, not the build26 stage, which does not ship radar/).
+COPY --chown=65532:65532 radar/ontology ./radar/ontology
+COPY --chown=65532:65532 radar/prompts ./radar/prompts
 ENV RADAR_ONTOLOGY_PROFILE_PATH=/workspace/radar/ontology/ontology-profile.yaml
 # Deployed build identity (full 40-character git SHA). The CI build passes it
 # (`--build-arg GIT_SHA=<sha>`, see build-push-images.yml) and the running
@@ -226,7 +200,7 @@ RUN (test "$GIT_SHA" = unknown || (test "${#GIT_SHA}" = 40 && printf '%s\n' "$GI
 # startup. Manifests that set `command:` bypass it; the default stays the API.
 COPY api/docker-entrypoint.sh ./api/docker-entrypoint.sh
 RUN chmod +x ./api/docker-entrypoint.sh
-USER radar
+USER 65532:65532
 EXPOSE 3000
 ENTRYPOINT ["/workspace/api/docker-entrypoint.sh"]
 CMD ["api"]
