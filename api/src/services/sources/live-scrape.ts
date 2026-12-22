@@ -27,6 +27,7 @@
 
 import {
   ALL_PV_CITIES,
+  pdfFirstPageToTextViaPoppler,
   pdfToTextViaPoppler,
   ProcesVerbauxGenericAdapter,
   PV_MIN_REQUEST_INTERVAL_MS,
@@ -47,8 +48,13 @@ import {
   type ReexploitProgress,
   type ExploitScrapeResult,
 } from "./exploit-scrape.js";
+import { acquisitionJournal, loadAcquisitionState, saveAcquisitionState } from "./acquisition-state.js";
 import { loadCollectedUrls, saveCollectedUrls } from "./known-urls.js";
-import { runRecueilWithManifest, type RecueilFetchFailure } from "./recueil.js";
+import {
+  runRecueilWithManifest,
+  type RecueilFetchFailure,
+  type RecueilSetAsideDocument,
+} from "./recueil.js";
 
 /**
  * Cap on the failed documents echoed back in a per-city recap. The full number
@@ -132,6 +138,12 @@ export interface LiveScrapeCityRecap {
    */
   readonly documentFailures?: readonly RecueilFetchFailure[];
   /**
+   * Documents NOT processed (issue #805): refused as oversize this run, or
+   * skipped with no request because of an earlier set-aside mark. Present on
+   * success and on error alike; absent when there are none.
+   */
+  readonly setAside?: readonly RecueilSetAsideDocument[];
+  /**
    * Set when enumeration stopped early but what had been collected was kept and
    * committed. The list is incomplete; the next run re-reads the index.
    */
@@ -197,6 +209,14 @@ export interface RunLiveScrapeOptions {
   readonly skipAlreadyCollectedUrls?: boolean;
   /** Injected fetch for the PV adapter (tests). Defaults to globalThis.fetch. */
   readonly fetch?: PvFetchLike;
+  /**
+   * Byte cap on one document body, refused before it is buffered (issue #805).
+   * Omitted ⇒ no cap. With `skipAlreadyCollectedUrls`, a refused document is
+   * deferred in the source's acquisition state and never requested again.
+   */
+  readonly maxDocumentBytes?: number;
+  /** Time bound on reading one document body (issue #805). Omitted ⇒ none. */
+  readonly documentTimeoutMs?: number;
   /** Per-city collection cap; in replay mode, process-wide parse cap (default 25). */
   readonly limit?: number;
   /** Optional representation filter applied before the collection limit. */
@@ -253,8 +273,36 @@ export interface RunLiveScrapeOptions {
    * of nothing until the final recap. Pure side-channel (logging): never affects
    * control flow. It does NOT bound memory — the per-city working set (the raw PV
    * bytes held in `records`) is unaffected; see the worker-live memory follow-up.
+   *
+   * ORDERING: with `concurrency > 1`, `onCity` streams live as each city finishes,
+   * so it may arrive OUT OF the input order. The RETURNED recap array is always in
+   * input order (the documented contract) regardless of concurrency.
    */
   readonly onCity?: (recap: LiveScrapeCityRecap) => void;
+  /**
+   * Maximum number of cities SCRAPED in parallel. Default `1` (serial) — the
+   * historical behaviour, and what every existing caller/test relies on for recap
+   * and `onCity` ordering. A value `> 1` runs a bounded worker pool over the
+   * config-only cities: each city writes ONLY its own source-scoped S3 prefixes
+   * (`raw/…-<city>/`, `runs/…-<city>/`, `ontology/<city>/`), so parallel cities
+   * are additive and cannot corrupt one another's writes; and each city has its
+   * OWN adapter holding the per-SOURCE `minRequestIntervalMs` pacing, so the 1
+   * req / 2 s Scraping Policy (which is per source) is respected regardless of
+   * concurrency. The point is to MASK slow-source latency: a city stalled on slow
+   * `.doc` downloads no longer blocks the rest.
+   *
+   * MEMORY IS THE BOUND, NOT CPU: the per-city working set (raw PV bytes in
+   * `records`, plus the corpus reload when EXPLOITATION runs on a city with new
+   * docs) is held for the duration of that city. Peak memory scales with
+   * concurrency, so the caller must keep `concurrency × per-city footprint` within
+   * the Node heap (`--max-old-space-size`). Values `< 1`, non-finite, or paired
+   * with `reexploit` collapse to `1`.
+   *
+   * REEXPLOIT is always serial (this option is ignored): it shares one decreasing
+   * parse budget across cities and breaks on the first error — a bounded, ordered
+   * replay tranche that parallelism would corrupt.
+   */
+  readonly concurrency?: number;
 }
 
 /**
@@ -354,7 +402,7 @@ export async function runLiveScrape(
   options: RunLiveScrapeOptions,
 ): Promise<LiveScrapeCityRecap[]> {
   const { store, fetch, limit, acceptRef, beforeFetch, windowDays, now, signal, onRequest,
-    exploit, reexploit, db } =
+    exploit, reexploit, db, maxDocumentBytes, documentTimeoutMs } =
     options;
   // Spacing is ON by default on the real network and OFF behind an injected
   // fetch: pacing a test double would add 2 s per fetch to the suite and
@@ -368,14 +416,15 @@ export async function runLiveScrape(
     throw new Error("reexploit limit must be a positive integer");
   }
 
-  // Resolve the PDF→text extractor once (used when `exploit` OR `reexploit`).
+  // Collection also needs the existing PDF text extractor for missing documentary dates.
   // Defaults to real poppler; tests inject a mock. A scrape source URL is not
   // meaningful here (we extract from raw bytes), so a generic label is passed to
   // the factory.
-  const pdfToText: PdfToText | undefined =
-    exploit || reexploit
-      ? (options.pdfToText ?? pdfToTextViaPoppler("live-scrape"))
-      : undefined;
+  const pdfToText: PdfToText = options.pdfToText ?? pdfToTextViaPoppler("live-scrape");
+  // The documentary date reads the first-page header only, so poppler reads
+  // page 1 only, from a temp file (issue #805): ~10 MiB instead of a child
+  // holding the whole document. An injected extractor serves both uses.
+  const datePdfToText: PdfToText = options.pdfToText ?? pdfFirstPageToTextViaPoppler("live-scrape");
 
   const recap: LiveScrapeCityRecap[] = [];
   // Collect the recap AND stream it per-city (observability): a long run emits
@@ -397,67 +446,29 @@ export async function runLiveScrape(
     });
   }
 
-  for (const config of configs) {
-    if (signal?.aborted) {
-      pushRecap({
-        city: config.citySlug,
-        sourceId: config.sourceId,
-        status: "error",
-        casKeys: [],
-        count: 0,
-        error: "aborted",
-      });
-      continue;
-    }
+  const abortedRecap = (config: PvCityConfig): LiveScrapeCityRecap => ({
+    city: config.citySlug,
+    sourceId: config.sourceId,
+    status: "error",
+    casKeys: [],
+    count: 0,
+    error: "aborted",
+  });
 
-    // REEXPLOIT (no network): reconstruct the stored records from the object
-    // store and replay PARSE + EXPLOITATION (+ PG feed via `db`). The adapter is
-    // NEVER constructed here, so the injected `fetch` is never called. Non-fatal:
-    // a reload/exploit failure becomes a per-city `status: "error"` recap entry.
-    if (reexploit) {
-      try {
-        const { result, progress } = await reexploitScrapedCityChunk(store, config.citySlug, parseBudget, {
-          ...(pdfToText !== undefined ? { pdfToText } : {}),
-          ...(now !== undefined ? { now } : {}),
-          ...(db !== undefined ? { db } : {}),
-        });
-        parseBudget -= progress.newDocuments;
-        if (result?.exploitation.graphFeed?.ok === false) {
-          throw new Error(result.exploitation.graphFeed.error ?? "reexploit PG feed failed");
-        }
-        pushRecap({
-          city: config.citySlug,
-          sourceId: config.sourceId,
-          // No scrape ran: nothing new was written to raw CAS this run, so the
-          // aggregate scrape status is `seen` (the raw was already collected).
-          status: "seen",
-          casKeys: result?.parsed.map((p) => p.rawRef) ?? [],
-          count: progress.newDocuments + progress.skippedExisting,
-          ...(result ? { signals: result.designationEventCount } : {}),
-          reexploitProgress: progress,
-        });
-      } catch (e) {
-        pushRecap({
-          city: config.citySlug,
-          sourceId: config.sourceId,
-          status: "error",
-          casKeys: [],
-          count: 0,
-          error: e instanceof Error ? e.message : String(e),
-        });
-        // A failed tranche may have consumed its budget before throwing.
-        // Stop this process; a retry resumes from durable parsed pairs.
-        break;
-      }
-      continue;
-    }
-
+  // SCRAPE one city end to end (RECUEIL + optional EXPLOITATION) and RETURN its
+  // recap entry. Extracted so it can run serially OR inside the bounded worker
+  // pool: it never touches the shared `recap` array itself — the caller decides
+  // ordering (serial `pushRecap`, or an indexed slot with a streamed `onCity`).
+  // This is the NON-reexploit path only; reexploit stays inline + serial below.
+  const scrapeOneCity = async (config: PvCityConfig): Promise<LiveScrapeCityRecap> => {
     const adapter = new ProcesVerbauxGenericAdapter(config, {
       ...(onRequest ? { onRequest: (diagnostic: PvFetchDiagnostic) =>
         onRequest({ city: config.citySlug, ...diagnostic }) } : {}),
       ...(fetch !== undefined ? { fetchImpl: fetch } : {}),
       ...(windowDays !== undefined ? { windowDays } : {}),
       ...(now !== undefined ? { now } : {}),
+      ...(maxDocumentBytes !== undefined ? { maxDocumentBytes } : {}),
+      ...(documentTimeoutMs !== undefined ? { documentTimeoutMs } : {}),
       minRequestIntervalMs,
     });
 
@@ -469,20 +480,35 @@ export async function runLiveScrape(
     const guardState = skipAlreadyCollectedUrls
       ? await loadCollectedUrls(store, config.sourceId)
       : undefined;
+    // Deferred URLs and attempt markers live in their own per-URL acquisition
+    // state, never in the guard (issue #805). If the store fails to return it,
+    // the city fetches nothing this run: a deferred document must never be
+    // requested again, and the deferrals are exactly what could not be read.
+    const acquisition = guardState ? await loadAcquisitionState(store, config.sourceId) : undefined;
+    if (acquisition?.unreadable) {
+      return { city: config.citySlug, sourceId: config.sourceId, status: "error", casKeys: [], count: 0,
+        error: "[storage] acquisition state unreadable" };
+    }
+    const journal = acquisition ? acquisitionJournal(store, config.sourceId, acquisition, now) : undefined;
     const outcome = await runRecueilWithManifest(config.sourceId, adapter, store, {
+      pdfToText: datePdfToText,
       ...(limit !== undefined ? { limit } : {}),
       ...(acceptRef !== undefined ? { acceptRef } : {}),
       ...(guardState !== undefined ? { alreadyCollected: guardState.urls } : {}),
+      ...(journal !== undefined ? { journal } : {}),
       ...(beforeFetch !== undefined ? { beforeFetch } : {}),
       ...(signal !== undefined ? { signal } : {}),
     });
+    const setAside = outcome.setAside ?? [];
+    // Closed attempts and new deferrals are kept whatever the city's outcome.
+    if (acquisition && journal?.changed()) await saveAcquisitionState(store, config.sourceId, acquisition);
 
     // `ok: false` now means the source could collect NOTHING (index / sitemap
     // unreachable), so `count: 0` is a fact here rather than an erasure. A run
     // that collected documents and then hit a failure comes back `ok: true`,
     // with its harvest and its holes both reported below.
     if (!outcome.ok) {
-      pushRecap({
+      return {
         city: config.citySlug,
         sourceId: config.sourceId,
         status: "error",
@@ -490,8 +516,8 @@ export async function runLiveScrape(
         count: 0,
         error: `[${outcome.error}] ${outcome.detail}`,
         ...(outcome.fetchFailure ? { fetchFailure: outcome.fetchFailure } : {}),
-      });
-      continue;
+        ...(setAside.length > 0 ? { setAside } : {}),
+      };
     }
 
     // PERSIST THE GUARD STATE, MONOTONICALLY. The set read above plus the URLs
@@ -557,7 +583,7 @@ export async function runLiveScrape(
 
     // A document that failed is reported ALONGSIDE what was collected, never
     // instead of it: `count` stays the number of documents actually in the CAS.
-    pushRecap({
+    return {
       city: config.citySlug,
       sourceId: config.sourceId,
       status: anyNew ? "new" : "seen",
@@ -582,9 +608,97 @@ export async function runLiveScrape(
       ...(outcome.listingTruncatedBy !== undefined
         ? { listingTruncatedBy: outcome.listingTruncatedBy }
         : {}),
+      ...(setAside.length > 0 ? { setAside } : {}),
       ...(signals !== undefined ? { signals } : {}),
       ...(exploitError !== undefined ? { exploitError } : {}),
-    });
+    };
+  };
+
+  // Bound the city-level parallelism. REEXPLOIT collapses to serial (shared
+  // decreasing parse budget + break-on-error); an invalid/non-finite value
+  // collapses to 1. See `RunLiveScrapeOptions.concurrency` for the memory bound.
+  const requestedConcurrency = Math.floor(options.concurrency ?? 1);
+  const concurrency =
+    reexploit || !Number.isFinite(requestedConcurrency) || requestedConcurrency < 1
+      ? 1
+      : requestedConcurrency;
+
+  if (concurrency <= 1) {
+    // SERIAL path — unchanged behaviour and ordering. Carries the REEXPLOIT
+    // branch (no network; shared parse budget; stop-the-process on first error).
+    for (const config of configs) {
+      if (signal?.aborted) {
+        pushRecap(abortedRecap(config));
+        continue;
+      }
+
+      // REEXPLOIT (no network): reconstruct the stored records from the object
+      // store and replay PARSE + EXPLOITATION (+ PG feed via `db`). The adapter is
+      // NEVER constructed here, so the injected `fetch` is never called. Non-fatal:
+      // a reload/exploit failure becomes a per-city `status: "error"` recap entry.
+      if (reexploit) {
+        try {
+          const { result, progress } = await reexploitScrapedCityChunk(store, config.citySlug, parseBudget, {
+            ...(pdfToText !== undefined ? { pdfToText } : {}),
+            ...(now !== undefined ? { now } : {}),
+            ...(db !== undefined ? { db } : {}),
+          });
+          parseBudget -= progress.newDocuments;
+          if (result?.exploitation.graphFeed?.ok === false) {
+            throw new Error(result.exploitation.graphFeed.error ?? "reexploit PG feed failed");
+          }
+          pushRecap({
+            city: config.citySlug,
+            sourceId: config.sourceId,
+            // No scrape ran: nothing new was written to raw CAS this run, so the
+            // aggregate scrape status is `seen` (the raw was already collected).
+            status: "seen",
+            casKeys: result?.parsed.map((p) => p.rawRef) ?? [],
+            count: progress.newDocuments + progress.skippedExisting,
+            ...(result ? { signals: result.designationEventCount } : {}),
+            reexploitProgress: progress,
+          });
+        } catch (e) {
+          pushRecap({
+            city: config.citySlug,
+            sourceId: config.sourceId,
+            status: "error",
+            casKeys: [],
+            count: 0,
+            error: e instanceof Error ? e.message : String(e),
+          });
+          // A failed tranche may have consumed its budget before throwing.
+          // Stop this process; a retry resumes from durable parsed pairs.
+          break;
+        }
+        continue;
+      }
+
+      pushRecap(await scrapeOneCity(config));
+    }
+  } else {
+    // BOUNDED WORKER POOL (scrape path only). `configs` are handed out by a shared
+    // cursor to `lanes` workers; each result lands in its INPUT-ORDER slot so the
+    // returned recap keeps its contract, while `onCity` streams live as each city
+    // finishes (observability; may arrive out of order). Cursor reads/writes are
+    // between awaits on JS's single thread, so no two workers take the same index.
+    const slots: (LiveScrapeCityRecap | undefined)[] = new Array(configs.length);
+    let cursor = 0;
+    const worker = async (): Promise<void> => {
+      for (;;) {
+        const i = cursor;
+        cursor += 1;
+        if (i >= configs.length) return;
+        const config = configs[i]!;
+        const entry = signal?.aborted ? abortedRecap(config) : await scrapeOneCity(config);
+        slots[i] = entry;
+        options.onCity?.(entry);
+      }
+    };
+    const lanes = Math.min(concurrency, configs.length);
+    await Promise.all(Array.from({ length: lanes }, () => worker()));
+    // Append in input order (onCity already fired live inside the workers).
+    for (const entry of slots) if (entry) recap.push(entry);
   }
 
   return recap;

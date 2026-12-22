@@ -27,12 +27,8 @@
 # refresh CronJobs (34, overlay-managed image-pin), so this overlay renders
 # durables only — no one-shot Job ("0 Job" is structural, no kind filter needed).
 #
-# ⚠ Build/apply with `--load-restrictor LoadRestrictionsNone`: `resources:
-# [../../k8s]` references a parent dir, which the default root-only restrictor
-# forbids. The CD renders with
-# `kustomize build --load-restrictor LoadRestrictionsNone deploy/overlays/preprod`
-# and pipes to `kubectl apply --server-side` (kubectl apply -k cannot pass the
-# restrictor flag) — same pattern as deploy/k8s/refresh-cronjobs.
+# Directory bases support the default root-only loader. The CD's existing
+# --load-restrictor LoadRestrictionsNone invocation remains compatible.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -40,6 +36,22 @@ namespace: radar-immobilier-preprod
 
 resources:
   - ../../k8s
+  # immo MCP (GH #835). The base keeps 40/41 out of its own `resources:` (prod
+  # applies them through the preserved 40/41 symlink entrypoints). Preprod
+  # loads their directory base instead of importing external files: the same
+  # bytes serve both environments, with only preprod values patched below
+  # (patch-immo-mcp-config.yaml, patch-ingress-preprod-host.yaml).
+  # What the CD applies from this: ConfigMap immo-mcp-config only
+  # (deploy/ci/reconcile-preprod.sh). The Ingress is operator-applied; the
+  # Deployment/Service already exist live and stay rolled by set-image.
+  - ../../k8s/immo-mcp
+# Isolated content-denial boundary (861c H3 unit 12, disabled by default:
+# operator-applied only, never reconciled by the CD).
+  - artifact-content-deny.yaml
+# Content routing is operator-applied; the denial boundary remains available
+# for rollback. The API reader uses the existing API ingress/egress policies.
+  - artifact-content-networkpolicy.yaml
+  - artifact-content-ingress.yaml
 
 configMapGenerator:
   - name: radar-ui-nginx
@@ -60,6 +72,13 @@ configMapGenerator:
 patches:
   - target:
       kind: ConfigMap
+      name: radar-mcp-receiver
+    patch: |
+      - op: replace
+        path: /data/STRICT_RECEIVER_ENVIRONMENT
+        value: preprod
+  - target:
+      kind: ConfigMap
       name: radar-api
     patch: |
       - op: replace
@@ -68,6 +87,79 @@ patches:
       - op: replace
         path: /data/GRAPH_S3_BUCKET
         value: radar-immobilier-docs-preprod
+
+# Per-env OIDC auth. Same mechanism as the buckets above, same trap: once
+# reconcile-preprod.sh applies ConfigMap radar-api (#738), EVERY key the overlay
+# does not override is written with the base PROD value. The base carries the
+# PROD IdP issuer, client id `radar-immobilier`, redirect_uri and callback base
+# (immo.sent-tech.ca); applied to preprod they broke every new login
+# (`missing_flow_state` on the PROD callback). These patches pin ALL the auth
+# keys to the preprod IdP + `radar-immobilier-preprod` client. The ConfigMap
+# radar-sentropic-auth (80-auth.yaml, not reconciled, read by no workload) is
+# patched too so the render carries no PROD auth value at all.
+# deploy/ci/check-preprod-auth-isolation.sh enforces it on the rendered overlay
+# (CI, and reconcile-preprod.sh before any apply).
+  - target:
+      kind: ConfigMap
+      name: radar-api
+    path: patch-radar-api-auth.yaml
+# Ops recipients port v1 (#1051): preprod target + reference workspace slug
+# on the same ConfigMap (the audience stays in the radar-ops-recipients
+# Secret, referenced by the base Deployment). Guarded by
+# deploy/ci/check-ops-recipients-render.sh.
+  - target:
+      kind: ConfigMap
+      name: radar-api
+    path: patch-ops-recipients.yaml
+# General opening (L4): API/MCP settings must stay aligned. Provisioning and
+# operator-owned Deployment/routing apply are documented in the L4 runbook.
+  - target:
+      kind: ConfigMap
+      name: radar-api
+    path: patch-artifacts-control.yaml
+  - target:
+      kind: Deployment
+      name: radar-api
+    path: patch-artifacts-api-env.yaml
+  - target:
+      kind: Deployment
+      name: radar-immo-mcp
+    path: patch-artifacts-mcp-env.yaml
+  - target:
+      kind: ConfigMap
+      name: radar-sentropic-auth
+    path: patch-radar-sentropic-auth.yaml
+
+# immo MCP preprod values (GH #835): own resource, preprod IdP as issuer (same
+# rule as prod: MCP issuer = the app's IdP), preprod public URL. Scopes and the
+# rest of the ConfigMap are inherited from the prod base. Applied by
+# reconcile-preprod.sh; guarded by check-preprod-auth-isolation.sh.
+  - target:
+      kind: ConfigMap
+      name: immo-mcp-config
+    path: patch-immo-mcp-config.yaml
+# Preprod host + TLS Secret on the UI `radar` and MCP `radar-immo-mcp`
+# Ingresses ONLY (named targets): the content Ingress
+# `radar-artifact-content` keeps its wildcard hosts, which a
+# blanket every-Ingress patch would overwrite with the app host.
+  - target:
+      kind: Ingress
+      name: radar
+    path: patch-ingress-preprod-host.yaml
+  - target:
+      kind: Ingress
+      name: radar-immo-mcp
+    path: patch-ingress-preprod-host.yaml
+# radar-immo-mcp requests.cpu = the live preprod value (10m, single
+# constrained preprod node, same reason as the radar-api patch below) so the
+# render matches what runs; the CD does not apply this Deployment today.
+  - target:
+      kind: Deployment
+      name: radar-immo-mcp
+    patch: |
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: 10m
 
 # CPU pressure fix (nœud préprod unique OVH saturé, 95%/1749m requests — pod
 # radar-api Pending "Insufficient cpu" sur le rollout image 0e8807b, breakdown
@@ -93,3 +185,25 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/0/resources/requests/cpu
         value: 40m
+# The base radar-api Deployment carries two PROD literal env entries codified
+# from live (POSTGRES_HOST, NODE_OPTIONS=--max-old-space-size=640). Preprod
+# keeps its previous render: both entries are deleted, so preprod reads them
+# from ConfigMap radar-api (envFrom) as before.
+  - target:
+      kind: Deployment
+      name: radar-api
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: radar-api
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api
+                env:
+                  - name: POSTGRES_HOST
+                    $patch: delete
+                  - name: NODE_OPTIONS
+                    $patch: delete

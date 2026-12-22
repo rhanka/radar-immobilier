@@ -28,6 +28,7 @@ import {
 
 import type { ObjectInfo, ObjectStore } from "../../storage/object-store.js";
 import { projectStateKey } from "../exploitation/project-state.js";
+import { acquisitionStateKey } from "./acquisition-state.js";
 import { collectedUrlsKey } from "./known-urls.js";
 import { citiesChunk, configOnlyCitySlugs, runLiveScrape } from "./live-scrape.js";
 import { recueilMetrics, recueilMetricsJson, resetRecueilMetrics } from "./recueil.js";
@@ -77,8 +78,14 @@ class MemoryStore implements ObjectStore {
 // Drives the REAL ProcesVerbauxGenericAdapter without any network.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** A recent date inside the 6-month window so the PV is not filtered out. */
+/**
+ * A date inside the 183-day window so the PV is not filtered out. Every test
+ * that serves this fixture pins `now` to June 2026. Without the pin the real
+ * clock ages the PV out of the window and the city collects nothing.
+ */
 const RECENT_DATE = "2026-06-05";
+/** Clock pin shared by the tests below: keeps RECENT_DATE inside the window. */
+const PINNED_NOW = (): Date => new Date("2026-06-20T00:00:00Z");
 
 function htmlResponse(body: string) {
   const bytes = new TextEncoder().encode(body);
@@ -259,13 +266,13 @@ describe("runLiveScrape — config-only PV cities → object store", () => {
       return base(url, init);
     };
 
-    const first = await runLiveScrape(slugs, { store, fetch, skipAlreadyCollectedUrls: true });
+    const first = await runLiveScrape(slugs, { store, fetch, skipAlreadyCollectedUrls: true, now: PINNED_NOW });
     expect(first[0]!.count).toBe(1);
     const afterFirst = [...fetched];
     expect(afterFirst.filter((u) => u.endsWith(".pdf"))).toHaveLength(1);
 
     fetched.length = 0;
-    const second = await runLiveScrape(slugs, { store, fetch, skipAlreadyCollectedUrls: true });
+    const second = await runLiveScrape(slugs, { store, fetch, skipAlreadyCollectedUrls: true, now: PINNED_NOW });
     // The INDEX was read again — that is the daily check, and it is not skipped.
     expect(fetched).toContain(
       ALL_PV_CITIES.find((c) => c.config.citySlug === slugs[0])!.config.pvIndexUrl,
@@ -306,9 +313,9 @@ describe("runLiveScrape — config-only PV cities → object store", () => {
     const slugs = configOnlySlugs(1);
     const store = new MemoryStore();
     const fetch = fakeFetchForSlugs(slugs, "PV bytes — identical");
-    await runLiveScrape(slugs, { store, fetch });
+    await runLiveScrape(slugs, { store, fetch, now: PINNED_NOW });
     // No `skipAlreadyCollectedUrls`: a backfill or a repair run re-collects.
-    const second = await runLiveScrape(slugs, { store, fetch });
+    const second = await runLiveScrape(slugs, { store, fetch, now: PINNED_NOW });
     expect(second[0]!.count).toBe(1);
     expect(second[0]!.status).toBe("seen");
     expect(second[0]!.skippedKnown).toBeUndefined();
@@ -485,7 +492,7 @@ describe("runLiveScrape — config-only PV cities → object store", () => {
     const store = new MemoryStore();
     const fetch = fakeFetchForSlugs([slug], "PV bytes — unwritable guard");
     store.failPutPrefix = collectedUrlsKey(sourceId);
-    const recap = await runLiveScrape([slug], { store, fetch, skipAlreadyCollectedUrls: true });
+    const recap = await runLiveScrape([slug], { store, fetch, skipAlreadyCollectedUrls: true, now: PINNED_NOW });
     expect(recap[0]!.status).toBe("new");
     expect(recap[0]!.count).toBe(1);
     expect(store.objects.has(collectedUrlsKey(sourceId))).toBe(false);
@@ -498,7 +505,7 @@ describe("runLiveScrape — config-only PV cities → object store", () => {
     const store = new MemoryStore();
     const fetch = fakeFetchForSlugs(slugs, "PV bytes — séance ordinaire");
 
-    const recap = await runLiveScrape(slugs, { store, fetch });
+    const recap = await runLiveScrape(slugs, { store, fetch, now: PINNED_NOW });
 
     // One recap entry per requested city.
     expect(recap.map((r) => r.city).sort()).toEqual([...slugs].sort());
@@ -524,14 +531,14 @@ describe("runLiveScrape — config-only PV cities → object store", () => {
     const store = new MemoryStore();
     const fetch = fakeFetchForSlugs(slugs, "PV bytes — identical");
 
-    const first = await runLiveScrape(slugs, { store, fetch });
+    const first = await runLiveScrape(slugs, { store, fetch, now: PINNED_NOW });
     expect(first[0]!.status).toBe("new");
 
     const casKeysAfterFirst = [...store.objects.keys()].filter((k) =>
       k.includes("/cas/"),
     );
 
-    const second = await runLiveScrape(slugs, { store, fetch });
+    const second = await runLiveScrape(slugs, { store, fetch, now: PINNED_NOW });
     expect(second[0]!.status).toBe("seen");
 
     const casKeysAfterSecond = [...store.objects.keys()].filter((k) =>
@@ -566,12 +573,14 @@ describe("runLiveScrape — config-only PV cities → object store", () => {
     const fetch = fakeFetchForSlugs(all, "PV bytes — default-all");
 
     // limit:0 would scrape nothing; we just assert the city coverage of the recap.
-    const recap = await runLiveScrape(undefined, { store, fetch });
+    const recap = await runLiveScrape(undefined, { store, fetch, now: PINNED_NOW });
     expect(recap.map((r) => r.city).sort()).toEqual([...all].sort());
     // Every entry is a real outcome (new or error), never undefined.
     for (const r of recap) {
       expect(["new", "seen", "error"]).toContain(r.status);
     }
+    // Pinned clock: the served PVs are collected (zero at the real clock).
+    expect(recap.some((r) => r.count >= 1)).toBe(true);
   });
 
   it("honours a per-city limit on the number of docs collected", async () => {
@@ -579,12 +588,139 @@ describe("runLiveScrape — config-only PV cities → object store", () => {
     const store = new MemoryStore();
     const fetch = fakeFetchForSlugs(slugs, "PV bytes — limit");
 
-    const recap = await runLiveScrape(slugs, { store, fetch, limit: 1 });
+    const recap = await runLiveScrape(slugs, { store, fetch, limit: 1, now: PINNED_NOW });
     expect(recap[0]!.status).toBe("new");
     // With one PDF per index and limit 1, exactly one CAS object is collected.
     expect(recap[0]!.casKeys).toHaveLength(1);
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Issue #805: a document too large to buffer, or one the process keeps not
+// coming back from, is deferred DURABLY in the source's acquisition state —
+// never in the known-URL guard, which means "collected" — and never requested
+// again.
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe("runLiveScrape — deferred-oversize and interrupted-repeatedly documents (#805)", () => {
+  const slug = configOnlySlugs(1)[0]!;
+  const config = ALL_PV_CITIES.find((c) => c.config.citySlug === slug)!.config;
+  const origin = new URL(config.pvIndexUrl).origin;
+  const pdf = (name: string) => `${origin}/pv/${name}-2026-06-12.pdf`;
+  const linesOf = (store: MemoryStore, key: string) =>
+    new TextDecoder().decode(store.objects.get(key) ?? new Uint8Array())
+      .trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
+  const stateLines = (store: MemoryStore) => linesOf(store, acquisitionStateKey(config.sourceId));
+  /** Index listing `names`; `onDocument` may throw to stand for a process death. */
+  function cityFetch(names: string[], downloads: string[], onDocument: (url: string) => void = () => {}): PvFetchLike {
+    return async (url) => {
+      if (url === config.pvIndexUrl) {
+        return htmlResponse(names.map((name) => `<a href="${pdf(name)}">Procès-verbal du 2026-06-12</a>`).join(""),
+        ) as Awaited<ReturnType<PvFetchLike>>;
+      }
+      downloads.push(url);
+      onDocument(url);
+      if (url === pdf("zonage")) {
+        return {
+          ok: true, status: 200, headers: new Headers({ "content-type": "application/pdf", "content-length": "180215792" }),
+          arrayBuffer: async () => { throw new Error("the oversize body must never be read"); },
+        } as Awaited<ReturnType<PvFetchLike>>;
+      }
+      return pdfResponse(`bytes for ${url}`) as Awaited<ReturnType<PvFetchLike>>;
+    };
+  }
+  const night = (store: MemoryStore, fetch: PvFetchLike, limit?: number) => runLiveScrape([slug], {
+    store, fetch, skipAlreadyCollectedUrls: true, maxDocumentBytes: 52_428_800,
+    now: () => new Date("2026-06-20T00:00:00Z"), ...(limit !== undefined ? { limit } : {}),
+  });
+
+  it("defers an oversize document unread, collects the one after it, and never requests it again", async () => {
+    const store = new MemoryStore();
+    const downloads: string[] = [];
+    let openAttempt: Record<string, unknown> | undefined;
+    const fetch = cityFetch(["zonage", "pv"], downloads, (url) => {
+      if (url === pdf("pv")) openAttempt = stateLines(store).find((line) => line.url === url);
+    });
+
+    const first = (await night(store, fetch))[0]!;
+    expect(first.count).toBe(1);
+    expect(first.failedDocs).toBeUndefined();
+    expect(first.setAside).toEqual([expect.objectContaining({ url: pdf("zonage"), reason: "deferred-oversize",
+      newlySetAside: true, bytesAnnounced: 180_215_792, bytesRead: 0, capBytes: 52_428_800 })]);
+    // The attempt was on storage while the request ran, and is closed after it.
+    expect(openAttempt).toMatchObject({ state: "attempt-open", open: 1 });
+    expect(stateLines(store)).toEqual([expect.objectContaining({ url: pdf("zonage"), state: "deferred-oversize" })]);
+    // The guard records only what was COLLECTED.
+    expect(linesOf(store, collectedUrlsKey(config.sourceId))).toEqual([{ url: pdf("pv") }]);
+
+    downloads.length = 0;
+    const second = (await night(store, fetch))[0]!;
+    expect(downloads).toEqual([]);
+    expect(second.status).not.toBe("error");
+    expect(second.setAside).toEqual([expect.objectContaining({ url: pdf("zonage"), newlySetAside: false })]);
+  });
+
+  it("fetches nothing for a city whose acquisition state the store failed to return", async () => {
+    const store = new MemoryStore();
+    await night(store, cityFetch(["zonage", "pv"], []));
+    const stored = store.objects.get(acquisitionStateKey(config.sourceId));
+    const faulty = Object.assign(Object.create(store) as MemoryStore, {
+      get: async (key: string) => {
+        if (key === acquisitionStateKey(config.sourceId)) {
+          throw Object.assign(new Error("Service Unavailable"), { $metadata: { httpStatusCode: 503 } });
+        }
+        return store.get(key);
+      },
+    });
+    const downloads: string[] = [];
+    const recap = (await night(faulty, cityFetch(["zonage", "pv", "new"], downloads)))[0]!;
+    // A deferred document must never be requested again, and the deferrals are
+    // what could not be read: the city waits for the next pass.
+    expect(recap).toMatchObject({ status: "error", error: "[storage] acquisition state unreadable" });
+    expect(downloads).toEqual([]);
+    expect(store.objects.get(acquisitionStateKey(config.sourceId))).toBe(stored);
+  });
+
+  it("sets aside, after two interrupted passes, the document they stopped on — within the new-write limit", async () => {
+    // A process death is simulated by keeping what storage held at the instant
+    // of the fatal request and starting the next pass from exactly that.
+    const deathOn = (store: MemoryStore, downloads: string[]) => {
+      const dead = new MemoryStore();
+      const fetch = cityFetch(["a", "killer", "b", "c", "d", "e", "f"], downloads, (url) => {
+        if (url !== pdf("killer")) return;
+        for (const [key, value] of store.objects) dead.objects.set(key, value);
+        throw new Error("process killed");
+      });
+      return { fetch, dead };
+    };
+    let store = new MemoryStore();
+    for (let pass = 1; pass <= 2; pass++) {
+      const downloads: string[] = [];
+      const { fetch, dead } = deathOn(store, downloads);
+      await night(store, fetch, 5);
+      expect(downloads).toContain(pdf("killer"));
+      store = dead;
+      expect(stateLines(store)).toEqual([expect.objectContaining({ url: pdf("killer"), state: "attempt-open",
+        open: pass })]);
+    }
+
+    const downloads: string[] = [];
+    const third = (await night(store, cityFetch(["a", "killer", "b", "c", "d", "e", "f"], downloads), 5))[0]!;
+    expect(downloads).not.toContain(pdf("killer"));
+    expect(third.setAside).toEqual([{ url: pdf("killer"), reason: "interrupted-repeatedly", newlySetAside: true,
+      markedAt: expect.any(String), attempts: 2 }]);
+    // `a` was collected before each death but never committed: it is fetched
+    // again (and HEAD-skipped), then five new writes fill the limit.
+    expect(downloads).toEqual(["a", "b", "c", "d", "e", "f"].map(pdf));
+    expect(third.documents?.filter((document) => document.status === "new")).toHaveLength(5);
+    expect(linesOf(store, collectedUrlsKey(config.sourceId)).map((line) => line.url))
+      .not.toContain(pdf("killer"));
+
+    const fourth = (await night(store, cityFetch(["a", "killer", "b", "c", "d", "e", "f"], []), 5))[0]!;
+    expect(fourth.setAside).toEqual([expect.objectContaining({ url: pdf("killer"), newlySetAside: false })]);
+  });
+});
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // EXPLOITATION on live scrape: `exploit: true` runs PARSE + projects real
@@ -605,6 +741,7 @@ describe("runLiveScrape — exploit: true (PARSE + signaux réels)", () => {
       fetch,
       exploit: true,
       pdfToText,
+      now: PINNED_NOW,
     });
 
     const entry = recap[0]!;
@@ -716,9 +853,11 @@ describe("runLiveScrape — exploit: true (PARSE + signaux réels)", () => {
     const store = new MemoryStore();
     const fetch = fakeFetchForSlugs(slugs, "PV bytes — recueil seul");
 
-    const recap = await runLiveScrape(slugs, { store, fetch });
+    const recap = await runLiveScrape(slugs, { store, fetch, now: PINNED_NOW });
 
     expect(recap[0]!.signals).toBeUndefined();
+    // Pinned clock: RECUEIL collects the served PV (zero at the real clock).
+    expect(recap[0]!.count).toBeGreaterThanOrEqual(1);
     expect(store.objects.has(projectStateKey(recap[0]!.city))).toBe(false);
   });
 });
@@ -773,12 +912,107 @@ describe("runLiveScrape — onCity streaming (a, observability)", () => {
     const recap = await runLiveScrape(slugs, {
       store,
       fetch,
+      now: PINNED_NOW,
       onCity: (r) => streamed.push(r.city),
     });
 
     // Streamed set + order match the returned recap exactly (per-city, not at the end).
     expect(streamed).toEqual(recap.map((r) => r.city));
     expect(streamed).toHaveLength(recap.length);
+    // Pinned clock: every served city collects its PV (zero at the real clock).
+    for (const r of recap) expect(r.count).toBeGreaterThanOrEqual(1);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BOUNDED CONCURRENCY (a): scrape several cities in parallel to mask slow-source
+// latency, while keeping the returned recap in INPUT order and never exceeding
+// the requested lane count. Default (unset) stays serial (1 in-flight).
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe("runLiveScrape — bounded city concurrency (a, latency masking)", () => {
+  /**
+   * A fetch that wraps `fakeFetchForSlugs` with a per-fetch delay and tracks how
+   * many fetches are in flight AT ONCE — the observable proxy for how many cities
+   * are being scraped in parallel. `delayMs` is applied to EVERY fetch so the
+   * lanes overlap deterministically enough to fill the pool.
+   */
+  function instrumentedFetch(
+    slugs: readonly string[],
+    pdfBody: string,
+    delayMs: number,
+  ): { fetch: PvFetchLike; maxInFlight: () => number } {
+    const inner = fakeFetchForSlugs(slugs, pdfBody);
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const fetch: PvFetchLike = async (url: string) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      try {
+        await new Promise((r) => setTimeout(r, delayMs));
+        return await inner(url);
+      } finally {
+        inFlight -= 1;
+      }
+    };
+    return { fetch, maxInFlight: () => maxInFlight };
+  }
+
+  it("keeps the recap in INPUT order and covers every city exactly once at concurrency > 1", async () => {
+    const slugs = configOnlySlugs(12);
+    const store = new MemoryStore();
+    const { fetch } = instrumentedFetch(slugs, "PV bytes — parallel order", 4);
+
+    const streamed: string[] = [];
+    const recap = await runLiveScrape(slugs, {
+      store,
+      fetch,
+      concurrency: 4,
+      now: PINNED_NOW,
+      onCity: (r) => streamed.push(r.city),
+    });
+
+    // Returned recap is in INPUT order (the documented contract), even though the
+    // cities finished concurrently and possibly out of order.
+    expect(recap.map((r) => r.city)).toEqual(slugs);
+    // Every city appears exactly once — no dropped or double-processed index.
+    expect([...streamed].sort()).toEqual([...slugs].sort());
+    expect(streamed).toHaveLength(slugs.length);
+    for (const r of recap) expect(r.status).toBe("new");
+  });
+
+  it("actually parallelizes (in-flight > 1) but never exceeds the requested lanes", async () => {
+    const slugs = configOnlySlugs(12);
+    const store = new MemoryStore();
+    const { fetch, maxInFlight } = instrumentedFetch(slugs, "PV bytes — parallel bound", 8);
+
+    await runLiveScrape(slugs, { store, fetch, concurrency: 4, now: PINNED_NOW });
+
+    // Effectiveness: more than one city was in flight at once (latency masked).
+    expect(maxInFlight()).toBeGreaterThan(1);
+    // Safety: the bound is honoured — never more than 4 concurrent fetches.
+    expect(maxInFlight()).toBeLessThanOrEqual(4);
+  });
+
+  it("defaults to SERIAL (1 in-flight) when concurrency is unset — the ordering contract", async () => {
+    const slugs = configOnlySlugs(6);
+    const store = new MemoryStore();
+    const { fetch, maxInFlight } = instrumentedFetch(slugs, "PV bytes — serial default", 4);
+
+    await runLiveScrape(slugs, { store, fetch, now: PINNED_NOW });
+
+    // No option ⇒ one city at a time (protects the onCity/recap in-order test).
+    expect(maxInFlight()).toBe(1);
+  });
+
+  it("collapses an invalid concurrency (< 1 / non-finite) to serial", async () => {
+    const slugs = configOnlySlugs(4);
+    const store = new MemoryStore();
+    const { fetch, maxInFlight } = instrumentedFetch(slugs, "PV bytes — invalid concurrency", 4);
+
+    const recap = await runLiveScrape(slugs, { store, fetch, concurrency: 0, now: PINNED_NOW });
+    expect(recap.map((r) => r.city)).toEqual(slugs);
+    expect(maxInFlight()).toBe(1);
   });
 });
 
@@ -955,6 +1189,7 @@ describe.skipIf(!DB_AVAILABLE)("runLiveScrape — PG feed (DB-bound)", () => {
       exploit: true,
       pdfToText: zonagePdfToText,
       db,
+      now: PINNED_NOW,
     });
     expect(recap[0]!.signals).toBe(1);
 

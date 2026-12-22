@@ -20,7 +20,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildCityMapEntries } from "$lib/maps/maps-data.js";
 import {
-  normalizeGeoRouteState,
+  parseGeoQuery,
   type GeoRoute,
 } from "$lib/router/geo-route.js";
 import type { GeoZonesResponse } from "$lib/maps/geo-zones-client.js";
@@ -40,12 +40,12 @@ vi.mock("$lib/maps/geo-sat-basemap.js", async (importOriginal) => {
 });
 
 // ── Clients réseau mockés (aucun fetch réel) ──────────────────────────────────
-vi.mock("$lib/signals/graph-signals-by-city-client.js", async (importOriginal) => {
+vi.mock("$lib/signals/signal-metadata-client.js", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("$lib/signals/graph-signals-by-city-client.js")>();
+    await importOriginal<typeof import("$lib/signals/signal-metadata-client.js")>();
   return {
     ...actual,
-    fetchGraphSignalsByCity: vi.fn(async () => ({ cities: [] })),
+    fetchSignalMetadata: vi.fn(async () => ({ contract: "metadata-v2", cities: [] })),
   };
 });
 
@@ -54,13 +54,16 @@ vi.mock("$lib/signals/graph-signal-detail-client.js", async (importOriginal) => 
     await importOriginal<typeof import("$lib/signals/graph-signal-detail-client.js")>();
   return {
     ...actual,
-    fetchGraphSignalDetail: vi.fn(async (citySlug: string) => ({
-      ok: true,
-      citySlug,
-      legacyProjection: null,
-      nodes: [],
+    fetchGraphSignalDetail: vi.fn(async (_scope: unknown, citySlug: string) => ({
+      citySlug, token: "token", legacyProjection: null, nodes: [], heads: [],
+      counts: { total: 0, hidden: 0, visible: 0, selected: 0 },
     })),
   };
+});
+
+vi.mock("$lib/signals/workspace-client.js", async (importOriginal) => {
+  const { readyWorkspaceModule } = await import("./test-stubs/workspace-context-ready.js");
+  return readyWorkspaceModule(await importOriginal());
 });
 
 vi.mock("$lib/maps/signaux-zones-loader.js", async (importOriginal) => {
@@ -111,6 +114,8 @@ import SignauxMapView from "./SignauxMapView.svelte";
 import { fetchAllLots } from "$lib/maps/lots-client.js";
 import { loadSignauxZones } from "$lib/maps/signaux-zones-loader.js";
 import { fetchCptaqConstraints } from "$lib/maps/cptaq-client.js";
+import { fetchSignalMetadata } from "$lib/signals/signal-metadata-client.js";
+import { TEST_WORKSPACE_ID } from "./test-stubs/workspace-context-ready.js";
 
 /** Une zone réelle avec géométrie — le drill zones est alimenté. */
 function fixtureZones(citySlug: string): GeoZonesResponse {
@@ -162,7 +167,7 @@ function cityRoute(): GeoRoute {
   return {
     level: "city",
     citySlug: CITY_SLUG,
-    state: normalizeGeoRouteState({ mode: "signal" }),
+    state: parseGeoQuery(window.location.search),
   };
 }
 
@@ -193,6 +198,8 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  // jsdom has no scrollIntoView; SelPanel scrolls the focused entity into view.
+  HTMLElement.prototype.scrollIntoView = vi.fn();
   vi.mocked(fetchAllLots).mockClear();
   vi.mocked(loadSignauxZones).mockClear();
   vi.mocked(fetchCptaqConstraints).mockReset();
@@ -200,6 +207,84 @@ beforeEach(() => {
 });
 
 describe("SignauxMapView — deep-link zones-only (?lots=0)", () => {
+  it("restores lot focus inside its zone and clears it on city navigation", async () => {
+    vi.mocked(fetchAllLots).mockResolvedValueOnce({
+      ok: true, citySlug: CITY_SLUG, source: "donnees-quebec", collectionId: `qc-lots-${CITY_SLUG}`,
+      numberMatched: 1, numberReturned: 1,
+      featureCollection: { type: "FeatureCollection", features: [{ type: "Feature", geometry: null,
+        properties: { noLot: "1000001", citySlug: CITY_SLUG, zoneCode: "H-01" } }] },
+    });
+    const state = parseGeoQuery(`?filter.zonage=1&focused=lot:${CITY_SLUG}/1000001`);
+    const view = render(SignauxMapView, { props: { geoRoute: {
+      level: "zone", citySlug: CITY_SLUG, zoneKey: "H-01", state,
+    } } });
+    expect((await screen.findByTestId("sel-lot-drawer")).textContent).toContain("1000001");
+    await view.rerender({ geoRoute: { level: "city", citySlug: CITY_SLUG, state: parseGeoQuery("?filter.zonage=1") } });
+    await waitFor(() => expect(screen.queryByTestId("sel-lot-drawer")).toBeNull());
+    // Filtre checkboxes live in the (closed by default) Filtre dropdown panel.
+    if (!screen.queryByTestId("filtre-panel")) await fireEvent.click(screen.getByTestId("filtre-trigger"));
+    expect((screen.getByLabelText("Zonage") as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("restores a dates-only request in the same city without inheriting restrictions", async () => {
+    localStorage.setItem("signaux-cptaq-enabled", "1");
+    vi.mocked(fetchCptaqConstraints).mockResolvedValue(cptaqResponse(true));
+    setSearch("?filter.zonage=1&filter.excludePiia=1&filter.cptaq=1&filter.citySearch=Valleyfield&filter.lots=0");
+    const view = render(SignauxMapView, { props: { geoRoute: cityRoute() } });
+    const cptaq = await screen.findByTestId("legend-cptaq-toggle");
+    await waitFor(() => expect(cptaq.getAttribute("aria-pressed")).toBe("true"));
+    if (!screen.queryByTestId("filtre-panel")) await fireEvent.click(screen.getByTestId("filtre-trigger"));
+    expect((screen.getByLabelText("Zonage") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("Rechercher une ville") as HTMLInputElement).value).toBe("Valleyfield");
+    expect(fetchAllLots).not.toHaveBeenCalled();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(window.location.search).not.toContain("filter.citySearch");
+    expect((screen.getByLabelText("Rechercher une ville") as HTMLInputElement).value).toBe("");
+
+    setSearch("?filter.dateFrom=2026-05-01&filter.dateTo=2026-05-31");
+    await view.rerender({ geoRoute: cityRoute() });
+    await waitFor(() => expect(fetchAllLots).toHaveBeenCalled());
+    if (!screen.queryByTestId("filtre-panel")) await fireEvent.click(screen.getByTestId("filtre-trigger"));
+    for (const label of ["Zonage", "Résidentiel", "Précoce", "Exclure PIIA sans projet résidentiel", "Exclure dérogations mineures"]) {
+      expect((screen.getByLabelText(label) as HTMLInputElement).checked).toBe(false);
+    }
+    expect(cptaq.getAttribute("aria-pressed")).toBe("false");
+    expect((screen.getByLabelText("Rechercher une ville") as HTMLInputElement).value).toBe("");
+    expect(screen.getByText("2026-05-01 – 2026-05-31")).toBeTruthy();
+  });
+
+  it("opens a filterless link on the defaults and an all-unchecked link with nothing checked", async () => {
+    const labels = ["Zonage", "Résidentiel", "Précoce", "Exclure PIIA sans projet résidentiel", "Exclure dérogations mineures"];
+    setSearch("?mode=signal");
+    const view = render(SignauxMapView, { props: { geoRoute: cityRoute() } });
+    if (!screen.queryByTestId("filtre-panel")) await fireEvent.click(await screen.findByTestId("filtre-trigger"));
+    await waitFor(() => expect((screen.getByLabelText("Zonage") as HTMLInputElement).checked).toBe(true));
+    for (const label of labels) expect((screen.getByLabelText(label) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText("Dernière semaine")).toBeTruthy();
+
+    setSearch("?mode=signal&filter.period=all");
+    await view.rerender({ geoRoute: cityRoute() });
+    await waitFor(() => expect((screen.getByLabelText("Zonage") as HTMLInputElement).checked).toBe(false));
+    for (const label of labels) expect((screen.getByLabelText(label) as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByText("Illimité")).toBeTruthy();
+  });
+
+  it("loads the rail and map counts of a filterless link on the last-week document window", async () => {
+    vi.mocked(fetchSignalMetadata).mockClear();
+    setSearch("?mode=signal");
+    render(SignauxMapView, { props: { geoRoute: cityRoute() } });
+    await waitFor(() => expect(vi.mocked(fetchSignalMetadata)).toHaveBeenCalled());
+    const civil = (date: Date) =>
+      `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    const today = new Date();
+    const weekAgo = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 7);
+    expect(vi.mocked(fetchSignalMetadata)).toHaveBeenLastCalledWith({ workspaceId: TEST_WORKSPACE_ID }, expect.objectContaining({
+      dateBasis: "document", dateFrom: civil(weekAgo),
+    }));
+    expect(vi.mocked(fetchSignalMetadata).mock.lastCall?.[1]?.dateTo).toBeUndefined();
+  });
+
   it("(a) ?lots=0 : fetchAllLots N'EST PAS appelé, les zones se chargent quand même", async () => {
     setSearch("?lots=0");
     render(SignauxMapView, { props: { geoRoute: cityRoute() } });

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { containsNormalizedPdfExcerpt, materializeRefreshCorpus } from "./refresh-corpus.js";
 
@@ -44,6 +44,57 @@ async function materialize(input: ReturnType<typeof fixture>) {
 }
 
 describe("refresh corpus", () => {
+  it("should resolve a manifest-only date before requesting LLM metadata", async () => {
+    const input = fixture(encoder.encode("manifest-dated"), "undated header\f");
+    const corpus = await materializeRefreshCorpus({ citySlug: "waterloo", manifestKey: "manifest.tsv",
+      reader: input.reader, extractPdf: input.extractPdf,
+      publishedAtByKey: new Map([[input.pdfKey, "2026-09-29"]]) });
+    expect(corpus.documents[0]).toMatchObject({ publishedAt: "2026-09-29",
+      documentDate: { status: "known", method: "manifest" } });
+    expect(corpus.chunks[0]?.documentHeader).toBeUndefined();
+  });
+
+  it("should attach documentHeader for model fallback when header extraction is ambiguous", async () => {
+    const ambiguousHeader = "Procès-verbal de la séance du 12 octobre 2026 — adoption du PV du 14 septembre 2026";
+    const input = fixture(encoder.encode("ambiguous-header-pdf"), `${ambiguousHeader}\fpage two\f`);
+    const corpus = await materialize(input);
+    expect(corpus.documents[0]?.documentDate).toMatchObject({
+      status: "ambiguous",
+      candidates: ["2026-09-14", "2026-10-12"],
+    });
+    expect(corpus.chunks[0]?.documentHeader).toEqual({ page: 1, text: ambiguousHeader });
+  });
+
+  it("should attach documentHeader for model fallback when the sidecar stores an ambiguous date", async () => {
+    const header = "Séance ordinaire du conseil municipal du 9 novembre 2026";
+    const bytes = encoder.encode("ambiguous-sidecar-pdf");
+    const digest = sha(bytes);
+    const pdfKey = `raw/pv-waterloo/cas/${digest}.pdf`;
+    const metaKey = `${pdfKey}.meta.json`;
+    const manifest = `${HEADER}\npv-waterloo\twaterloo\t${digest}\t${pdfKey}\t${metaKey}\n`;
+    const corpus = await materializeRefreshCorpus({
+      citySlug: "waterloo",
+      manifestKey: "manifest.tsv",
+      reader: {
+        async get(key: string) {
+          if (key === "manifest.tsv") return encoder.encode(manifest);
+          if (key === pdfKey) return bytes;
+          if (key === metaKey) return encoder.encode(JSON.stringify({
+            sourceUrl: "https://ville.waterloo.qc.ca/pv.pdf",
+            documentDate: {
+              status: "ambiguous",
+              candidates: ["2026-10-12", "2026-11-09"],
+              reason: "Multiple candidate dates in PDF page 1 header",
+            },
+          }));
+          throw new Error(`missing ${key}`);
+        },
+      },
+      extractPdf: async () => `${header}\f`,
+    });
+    expect(corpus.documents[0]?.documentDate).toMatchObject({ status: "ambiguous" });
+    expect(corpus.chunks[0]?.documentHeader).toEqual({ page: 1, text: header });
+  });
   it("should anchor excerpts after typographic normalization without allowing paraphrases", () => {
     const page = "La demande de M. YvesMalouin vise la propriété désignée.";
     expect(containsNormalizedPdfExcerpt(page, "YVES-MALOUÏN vise la propriété")).toBe(true);
@@ -88,6 +139,94 @@ describe("refresh corpus", () => {
       citySlug: "waterloo", manifestKey: "manifest.tsv", reader,
       extractPdf: input.extractPdf,
     })).rejects.toThrow("Checksum mismatch");
+  });
+
+  it("should code a checksum mismatch as REFRESH_CORPUS_READ", async () => {
+    const input = fixture(encoder.encode("pdf-a"));
+    const otherDigest = sha(encoder.encode("pdf-b"));
+    const badManifest = input.manifest.replaceAll(input.digest, otherDigest);
+    const reader = {
+      async get(key: string) {
+        if (key === "manifest.tsv") return encoder.encode(badManifest);
+        return input.reader.get(key.replace(otherDigest, input.digest));
+      },
+    };
+    await expect(materializeRefreshCorpus({
+      citySlug: "waterloo", manifestKey: "manifest.tsv", reader, extractPdf: input.extractPdf,
+    })).rejects.toMatchObject({ code: "REFRESH_CORPUS_READ" });
+  });
+
+  it("should code a pdftotext failure as REFRESH_PDF_EXTRACT and keep the cause", async () => {
+    const input = fixture(encoder.encode("pdf-a"));
+    const boom = new Error("pdftotext timed out");
+    await expect(materializeRefreshCorpus({
+      citySlug: "waterloo", manifestKey: "manifest.tsv", reader: input.reader,
+      extractPdf: async () => { throw boom; },
+    })).rejects.toMatchObject({ code: "REFRESH_PDF_EXTRACT", message: "pdftotext timed out", cause: boom });
+  });
+
+  it("should code an empty (scanned) extraction as REFRESH_PDF_EXTRACT", async () => {
+    const input = fixture(encoder.encode("pdf-a"));
+    await expect(materializeRefreshCorpus({
+      citySlug: "waterloo", manifestKey: "manifest.tsv", reader: input.reader,
+      extractPdf: async () => "  \f",
+    })).rejects.toMatchObject({ code: "REFRESH_PDF_EXTRACT" });
+  });
+
+  it("should not transcribe a PDF that already has a text layer", async () => {
+    const input = fixture(encoder.encode("pdf-text"));
+    const transcribeScannedPdf = vi.fn(async () => "transcribed\f");
+    const corpus = await materializeRefreshCorpus({
+      citySlug: "waterloo", manifestKey: "manifest.tsv", reader: input.reader,
+      extractPdf: input.extractPdf, transcribeScannedPdf,
+    });
+    expect(transcribeScannedPdf).not.toHaveBeenCalled();
+    expect(corpus.documents[0]?.pages).toEqual([{ page: 1, text: "page one" }, { page: 2, text: "page two" }]);
+  });
+
+  it("should transcribe a scanned PDF and fill pageTexts from the transcription", async () => {
+    const bytes = encoder.encode("pdf-scanned");
+    const input = fixture(bytes);
+    const transcribeScannedPdf = vi.fn(async () => "Séance ordinaire\fPage deux\f");
+    const corpus = await materializeRefreshCorpus({
+      citySlug: "waterloo", manifestKey: "manifest.tsv", reader: input.reader,
+      extractPdf: async () => "  \f", transcribeScannedPdf,
+    });
+    expect(transcribeScannedPdf).toHaveBeenCalledTimes(1);
+    expect(transcribeScannedPdf).toHaveBeenCalledWith(bytes, "https://ville.waterloo.qc.ca/pv.pdf");
+    expect(corpus.documents[0]?.pages).toEqual([
+      { page: 1, text: "Séance ordinaire" },
+      { page: 2, text: "Page deux" },
+    ]);
+    expect(corpus.chunks[0]?.text).toContain("[PDF PAGE 2]\nPage deux");
+  });
+
+  it("should code a transcription failure as REFRESH_PDF_TRANSCRIBE and keep the cause", async () => {
+    const input = fixture(encoder.encode("pdf-scanned"));
+    const boom = new Error("model seat refused");
+    await expect(materializeRefreshCorpus({
+      citySlug: "waterloo", manifestKey: "manifest.tsv", reader: input.reader,
+      extractPdf: async () => "\f",
+      transcribeScannedPdf: async () => { throw boom; },
+    })).rejects.toMatchObject({ code: "REFRESH_PDF_TRANSCRIBE", cause: boom });
+  });
+
+  it("should code a blank transcription as REFRESH_PDF_TRANSCRIBE", async () => {
+    const input = fixture(encoder.encode("pdf-scanned"));
+    await expect(materializeRefreshCorpus({
+      citySlug: "waterloo", manifestKey: "manifest.tsv", reader: input.reader,
+      extractPdf: async () => "\f",
+      transcribeScannedPdf: async () => "  \f",
+    })).rejects.toMatchObject({ code: "REFRESH_PDF_TRANSCRIBE" });
+  });
+
+  it("should code an S3 read failure as REFRESH_CORPUS_READ", async () => {
+    const input = fixture(encoder.encode("pdf-a"));
+    await expect(materializeRefreshCorpus({
+      citySlug: "waterloo", manifestKey: "manifest.tsv",
+      reader: { async get(key: string) { if (key === "manifest.tsv") return input.reader.get(key); throw new Error("S3 down"); } },
+      extractPdf: input.extractPdf,
+    })).rejects.toMatchObject({ code: "REFRESH_CORPUS_READ" });
   });
 
   it("should reject a CAS path outside its declared source and digest", async () => {
