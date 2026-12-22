@@ -8,7 +8,7 @@
  *
  * No MapLibre, no API: pure click → focus → detail reactivity loop.
  */
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, fireEvent, cleanup } from "@testing-library/svelte";
 import type { MunicipalityT } from "@radar/domain";
 import type { CityMapEntry } from "$lib/maps/maps-data.js";
@@ -104,6 +104,10 @@ function piiaClassification(): GraphSignalNode["classification"] {
   } as unknown as GraphSignalNode["classification"];
 }
 
+beforeEach(() => {
+  // jsdom has no scrollIntoView; SelPanel scrolls the focused entity into view.
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+});
 afterEach(() => cleanup());
 
 describe("SignauxSelPanel — badge PIIA lié", () => {

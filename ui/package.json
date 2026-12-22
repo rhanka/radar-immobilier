@@ -38,7 +38,7 @@
     "@testing-library/svelte": "^5.2.4",
     "@tsconfig/svelte": "^5.0.0",
     "@types/node": "^20.14.2",
-    "jsdom": "^24.0.0",
+    "jsdom": "^27.0.1",
     "postcss": "^8.4.38",
     "svelte-check": "^4.0.0",
     "tailwindcss": "4.3.3",
