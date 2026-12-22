@@ -738,6 +738,32 @@ const VPREV = JSON.stringify({ date: '2026-09-25', status: 'complete', pgSizeByt
   noLeak('404 re-check timeout', res.logs);
 }
 {
+  // 3d) Retry lines must NOT consume the genuine-error log quota (5): five
+  //     transient 404s that recover on retry are logged as retries, and a
+  //     later real error (AccessDenied) must still get its own error line.
+  //     Concurrency 1 makes the order deterministic: todo is sorted by key,
+  //     so the five recovered objects are copied before x.pdf is reached.
+  const { clock, fake } = mkWorld();
+  fake.seed(BK, 'manifests/latest.json', VPREV);
+  const attemptsByKey = new Map();
+  fake.hooks.CopyObject = (input) => {
+    if (input.Key.endsWith('x.pdf')) return s3err('AccessDenied', 403);
+    const n = (attemptsByKey.get(input.Key) || 0) + 1;
+    attemptsByKey.set(input.Key, n);
+    return n === 1 ? s3err('NoSuchKey', 404) : undefined;
+  };
+  const w = makeWork(VD);
+  const res = await run(fake, clock, envFor(w.dir, { COPY_CONCURRENCY: '1' }));
+  const m = res.r && res.r.manifest;
+  eq('retry quota: 5 transient 404s recovered, then AccessDenied → incomplete, exit 4, copied=5 failed=1 vanished=0',
+    [res.code, m && m.status, m && m.docs.copied, m && m.docs.failed, m && m.docs.vanished], [4, 'incomplete', 5, 1, 0]);
+  ok('…5 retry lines logged (fully spending the old shared quota of 5)',
+    res.logs.filter((l) => l.includes('retrying attempt=2/3')).length === 5);
+  ok('…AccessDenied error line still logged after the retries',
+    res.logs.filter((l) => l.includes('docs copy error AccessDenied')).length === 1);
+  noLeak('retry quota exhausted, then AccessDenied', res.logs);
+}
+{
   // 4) Vanished over the cap → the day stays INCOMPLETE (mass deletion not hidden).
   //    7 listed objects, ratio cap 0.01 → 1 vanished already exceeds 7*0.01.
   const { clock, fake } = mkWorld();
