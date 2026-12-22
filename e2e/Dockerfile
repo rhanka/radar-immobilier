@@ -1,13 +1,12 @@
-# UIDFIX-EX1: e2e runner image. Stock node:24-bookworm-slim plus the
-# Chromium system libraries Playwright needs, baked at build time
-# because the runner container now runs as the host user (no root, so
+# UIDFIX-EX1: e2e runner image. Hardened e2e base (Node 26, bash,
+# busybox) with the Chromium system libraries Playwright needs baked
+# in (libnss3, libnspr4, libatk, libatk-bridge, at-spi2, libcups,
+# libdrm, libdbus, libxkbcommon, libxcomposite, libxdamage,
+# libxfixes, libxrandr, libgbm, pango/cairo, alsa, fonts — Wolfi
+# package names in the base-images apko.yaml), because the runner
+# container runs as the host user (no root, so
 # `playwright install --with-deps` can no longer apt-get at runtime).
 # The browser itself is still downloaded by the runner into
 # PLAYWRIGHT_BROWSERS_PATH (/tmp/ms-playwright, see
 # docker-compose.e2e.yml).
-FROM node:24-bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
-      libdbus-1-3 libxkbcommon0 libatspi2.0-0 libxcomposite1 libxdamage1 \
-      libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2 \
-    && rm -rf /var/lib/apt/lists/*
+FROM ghcr.io/rhanka/base/e2e@sha256:027b13e3a6ec676420f9e9a5d2b327b95aec50936e6fd13f23530315363f4383
