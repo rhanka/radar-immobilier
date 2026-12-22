@@ -48,7 +48,7 @@ RUN printf '{"sha":"%s"}\n' "$GIT_SHA" > ui/dist/build.json
 # `nginx -e stderr`, `daemon off;` cmd, pid/temp under /tmp, uid 65532, no
 # shell): no entrypoint script from the alpine image is needed — the conf
 # below carries no envsubst templates for it to render.
-FROM ghcr.io/rhanka/base/web@sha256:9b6202a18408c3b8bf8882fb80139f3ba41b6541d3b676fc09b800961144b8fa AS runtime
+FROM ghcr.io/rhanka/base/web@sha256:e57c04b74900e2d844742ff579429b2d0c1cc05d681d3d2ff1ccaf1c9b41df70 AS runtime
 COPY --from=build /workspace/ui/dist /usr/share/nginx/html
 COPY ui/nginx/default.conf /etc/nginx/conf.d/default.conf
 EXPOSE 8080

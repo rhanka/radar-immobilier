@@ -23,7 +23,7 @@
 # (the worker) as /usr/local/bin/obscura — exact-name copies now keep the
 # main binary and its worker sibling apart.
 
-FROM ghcr.io/rhanka/base/toolbox@sha256:513547c7ac89b681363da6859d6ea2eb04878dbe5e73ad19a28c5e8bee5e3a69 AS fetcher
+FROM ghcr.io/rhanka/base/toolbox@sha256:7bf59f11720010a2ee9a7447cc822f5b0a6d85b6cd93fd82a7f0ac193026a461 AS fetcher
 
 ARG OBSCURA_VERSION=v0.1.5
 ARG OBSCURA_ASSET=obscura-x86_64-linux.tar.gz
@@ -38,7 +38,7 @@ RUN mkdir -p /usr/local/bin \
  && find . -maxdepth 2 -type f -name obscura-worker -executable -exec cp {} /usr/local/bin/obscura-worker \; \
  && chmod +x /usr/local/bin/obscura /usr/local/bin/obscura-worker
 
-FROM ghcr.io/rhanka/base/cc@sha256:f09262d6b8dfaa7b232b47ad2b1e32d87da25dd11eea4a72b7c55141fee66842
+FROM ghcr.io/rhanka/base/cc@sha256:8b4d9eb2faa5ecb781ca13e6cfe17eb285345d2a3572b6c91775d6b1b21a1565
 
 COPY --from=fetcher /usr/local/bin/obscura /usr/bin/obscura
 COPY --from=fetcher /usr/local/bin/obscura-worker /usr/bin/obscura-worker
