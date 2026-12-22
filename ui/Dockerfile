@@ -13,7 +13,8 @@
 # The SPA is built with VITE_API_BASE_URL empty so it calls same-origin /api/*
 # (Makefile default), which nginx forwards to the api Service.
 
-FROM node:24-bookworm-slim AS build
+FROM ghcr.io/rhanka/base/node-dev@sha256:11975b72663ddc26496810c2619c41b4cdd398ec5bade50847f222264242f2dd AS build
+USER 0:0
 WORKDIR /workspace
 COPY package.json package-lock.json* tsconfig.base.json ./
 COPY packages/radar-domain/package.json packages/radar-domain/
@@ -43,7 +44,11 @@ RUN printf '{"sha":"%s"}\n' "$GIT_SHA" > ui/dist/build.json
 # Unprivileged nginx (listens on 8080, matches deploy/k8s/50-ui.yaml). The
 # baked conf is a sane default; the K8s Deployment mounts the radar-ui-nginx
 # ConfigMap over /etc/nginx/conf.d so ops can tune the proxy without a rebuild.
-FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
+# Base `web` ships the same unprivileged nginx contract (entrypoint
+# `nginx -e stderr`, `daemon off;` cmd, pid/temp under /tmp, uid 65532, no
+# shell): no entrypoint script from the alpine image is needed — the conf
+# below carries no envsubst templates for it to render.
+FROM ghcr.io/rhanka/base/web@sha256:9b6202a18408c3b8bf8882fb80139f3ba41b6541d3b676fc09b800961144b8fa AS runtime
 COPY --from=build /workspace/ui/dist /usr/share/nginx/html
 COPY ui/nginx/default.conf /etc/nginx/conf.d/default.conf
 EXPOSE 8080
