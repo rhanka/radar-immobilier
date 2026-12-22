@@ -198,6 +198,8 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  // jsdom has no scrollIntoView; SelPanel scrolls the focused entity into view.
+  HTMLElement.prototype.scrollIntoView = vi.fn();
   vi.mocked(fetchAllLots).mockClear();
   vi.mocked(loadSignauxZones).mockClear();
   vi.mocked(fetchCptaqConstraints).mockReset();
