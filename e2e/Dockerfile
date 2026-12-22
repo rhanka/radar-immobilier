@@ -10,3 +10,4 @@
 # PLAYWRIGHT_BROWSERS_PATH (/tmp/ms-playwright, see
 # docker-compose.e2e.yml).
 FROM ghcr.io/rhanka/base/e2e@sha256:027b13e3a6ec676420f9e9a5d2b327b95aec50936e6fd13f23530315363f4383
+USER 0:0
