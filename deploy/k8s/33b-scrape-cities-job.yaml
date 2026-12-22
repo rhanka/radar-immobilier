@@ -52,7 +52,7 @@ spec:
             capabilities:
               drop:
                 - ALL
-          image: ghcr.io/rhanka/radar-api:latest
+          image: ghcr.io/rhanka/radar-api-jobs:latest
           imagePullPolicy: Always
           workingDir: /workspace/api
           # __SCRAPE_CITIES__ = space-separated slugs, sed-substituted by run-job.

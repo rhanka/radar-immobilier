@@ -91,6 +91,13 @@ export interface MaterializeRefreshCorpusOptions {
   readonly manifestKey: string;
   readonly reader: Pick<ObjectReader, "get">;
   readonly extractPdf: (bytes: Uint8Array, sourceUrl: string) => Promise<string>;
+  /**
+   * Reads a scanned PDF (no text layer) through a model and returns its
+   * text with the same form-feed page separator as `extractPdf`. Called
+   * only when `extractPdf` yields no non-whitespace page; without it, a
+   * scanned PDF keeps being refused as `REFRESH_PDF_EXTRACT`.
+   */
+  readonly transcribeScannedPdf?: (bytes: Uint8Array, sourceUrl: string) => Promise<string>;
 }
 
 function parseManifest(bytes: Uint8Array): ManifestEntry[] {
@@ -158,7 +165,7 @@ function chunkDocument(doc: Omit<RefreshCorpusDocument, "chunks">): RefreshCorpu
     originalKey: doc.originalKey,
     sourceUrl: doc.sourceUrl,
     ...(doc.documentDate ? { documentDate: doc.documentDate } : {}),
-    ...(index === 0 && doc.documentDate?.status === "unknown" ? {
+    ...(index === 0 && (doc.documentDate?.status === "unknown" || doc.documentDate?.status === "ambiguous") ? {
       documentHeader: { page: 1, text: documentDateHeader(doc.pages[0]?.text ?? "") },
     } : {}),
     pages: [...new Set(chunk.pages)],
@@ -166,8 +173,21 @@ function chunkDocument(doc: Omit<RefreshCorpusDocument, "chunks">): RefreshCorpu
   }));
 }
 
+/** Stable reason code for a pre-model failure; the message stays unchanged. */
+function codedCorpusError(error: unknown, code: string): Error {
+  const base = error instanceof Error ? error : new Error(String(error));
+  const existing = (base as { code?: unknown }).code;
+  if (typeof existing === "string" && /^REFRESH_[A-Z_]+$/.test(existing)) return base;
+  return Object.assign(new Error(base.message, { cause: error }), { code });
+}
+
+async function readCorpusObject(reader: Pick<ObjectReader, "get">, key: string): Promise<Uint8Array> {
+  try { return await reader.get(key); }
+  catch (error) { throw codedCorpusError(error, "REFRESH_CORPUS_READ"); }
+}
+
 export async function materializeRefreshCorpus(options: MaterializeRefreshCorpusOptions): Promise<RefreshCorpus> {
-  const selected = parseManifest(await options.reader.get(options.manifestKey))
+  const selected = parseManifest(await readCorpusObject(options.reader, options.manifestKey))
     .filter((entry) => entry.citySlug === options.citySlug)
     .sort((a, b) => a.representationKey.localeCompare(b.representationKey));
   if (selected.length === 0) throw new Error(`No manifest inputs selected for ${options.citySlug}`);
@@ -176,18 +196,31 @@ export async function materializeRefreshCorpus(options: MaterializeRefreshCorpus
     if (!entry.representationKey.endsWith(".pdf") || entry.sidecarKey === "source-gap") {
       throw new Error(`Exact-PDF refresh requires a PDF and sidecar: ${entry.representationKey}`);
     }
-    const bytes = await options.reader.get(entry.representationKey);
+    const bytes = await readCorpusObject(options.reader, entry.representationKey);
     const digest = createHash("sha256").update(bytes).digest("hex");
-    if (digest !== entry.sha256) throw new Error(`Checksum mismatch for ${entry.representationKey}`);
-    const sidecar = JSON.parse(new TextDecoder().decode(await options.reader.get(entry.sidecarKey))) as {
+    if (digest !== entry.sha256) throw codedCorpusError(new Error(`Checksum mismatch for ${entry.representationKey}`), "REFRESH_CORPUS_READ");
+    const sidecar = JSON.parse(new TextDecoder().decode(await readCorpusObject(options.reader, entry.sidecarKey))) as {
       sourceUrl?: unknown; publishedAt?: unknown; documentDate?: unknown; fetchedAt?: unknown };
     if (typeof sidecar.sourceUrl !== "string" || !URL.canParse(sidecar.sourceUrl)) {
-      throw new Error(`Missing public source URL for ${entry.representationKey}`);
+      throw codedCorpusError(new Error(`Missing public source URL for ${entry.representationKey}`), "REFRESH_CORPUS_READ");
     }
-    const text = await options.extractPdf(bytes, sidecar.sourceUrl);
-    const pageTexts = text.split("\f");
+    let text: string;
+    try { text = await options.extractPdf(bytes, sidecar.sourceUrl); }
+    catch (error) { throw codedCorpusError(error, "REFRESH_PDF_EXTRACT"); }
+    let pageTexts = text.split("\f");
     if (pageTexts.at(-1) === "") pageTexts.pop();
-    if (!pageTexts.some((page) => page.trim())) throw new Error(`Unsupported scanned PDF ${entry.representationKey}`);
+    if (!pageTexts.some((page) => page.trim())) {
+      if (!options.transcribeScannedPdf) {
+        throw codedCorpusError(new Error(`Unsupported scanned PDF ${entry.representationKey}`), "REFRESH_PDF_EXTRACT");
+      }
+      try { text = await options.transcribeScannedPdf(bytes, sidecar.sourceUrl); }
+      catch (error) { throw codedCorpusError(error, "REFRESH_PDF_TRANSCRIBE"); }
+      pageTexts = text.split("\f");
+      if (pageTexts.at(-1) === "") pageTexts.pop();
+      if (!pageTexts.some((page) => page.trim())) {
+        throw codedCorpusError(new Error(`Scanned PDF transcription returned no text ${entry.representationKey}`), "REFRESH_PDF_TRANSCRIBE");
+      }
+    }
     let documentDate = resolveDocumentDate(sidecar);
     if (documentDate.status === "unknown") documentDate = documentDateFromPublishedAt(
       options.publishedAtByKey?.get(entry.representationKey), "manifest", "session");

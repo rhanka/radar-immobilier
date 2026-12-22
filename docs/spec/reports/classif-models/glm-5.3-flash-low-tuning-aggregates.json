@@ -1,0 +1,123 @@
+{
+  "B": {
+    "units": 252,
+    "refShown": 95,
+    "predShown": 97,
+    "trueShown": 69,
+    "misses": 26,
+    "recall": 0.7263157894736842,
+    "recallWilson95": {"low": 0.6291856625957802, "high": 0.8058544563284583},
+    "precision": 0.711340206185567,
+    "precisionWilson95": {"low": 0.6144813647096283, "high": 0.7920974420577547},
+    "detectionRecall": null,
+    "referenceActs": 191,
+    "detectedActs": 155,
+    "detectedUnits": 209,
+    "absent": 0,
+    "invalid": 43,
+    "matrix": {
+      "order": ["pertinent", "a_surveiller", "ecarte", "non_classe"],
+      "rows": [[1, 0, 0, 1], [2, 66, 2, 23], [0, 28, 110, 19], [0, 0, 0, 0]]
+    },
+    "D4": "fail",
+    "extractions": 0,
+    "unpairedExtractions": 0,
+    "sourceMissing": 0,
+    "sourceMissingShown": 0,
+    "diagnostics": {
+      "signalUnitsWithActs": 0,
+      "sameSiteDifferentStage": 0,
+      "shownMissesAtSameSiteDifferentStage": 0
+    },
+    "withAvailableSource": {
+      "units": 252,
+      "refShown": 95,
+      "predShown": 97,
+      "trueShown": 69,
+      "misses": 26,
+      "recall": 0.7263157894736842,
+      "recallWilson95": {"low": 0.6291856625957802, "high": 0.8058544563284583},
+      "precision": 0.711340206185567,
+      "precisionWilson95": {"low": 0.6144813647096283, "high": 0.7920974420577547},
+      "detectionRecall": 0.8115183246073299,
+      "referenceActs": 191,
+      "detectedActs": 155,
+      "detectedUnits": 209,
+      "absent": 0,
+      "invalid": 43,
+      "matrix": {
+        "order": ["pertinent", "a_surveiller", "ecarte", "non_classe"],
+        "rows": [[1, 0, 0, 1], [2, 66, 2, 23], [0, 28, 110, 19], [0, 0, 0, 0]]
+      },
+      "D4": "fail"
+    },
+    "onMatchedSignals": {
+      "units": 155,
+      "refShown": 65,
+      "predShown": 81,
+      "trueShown": 64,
+      "misses": 1,
+      "recall": 0.9846153846153847,
+      "recallWilson95": {"low": 0.9178671527044854, "high": 0.9972790553979766},
+      "precision": 0.7901234567901234,
+      "precisionWilson95": {"low": 0.6893461803165967, "high": 0.8646282639386685},
+      "detectionRecall": 1,
+      "referenceActs": 155,
+      "detectedActs": 155,
+      "detectedUnits": 155,
+      "absent": 0,
+      "invalid": 0,
+      "matrix": {
+        "order": ["pertinent", "a_surveiller", "ecarte", "non_classe"],
+        "rows": [[1, 0, 0, 0], [2, 61, 1, 0], [0, 17, 73, 0], [0, 0, 0, 0]]
+      },
+      "D4": "fail"
+    },
+    "byKind": {
+      "signal": {
+        "units": 191,
+        "refShown": 87,
+        "predShown": 81,
+        "trueShown": 64,
+        "misses": 23,
+        "recall": 0.735632183908046,
+        "recallWilson95": {"low": 0.6344360127240146, "high": 0.8168997598655378},
+        "precision": 0.7901234567901234,
+        "precisionWilson95": {"low": 0.6893461803165967, "high": 0.8646282639386685},
+        "detectionRecall": 0.8115183246073299,
+        "referenceActs": 191,
+        "detectedActs": 155,
+        "detectedUnits": 155,
+        "absent": 0,
+        "invalid": 36,
+        "matrix": {
+          "order": ["pertinent", "a_surveiller", "ecarte", "non_classe"],
+          "rows": [[1, 0, 0, 1], [2, 61, 1, 21], [0, 17, 73, 14], [0, 0, 0, 0]]
+        },
+        "D4": "fail"
+      },
+      "pv": {
+        "units": 61,
+        "refShown": 8,
+        "predShown": 16,
+        "trueShown": 5,
+        "misses": 3,
+        "recall": 0.625,
+        "recallWilson95": {"low": 0.30574239460262737, "high": 0.8631557141764026},
+        "precision": 0.3125,
+        "precisionWilson95": {"low": 0.14164643854782039, "high": 0.5559564416525933},
+        "detectionRecall": null,
+        "referenceActs": 0,
+        "detectedActs": 0,
+        "detectedUnits": 54,
+        "absent": 0,
+        "invalid": 7,
+        "matrix": {
+          "order": ["pertinent", "a_surveiller", "ecarte", "non_classe"],
+          "rows": [[0, 0, 0, 0], [0, 5, 1, 2], [0, 11, 37, 5], [0, 0, 0, 0]]
+        },
+        "D4": "fail"
+      }
+    }
+  }
+}

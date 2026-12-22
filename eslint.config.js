@@ -46,6 +46,37 @@ export default tseslint.config(
         console: "readonly",
         process: "readonly",
         setTimeout: "readonly",
+        clearTimeout: "readonly",
+      },
+    },
+  },
+  {
+    // Classification and benchmark tooling scripts.
+    files: ["tools/classif/**/*.mjs", "tools/classif/**/*.ts"],
+    languageOptions: {
+      globals: {
+        console: "readonly",
+        process: "readonly",
+        setTimeout: "readonly",
+        clearTimeout: "readonly",
+        Buffer: "readonly",
+        URL: "readonly",
+      },
+    },
+  },
+  {
+    // bench-v11 harness scripts: same Node runtime, wider global set
+    // (fetch, URL, Buffer, timers) declared here instead of no-undef.
+    files: ["tools/bench-v11/**/*.mjs"],
+    languageOptions: {
+      globals: {
+        Buffer: "readonly",
+        URL: "readonly",
+        clearTimeout: "readonly",
+        console: "readonly",
+        fetch: "readonly",
+        process: "readonly",
+        setTimeout: "readonly",
       },
     },
   },

@@ -10,6 +10,10 @@ else . end
         [{name:"PGDATABASE",value:$r[0].targetDb},{name:"TARGET_DB",value:$r[0].targetDb},
          {name:"POSTGRES_DB",value:$r[0].targetDb},{name:"LIVE_DB",value:($r[0].liveDb//"")}])
   else . end
+| if $step=="catalogue" and $r[0].targetDb!=null then
+    .spec.template.spec.containers[0].env |=
+      (map(select(.name!="PGDATABASE")) + [{name:"PGDATABASE",value:$r[0].targetDb}])
+  else . end
 | (.spec.template.spec.containers[],.spec.template.spec.initContainers[]?) |= (
   .terminationMessagePolicy="File"|.terminationMessagePath="/dev/termination-log"|
   if (.command[0]=="node") then
@@ -22,7 +26,7 @@ else . end
   end
 )
 | if (["ddl","data","destination","database","reset","discard","verify"]|index($step)) then
-    .spec.template.spec.containers[0].image=$r[0].release.apiImage
+    .spec.template.spec.containers[0].image=($r[0].release.jobsImage//$r[0].release.apiImage)
   else . end
 | if $step=="data" then
     .spec.template.spec.containers[0].env += [{name:"CUTOVER_EVIDENCE",value:({

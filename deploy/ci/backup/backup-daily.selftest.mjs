@@ -606,6 +606,202 @@ console.log('# runBackup — refusals and degraded paths');
   eq('…plan: no purge after an incomplete backup', readPlan(w.dir).keys.length, 0);
   noLeak('copy failure', res.logs);
 }
+
+// Incident 2026-12-20/21 (prod): CopyObject answers NotFound/404 because the
+// source object vanished between the listing and the copy (the PV refresh writes
+// to the same bucket). A 404 re-checked by a HEAD of the source is `vanished`
+// when the source is confirmed gone — counted, excluded from the inventory
+// completeness, NOT a failure; a 404 whose source still exists is retried a
+// bounded number of times (prod 2026-12-22: transient 404, source present) and
+// stays a failure only when every attempt 404s.
+console.log('# runBackup — copy 404: source vanished vs still present (incidents 2026-12-20/21, 2026-12-22)');
+const VD = '2026-09-26';
+const vInvOf = (fake) => JSON.parse(fake.text(BK, `docs-inventory/${VD}.json`));
+const VPREV = JSON.stringify({ date: '2026-09-25', status: 'complete', pgSizeBytes: 1000, docsObjects: 7,
+  latestComplete: { date: '2026-09-25', manifestKey: 'manifests/2026-09-25.json' }, firstBackupDate: '2026-09-01' });
+{
+  // 1) The source object is deleted after the listing: copy 404, HEAD 404 →
+  //    vanished, day COMPLETE (exit 0), inventory records state=vanished.
+  //    (ratio cap disabled: with 7 listed objects 1 vanished would exceed the
+  //    default 1 % ratio — the over-cap case is scenario 4 below.)
+  const { clock, fake } = mkWorld();
+  fake.seed(BK, 'manifests/latest.json', VPREV);
+  const goneKey = DOC_KEYS[5]; // archive/2019/big.pdf
+  fake.hooks.CopyObject = (input) => {
+    if (!input.Key.endsWith('big.pdf')) return undefined;
+    fake.b(DOCS).keys.delete(goneKey); // source deleted between listing and copy
+    return s3err('NoSuchKey', 404);
+  };
+  const w = makeWork(VD);
+  const res = await run(fake, clock, envFor(w.dir, { DOCS_VANISHED_MAX_RATIO: '0' }));
+  const m = res.r && res.r.manifest;
+  eq('vanished source: exit 0, status complete, docs.vanished=1, failed=0',
+    [res.code, m && m.status, m && m.docs.vanished, m && m.docs.failed, m && m.docs.vanishedOverCap], [0, 'complete', 1, 0, false]);
+  const inv = vInvOf(fake);
+  eq('…inventory counts: objects unchanged, vanished counted, backedUp + vanished = objects',
+    [inv.counts.objects, inv.counts.vanished, inv.counts.failed, inv.counts.backedUp + inv.counts.vanished === inv.counts.objects],
+    [7, 1, 0, true]);
+  eq('…inventory entry state=vanished, no backupEtag/versionId',
+    (({ state, backupEtag, versionId }) => ({ state, backupEtag, versionId }))(inv.objects.find((o) => o.key === goneKey)),
+    { state: 'vanished', backupEtag: null, versionId: null });
+  ok('…the source re-check happened (HEAD of the source key after the 404)',
+    fake.calls.some((c) => c.op === 'HeadObject' && c.input.Bucket === DOCS && c.input.Key === goneKey));
+  ok('…verdict line carries docs.vanished=1', res.logs.some((l) => l.startsWith('VERDICT OK') && l.includes('docs.vanished=1')));
+  ok('…purge plan written for a complete backup', readPlan(w.dir).backupStatus === 'complete');
+  noLeak('vanished copy', res.logs, JSON.stringify(m));
+}
+{
+  // 2a) Prod 2026-12-22: copy 404 but the source object STILL EXISTS and the
+  //     retry succeeds (transient provider answer) → copied, day COMPLETE.
+  //     Exactly one retry: the source is never counted vanished on a 404 whose
+  //     HEAD still resolves.
+  const { clock, fake } = mkWorld();
+  fake.seed(BK, 'manifests/latest.json', VPREV);
+  let attempts = 0;
+  fake.hooks.CopyObject = (input) => {
+    if (!input.Key.endsWith('x.pdf')) return undefined;
+    attempts += 1;
+    return attempts === 1 ? s3err('NoSuchKey', 404) : undefined;
+  };
+  const w = makeWork(VD);
+  const res = await run(fake, clock, envFor(w.dir));
+  const m = res.r && res.r.manifest;
+  eq('transient 404, source present, retry succeeds → complete, exit 0, one retry',
+    [res.code, m && m.status, m && m.docs.copied, m && m.docs.failed, m && m.docs.vanished, attempts], [0, 'complete', 6, 0, 0, 2]);
+  eq('…inventory state=backed-up (not failed, not vanished)',
+    vInvOf(fake).objects.find((o) => o.key.endsWith('x.pdf')).state, 'backed-up');
+  ok('…retry logged once as attempt=2/3', res.logs.filter((l) => l.includes('retrying attempt=2/3')).length === 1);
+  noLeak('transient copy 404', res.logs);
+}
+{
+  // 2) Copy 404 on EVERY attempt but the source object STILL EXISTS
+  //    (persistent provider answer): bounded retries exhaust → fail-closed,
+  //    failed, day incomplete, exit 4. Exactly DOCS_COPY_NOTFOUND_MAX_ATTEMPTS
+  //    (default 3) CopyObject calls for the key — never more, never passed.
+  const { clock, fake } = mkWorld();
+  fake.seed(BK, 'manifests/latest.json', VPREV);
+  fake.hooks.CopyObject = (input) => (input.Key.endsWith('x.pdf') ? s3err('NoSuchKey', 404) : undefined);
+  const w = makeWork(VD);
+  const res = await run(fake, clock, envFor(w.dir));
+  const m = res.r && res.r.manifest;
+  const xCopies = fake.calls.filter((c) => c.op === 'CopyObject' && c.input.Key === 'docs/' + DOC_KEYS[6]).length;
+  eq('persistent 404 with source still present → failed after 3 attempts, incomplete, exit 4',
+    [res.code, m && m.status, m && m.docs.failed, m && m.docs.vanished, xCopies], [4, 'incomplete', 1, 0, 3]);
+  eq('…inventory state=failed (not vanished)',
+    vInvOf(fake).objects.find((o) => o.key.endsWith('x.pdf')).state, 'failed');
+  noLeak('404 source present', res.logs);
+}
+{
+  // 3) Non-404 copy error → failed, incomplete, exit 4 (unchanged behaviour).
+  const { clock, fake } = mkWorld();
+  fake.seed(BK, 'manifests/latest.json', VPREV);
+  fake.hooks.CopyObject = (input) => (input.Key.endsWith('x.pdf') ? s3err('AccessDenied', 403) : undefined);
+  const w = makeWork(VD);
+  const res = await run(fake, clock, envFor(w.dir));
+  eq('non-404 error → failed, incomplete, exit 4',
+    [res.code, res.r && res.r.manifest.status, res.r && res.r.manifest.docs.failed], [4, 'incomplete', 1]);
+}
+{
+  // 3b) Copy 404 + the source HEAD re-check errors non-404 (403): the source
+  //     state is UNVERIFIED, not "still present" — fail-closed (failed) and the
+  //     log says so, with errorsLogged incremented ONCE (not twice).
+  const { clock, fake } = mkWorld();
+  fake.seed(BK, 'manifests/latest.json', VPREV);
+  fake.hooks.CopyObject = (input) => (input.Key.endsWith('x.pdf') ? s3err('NoSuchKey', 404) : undefined);
+  fake.hooks.HeadObject = (input) => (input.Bucket === DOCS && input.Key.endsWith('x.pdf') ? s3err('AccessDenied', 403) : undefined);
+  const w = makeWork(VD);
+  const res = await run(fake, clock, envFor(w.dir));
+  const m = res.r && res.r.manifest;
+  eq('404 + HEAD re-check 403 → failed (unverified), incomplete, exit 4',
+    [res.code, m && m.status, m && m.docs.failed, m && m.docs.vanished], [4, 'incomplete', 1, 0]);
+  const recheckLogs = res.logs.filter((l) => l.includes('re-check') || l.includes('copy not found'));
+  ok('…log says unverified (never "still present"), logged once',
+    recheckLogs.length === 1 && recheckLogs[0].includes('unverified') && !recheckLogs[0].includes('still present'));
+  noLeak('404 re-check 403', res.logs);
+}
+{
+  // 3c) Copy 404 + the source HEAD re-check TIMES OUT (S3RequestTimeout): the
+  //     object stays pending (timedOut), like every other request deadline —
+  //     partial, exit 0, NOT failed/incomplete.
+  const { clock, fake } = mkWorld();
+  fake.seed(BK, 'manifests/latest.json', VPREV);
+  fake.hooks.CopyObject = (input) => (input.Key.endsWith('x.pdf') ? s3err('NoSuchKey', 404) : undefined);
+  fake.hooks.HeadObject = (input) => (input.Bucket === DOCS && input.Key.endsWith('x.pdf') ? s3err('S3RequestTimeout', 0) : undefined);
+  const w = makeWork(VD);
+  const res = await run(fake, clock, envFor(w.dir, { DOCS_VANISHED_MAX_RATIO: '0' }));
+  const m = res.r && res.r.manifest;
+  eq('404 + HEAD re-check timeout → pending (timedOut), partial, exit 0',
+    [res.code, m && m.status, m && m.docs.failed, m && m.docs.pending, m && m.docs.timedOut, m && m.docs.vanished],
+    [0, 'partial', 0, 1, 1, 0]);
+  eq('…inventory state=pending (not failed, not vanished)',
+    vInvOf(fake).objects.find((o) => o.key.endsWith('x.pdf')).state, 'pending');
+  noLeak('404 re-check timeout', res.logs);
+}
+{
+  // 3d) Retry lines must NOT consume the genuine-error log quota (5): five
+  //     transient 404s that recover on retry are logged as retries, and a
+  //     later real error (AccessDenied) must still get its own error line.
+  //     Concurrency 1 makes the order deterministic: todo is sorted by key,
+  //     so the five recovered objects are copied before x.pdf is reached.
+  const { clock, fake } = mkWorld();
+  fake.seed(BK, 'manifests/latest.json', VPREV);
+  const attemptsByKey = new Map();
+  fake.hooks.CopyObject = (input) => {
+    if (input.Key.endsWith('x.pdf')) return s3err('AccessDenied', 403);
+    const n = (attemptsByKey.get(input.Key) || 0) + 1;
+    attemptsByKey.set(input.Key, n);
+    return n === 1 ? s3err('NoSuchKey', 404) : undefined;
+  };
+  const w = makeWork(VD);
+  const res = await run(fake, clock, envFor(w.dir, { COPY_CONCURRENCY: '1' }));
+  const m = res.r && res.r.manifest;
+  eq('retry quota: 5 transient 404s recovered, then AccessDenied → incomplete, exit 4, copied=5 failed=1 vanished=0',
+    [res.code, m && m.status, m && m.docs.copied, m && m.docs.failed, m && m.docs.vanished], [4, 'incomplete', 5, 1, 0]);
+  ok('…5 retry lines logged (fully spending the old shared quota of 5)',
+    res.logs.filter((l) => l.includes('retrying attempt=2/3')).length === 5);
+  ok('…AccessDenied error line still logged after the retries',
+    res.logs.filter((l) => l.includes('docs copy error AccessDenied')).length === 1);
+  noLeak('retry quota exhausted, then AccessDenied', res.logs);
+}
+{
+  // 4) Vanished over the cap → the day stays INCOMPLETE (mass deletion not hidden).
+  //    7 listed objects, ratio cap 0.01 → 1 vanished already exceeds 7*0.01.
+  const { clock, fake } = mkWorld();
+  fake.seed(BK, 'manifests/latest.json', VPREV);
+  fake.hooks.CopyObject = (input) => {
+    if (!input.Key.endsWith('big.pdf')) return undefined;
+    fake.b(DOCS).keys.delete(DOC_KEYS[5]);
+    return s3err('NoSuchKey', 404);
+  };
+  const w = makeWork(VD);
+  const res = await run(fake, clock, envFor(w.dir, { DOCS_VANISHED_MAX_RATIO: '0.01', DOCS_VANISHED_MAX_COUNT: '50' }));
+  const m = res.r && res.r.manifest;
+  eq('vanished over the ratio cap → incomplete, exit 4, vanishedOverCap recorded',
+    [res.code, m && m.status, m && m.docs.vanished, m && m.docs.vanishedOverCap], [4, 'incomplete', 1, true]);
+  // The reason must format the cap object explicitly (never "[object Object]").
+  ok('…reason names the cap with explicit count/ratio (no [object Object])',
+    /vanished.*over the cap count=50, ratio=0\.01\b/.test(m.partialReason || '') && !(m.partialReason || '').includes('[object Object]'));
+  eq('…plan: no purge after an incomplete backup', readPlan(w.dir).keys.length, 0);
+  // Same vanished count under a disabled ratio cap (0) and a high count cap → complete again.
+  // The source object is re-seeded (it was deleted during the previous run's copy).
+  fake.seed(DOCS, DOC_KEYS[5], 'doc-5-' + 'x'.repeat(45));
+  const w2 = makeWork('2026-09-27');
+  clock.t += 86400000;
+  const res2 = await run(fake, clock, envFor(w2.dir, { DOCS_VANISHED_MAX_RATIO: '0', DOCS_VANISHED_MAX_COUNT: '50' }));
+  eq('caps disabled (ratio 0) → same vanished count is complete again', [res2.code, res2.r && res2.r.manifest.status], [0, 'complete']);
+}
+{
+  // vanishedOverCap unit semantics: over EITHER cap triggers; 0 disables a cap.
+  eq('vanishedOverCap: under both caps → false', lib.vanishedOverCap(3, 1000, 50, 0.01), false);
+  eq('vanishedOverCap: over count cap → true', lib.vanishedOverCap(51, 100000, 50, 0), true);
+  eq('vanishedOverCap: over ratio cap → true', lib.vanishedOverCap(11, 1000, 0, 0.01), true);
+  eq('vanishedOverCap: both caps 0 → never over', lib.vanishedOverCap(100000, 10, 0, 0), false);
+  throwsCode('readConfig: DOCS_VANISHED_MAX_RATIO >= 1 → exit 2', () => lib.readConfig(envFor('/w', { DOCS_VANISHED_MAX_RATIO: '1' })), 2);
+  eq('readConfig: vanished caps defaults', (() => { const c = lib.readConfig(envFor('/w')); return [c.vanishedMaxCount, c.vanishedMaxRatio]; })(), [50, 0.01]);
+  eq('readConfig: copyNotFoundMaxAttempts default 3, capped at 10',
+    [lib.readConfig(envFor('/w')).copyNotFoundMaxAttempts, lib.readConfig(envFor('/w', { DOCS_COPY_NOTFOUND_MAX_ATTEMPTS: '99' })).copyNotFoundMaxAttempts], [3, 10]);
+  throwsCode('readConfig: DOCS_COPY_NOTFOUND_MAX_ATTEMPTS 0 → exit 2', () => lib.readConfig(envFor('/w', { DOCS_COPY_NOTFOUND_MAX_ATTEMPTS: '0' })), 2);
+}
 {
   const { clock, fake } = mkWorld();
   fake.hooks.ListObjectsV2 = (input) => (input.Bucket === DOCS ? s3err('AccessDenied', 403) : undefined);
@@ -887,6 +1083,36 @@ const PREV_LATEST = JSON.stringify({ date: '2026-09-25', status: 'complete', pgS
     buildMs + uploadAtFloorMs + 2 * 5000 < graceMs);
 }
 
+{
+  // Regression (prod OOM 2026-11-18, 336 830 docs): the streamed inventory
+  // writer must equal buildInventory on a small set, and at prod scale it
+  // returns counts only — no materialised objects array, no giant string.
+  const t0 = new Date('2026-09-20T00:00:00Z');
+  const small = [
+    { Key: 'b.pdf', Size: 20, ETag: '"b"', LastModified: t0 },
+    { Key: 'a.pdf', Size: 10, ETag: '"a"', LastModified: t0 },
+  ];
+  const dst = new Map([['a.pdf', { Key: 'a.pdf', Size: 10, ETag: '"a"', VersionId: 'va', LastModified: new Date('2026-09-21T00:00:00Z') }]]);
+  const args = { date: D0, createdAt: t0.toISOString(), sourceBucket: DOCS, backupBucket: BK, excludePrefixes: [], versionIds: 'list-versions', srcObjs: small, dstIndex: dst, copied: new Map(), failed: new Set() };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inv-stream-'));
+  const file = path.join(dir, 'inventory.json');
+  await lib.writeInventoryFile(file, args);
+  eq('streamed inventory == buildInventory (parsed)', JSON.parse(fs.readFileSync(file, 'utf8')), lib.buildInventory(args));
+  const N = 336830;
+  const big = Array.from({ length: N }, (_, i) => ({ Key: `raw/ville-${i % 530}/cas/document-${i}.pdf`, Size: 1000 + i, ETag: `"${md5hex(String(i))}"`, LastModified: t0 }));
+  // Simulated destination listing, same shape as listLatestVersions output.
+  const bigDst = new Map(big.map((o) => [o.Key, { ...o, VersionId: `v${o.Size}`, LastModified: new Date('2026-09-21T00:00:00Z') }]));
+  const mem = () => { const m = process.memoryUsage(); return { heap: Math.round(m.heapUsed / 1048576), rss: Math.round(m.rss / 1048576) }; };
+  const afterListings = mem();
+  const bigCounts = await lib.writeInventoryFile(path.join(dir, 'big.json'), { ...args, srcObjs: big, dstIndex: bigDst });
+  const afterWrite = mem();
+  console.log(`  # memory at prod scale (${N} docs, both listings + sort + streamed write): heapUsed ${afterListings.heap} -> ${afterWrite.heap} MiB, rss ${afterListings.rss} -> ${afterWrite.rss} MiB`);
+  ok('memory margin at prod scale: heap after streamed write stays under 512 MiB', afterWrite.heap < 512);
+  eq('streamed inventory at prod scale: counts only, all backed-up', [bigCounts.objects, bigCounts.backedUp, Array.isArray(bigCounts.objects)], [N, N, false]);
+  ok('streamed inventory file is complete JSON at prod scale', JSON.parse(fs.readFileSync(path.join(dir, 'big.json'), 'utf8')).counts.objects === N);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
 // ═════════════════════════════════════════════════════════════════════════════
 console.log('# static wiring checks');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -952,7 +1178,8 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   ok('no python in any active line of the backup bundle', !/python|\.py\b/i.test(active(cj) + active(read('deploy/ci/backup/backup-daily.cjs'))));
   const cfgKeys = ['S3_ENDPOINT', 'S3_REGION', 'S3_ACCESS_KEY', 'S3_SECRET_KEY', 'BACKUP_BUCKET', 'SOURCE_DOCS_BUCKET', 'EXPECTED_BACKUP_BUCKET',
     'EXPECTED_SOURCE_DOCS_BUCKET', 'WORK_DIR', 'PUBLIC_HEALTH_URL', 'DRIZZLE_JOURNAL', 'COPY_CONCURRENCY', 'DOCS_COPY_BUDGET_SECONDS',
-    'MIN_DUMP_BYTES', 'MIN_DUMP_RATIO', 'MIN_DOCS_RATIO', 'RETENTION_DAILY_DAYS', 'RETENTION_WEEKLY_WEEKS', 'RETENTION_MONTHLY_MONTHS', 'RETENTION_MIN_KEEP',
+    'MIN_DUMP_BYTES', 'MIN_DUMP_RATIO', 'MIN_DOCS_RATIO', 'DOCS_VANISHED_MAX_COUNT', 'DOCS_VANISHED_MAX_RATIO', 'DOCS_COPY_NOTFOUND_MAX_ATTEMPTS',
+    'RETENTION_DAILY_DAYS', 'RETENTION_WEEKLY_WEEKS', 'RETENTION_MONTHLY_MONTHS', 'RETENTION_MIN_KEEP',
     'S3_CONNECT_TIMEOUT_MS', 'S3_REQUEST_TIMEOUT_MS', 'S3_META_TIMEOUT_MS', 'S3_MIN_THROUGHPUT_BYTES_PER_SEC', 'TERMINATION_GRACE_SECONDS'];
   ok('every runtime knob is set explicitly in the CronJob', cfgKeys.every((k) => cj.includes(`name: ${k},`)));
   const fj = read('deploy/ci/backup/cronjob-backup-freshness.yaml');

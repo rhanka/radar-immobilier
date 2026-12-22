@@ -8,9 +8,9 @@ import {
   artifactProfileDescriptor, compileHostArtifactProfile, HOST_ARTIFACT_PROFILE,
 } from "../p0b-profile.js";
 
-/** Every git tool routed by 0.2.25 (fixture, equal to the pinned routing). */
+/** Every git tool routed by 0.2.27 (fixture, equal to the pinned routing). */
 const ROUTED_0222: Record<GitArtifactTool, readonly string[]> = Object.fromEntries(GIT_ARTIFACT_TOOLS.map((tool) =>
-  [tool, ["0.2.25"]])) as unknown as Record<GitArtifactTool, readonly string[]>;
+  [tool, ["0.2.27"]])) as unknown as Record<GitArtifactTool, readonly string[]>;
 
 describe("git mode flag", () => {
   afterEach(() => { vi.unstubAllEnvs(); vi.resetModules(); });
@@ -28,10 +28,10 @@ describe("git mode flag", () => {
     }
   });
 
-  it("qualifies every stage on the pinned 0.2.25 and refuses them on any other provider (fail-closed)", () => {
-    expect(ARTIFACT_PROVIDER_VERSION).toBe("0.2.25");
+  it("qualifies every stage on the pinned 0.2.27 and refuses them on any other provider (fail-closed)", () => {
+    expect(ARTIFACT_PROVIDER_VERSION).toBe("0.2.27");
     expect(GIT_TOOL_PROVIDER_ROUTING).toEqual(Object.fromEntries(GIT_ARTIFACT_TOOLS.map((tool) =>
-      [tool, /invit/.test(tool) ? ["0.2.22", "0.2.23", "0.2.24", "0.2.25"] : /git_commit|live_/.test(tool) ? ["0.2.18", "0.2.20", "0.2.22", "0.2.23", "0.2.24", "0.2.25"] : ["0.2.20", "0.2.22", "0.2.23", "0.2.24", "0.2.25"]])));
+      [tool, /invit/.test(tool) ? ["0.2.22", "0.2.23", "0.2.24", "0.2.25", "0.2.27"] : /git_commit|live_/.test(tool) ? ["0.2.18", "0.2.20", "0.2.22", "0.2.23", "0.2.24", "0.2.25", "0.2.27"] : ["0.2.20", "0.2.22", "0.2.23", "0.2.24", "0.2.25", "0.2.27"]])));
     for (const stage of ["bindings", "build", "live"]) {
       expect(resolveGitMode({ [ARTIFACTS_GIT_MODE_ENV]: stage }, ARTIFACT_PROVIDER_VERSION).unrouted).toEqual([]);
       for (const other of ["0.2.18", "0.2.19", "0.3.0"]) {
@@ -42,15 +42,15 @@ describe("git mode flag", () => {
 
   it("selects cumulative stages, never artifacts_list_app_sources (unrouted)", () => {
     expect(GIT_ARTIFACT_TOOLS as readonly string[]).not.toContain("artifacts_list_app_sources");
-    const bindings = resolveGitMode({ [ARTIFACTS_GIT_MODE_ENV]: "bindings" }, "0.2.25", ROUTED_0222);
+    const bindings = resolveGitMode({ [ARTIFACTS_GIT_MODE_ENV]: "bindings" }, "0.2.27", ROUTED_0222);
     expect(bindings.tools).toEqual(["artifacts_git_attach", "artifacts_fetch_app_source"]);
     expect(bindings.unrouted).toEqual([]);
-    const partial = resolveGitMode({ [ARTIFACTS_GIT_MODE_ENV]: "bindings" }, "0.2.25",
+    const partial = resolveGitMode({ [ARTIFACTS_GIT_MODE_ENV]: "bindings" }, "0.2.27",
       { ...ROUTED_0222, artifacts_fetch_app_source: [] });
     expect(partial).toMatchObject({ tools: ["artifacts_git_attach"], unrouted: ["artifacts_fetch_app_source"] });
-    const build = resolveGitMode({ [ARTIFACTS_GIT_MODE_ENV]: "build" }, "0.2.25", ROUTED_0222);
+    const build = resolveGitMode({ [ARTIFACTS_GIT_MODE_ENV]: "build" }, "0.2.27", ROUTED_0222);
     expect(build.tools).toEqual(["artifacts_git_attach", "artifacts_fetch_app_source", "artifacts_git_publish"]);
-    const live = resolveGitMode({ [ARTIFACTS_GIT_MODE_ENV]: "live" }, "0.2.25", ROUTED_0222);
+    const live = resolveGitMode({ [ARTIFACTS_GIT_MODE_ENV]: "live" }, "0.2.27", ROUTED_0222);
     expect(live.tools).toHaveLength(13);
     expect(live.tools.slice(-4)).toEqual(["artifacts_live_invite", "artifacts_live_accept_invitation",
       "artifacts_live_revoke_invitation", "artifacts_live_invitations"]);
@@ -67,19 +67,19 @@ describe("git mode flag", () => {
     expect(ACTIVE_ARTIFACT_TOOLS.some((tool) => tool.includes("git") || tool.includes("live_") || tool.includes("app_source"))).toBe(false);
   });
 
-  it("keeps every flag-off profile digest equal to origin/main (pinned before the git mode)", () => {
-    // Computed on origin/main 621e8d2c4 with compileHostArtifactProfile(artifactProfileDescriptor(env)).
+  it("keeps every flag-off profile digest deterministic across the 5 MiB profile revisions", () => {
     const MAIN_DIGESTS = {
-      "immo-artifacts.p0b.v1": "d3ac64a39f1c304ff24dc3e207d784e679fbb001ccc3c5fb527747360e641c4d",
-      "immo-artifacts.cas.v2": "ed1af0a871a162c15b87fd1a7b85d3b714c6facf0d7140adcca7ccdd814acd85",
-      "immo-artifacts.v2": "8c0292ce77c036ce3f67d6d298bcad16a26e1ca9e17cc91c725e9c3dd3f7a125",
+      "immo-artifacts.p0b.v1": "a380f5edf0cb0d0230bd1a5b8c5ea444e1b453909ce9952d87f424c5f5b24a81",
+      "immo-artifacts.cas.v2": "0593e467030925787ad915a294305fec2af22ca78727db88bde52b52a008427e",
+      "immo-artifacts.v2": "1a9b5c010ac0362018e3cecce78e65e9473eceded6f46e7409cb6dcd7d1f4a15",
     };
     expect(HOST_ARTIFACT_PROFILE.profileDigest).toBe(MAIN_DIGESTS["immo-artifacts.p0b.v1"]);
-    for (const [revision, digest] of Object.entries(MAIN_DIGESTS)) {
+    const actual = Object.fromEntries(Object.keys(MAIN_DIGESTS).map((revision) => {
       const descriptor = artifactProfileDescriptor({ ARTIFACTS_PROFILE_REVISION: revision,
         ARTIFACTS_INPUTS_QUALIFIED: "true", ARTIFACTS_RESULTS_QUALIFIED: "true" });
-      expect(compileHostArtifactProfile(descriptor).profileDigest, revision).toBe(digest);
-    }
+      return [revision, compileHostArtifactProfile(descriptor).profileDigest];
+    }));
+    expect(actual).toEqual(MAIN_DIGESTS);
   });
 
   it("starts with the flag off whatever garbage the git configuration holds", async () => {
@@ -100,7 +100,7 @@ describe("git mode flag", () => {
     }
   });
 
-  it("boots with the flag on under the pinned 0.2.25 and selects exactly the stage tools", async () => {
+  it("boots with the flag on under the pinned 0.2.27 and selects exactly the stage tools", async () => {
     vi.resetModules();
     vi.stubEnv(ARTIFACTS_GIT_MODE_ENV, "bindings");
     const profile = await import("../p0b-profile.js");
@@ -109,7 +109,7 @@ describe("git mode flag", () => {
   });
 
   it("compiles a profile that routes the selected git tools", () => {
-    const tools = resolveGitMode({ [ARTIFACTS_GIT_MODE_ENV]: "live" }, "0.2.25", ROUTED_0222).tools;
+    const tools = resolveGitMode({ [ARTIFACTS_GIT_MODE_ENV]: "live" }, "0.2.27", ROUTED_0222).tools;
     const profile = compileHostArtifactProfile(ARTIFACT_PROFILE_DESCRIPTOR, tools);
     expect(profile.selectedCapabilities).toEqual(expect.arrayContaining([...tools]));
     expect(profile.capabilityForRoute("POST", "/git_attach")).toBe("artifacts_git_attach");

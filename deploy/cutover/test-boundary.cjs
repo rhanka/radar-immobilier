@@ -24,14 +24,18 @@ const key = kind => ({ configmap: 'ConfigMap', configmaps: 'ConfigMap', deployme
   ingress: 'Ingress', ingresses: 'Ingress', endpoints: 'Endpoints', replicasets: 'ReplicaSet', networkpolicy: 'NetworkPolicy', secret: 'Secret' })[kind];
 const find = (kind, name) => s.objects.find(o => o.kind === key(kind) && o.metadata.name === name);
 const value = flag => args[args.indexOf(flag) + 1];
+// Pin of the synthetic backup: docs, recon and restore verdicts carry it (coherence gate).
+const pin = () => ({ date: '2026-10-29', manifestSha256: 'd'.repeat(64), pgSha256: 'e'.repeat(64), ...s.pinOverride });
 const jobVerdict = (step, job) => ['database', 'destination', 'reset', 'discard', 'verify'].includes(step)
   ? { ok: true, database: job.spec.template.spec.containers[0].env.find(e => e.name === 'POSTGRES_DB')?.value
     || Buffer.from(find('secret', 'radar-db-credentials').data.POSTGRES_DB, 'base64').toString(), migrations: 25 }
   : step === 'resolve' ? { ok: true, date: '2026-10-29', backupId: 'latest', ageHours: 1,
     dumpStartedAt: '2026-10-29T01:00:00Z', migrations: 25,
     manifestSha256: 'd'.repeat(64), pgSha256: 'e'.repeat(64), pgSizeBytes: 1024, ...s.pinOverride } :
-  (step === 'docs' || step === 'recon') && s.inventoryAnomalies ? { ok: true,
-    inventoryAnomalies: s.inventoryAnomalies, inventoryAnomalyCount: s.inventoryAnomalies.length, inventoryAnomaliesTruncated: false } : step === 'data' ?
+  (step === 'docs' || step === 'recon') ? { ok: true, date: pin().date, manifestSha256: pin().manifestSha256, missing: 0, sizeMismatch: 0,
+    copyErrors: 0, deleteErrors: 0, mirrorExtra: s.mirrorExtra ?? 0, mirrorAnomalies: s.mirrorAnomalies ?? 0, ...(s.inventoryAnomalies ? {
+    inventoryAnomalies: s.inventoryAnomalies, inventoryAnomalyCount: s.inventoryAnomalies.length, inventoryAnomaliesTruncated: false } : {}) } :
+  step === 'restore' ? { ok: true, date: pin().date, pgSha256: pin().pgSha256, pgSizeBytes: 1024 } : step === 'data' ?
   { ok: true, status: 'open-success', epoch: 'scoped', sealedUnresolved: 0, maintenanceBarrier: false } : { ok: true };
 // RBAC access log: every API access the controller performs, as {verb, resource, group, name}.
 const RESOURCES = { configmap: ['configmaps', ''], configmaps: ['configmaps', ''], secret: ['secrets', ''], service: ['services', ''],
@@ -110,6 +114,12 @@ if (tool === 'curl') {
   if (route === '/') { type = 'text/html'; body = '<html></html>'; }
   if (route === '/build.json') body = { sha: s.release.uiServedSha };
   if (route === '/health') body = { sha: s.release.apiServedSha, db: { ok: true }, objectStore: { ok: true } };
+  // A served snapshot (s.deployed) answers while its own digest still runs on that Deployment.
+  const runs = (name, image) => s.objects.some(o => o.kind === 'Deployment' && o.metadata.name === name
+    && o.spec.template.spec.containers.some(c => c.image === image));
+  const prepared = new URL(url).port === '18849';
+  if (s.deployed && !prepared && route === '/build.json' && runs('radar-ui', s.deployed.uiImage)) body.sha = s.deployed.uiServedSha;
+  if (s.deployed && !prepared && route === '/health' && runs('radar-api', s.deployed.apiImage)) body.sha = s.deployed.apiServedSha;
   if (route === '/api/v1/workspaces' || route === '/mcp') { code = 401; headers = 'WWW-Authenticate: Bearer realm="radar"\r\n'; }
   if (route.includes('well-known')) body = { resource: `${s.url}/mcp` };
   if (s.badSha && route === '/build.json') body.sha = 'stale';
@@ -124,7 +134,9 @@ if (tool === 'curl') {
 }
 if (args[0] === 'config') { out(s.server || 'https://hlhedx.c1.bhs5.k8s.ovh.net'); process.exit(); }
 if (args[0] === 'port-forward') {
-  out(`Forwarding from 127.0.0.1:${args.includes('service/radar-ui') ? 18080 : 18848} -> service\n`);
+  // The prepared API gets its own port: it always serves the release under test.
+  const port = args.includes('service/radar-ui') ? 18080 : args.includes('deployment/radar-api-prepared') ? 18849 : 18848;
+  out(`Forwarding from 127.0.0.1:${port} -> service\n`);
   setInterval(() => {}, 1000); return;
 }
 if (args[0] === 'rollout') process.exit(s.missingMcp && args.includes('deployment/radar-immo-mcp') ? 1 : 0);

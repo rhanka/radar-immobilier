@@ -1,11 +1,24 @@
 SHELL := /bin/bash
 
+ifneq ($(SKIP_DOTENV),1)
 -include .env
+endif
 -include deploy/ci/object-storage-prod.mk
+-include tools/classif/classif.mk
 
 # ── Environment / project ─────────────────────────────────────────────
 ENV ?= dev
 export COMPOSE_PROJECT_NAME ?= radar-$(ENV)
+
+# UIDFIX-EX1: run bind-mount writer services as the host user so
+# container outputs stay host-owned (no sudo cleanup). Compose
+# interpolates UID/GID (docker-compose.dev/.test/.e2e.yml).
+# `?=` respects a caller-provided UID/GID (Sentropic PRs #973/#987
+# pattern). Raw `docker run` writers live in standalone scripts that
+# never include this Makefile, so they pass `--user "$(id -u):$(id -g)"
+# -e HOME=/tmp` literally at their call sites; no shared variable here.
+export UID ?= $(shell id -u)
+export GID ?= $(shell id -g)
 
 DOCKER_COMPOSE        ?= docker compose
 COMPOSE_FILES_BASE    := -f docker-compose.yml
@@ -33,7 +46,9 @@ export API_VERSION ?= dev
 export UI_VERSION  ?= dev
 export E2E_VERSION ?= dev
 export REGISTRY ?= ghcr.io/rhanka
-export API_IMAGE ?= $(REGISTRY)/radar-api
+# Local compose builds the api `jobs` target (docker-compose.e2e.yml), so the
+# local push below targets radar-api-jobs; radar-api (`service`) is CI-only.
+export API_IMAGE ?= $(REGISTRY)/radar-api-jobs
 export UI_IMAGE ?= $(REGISTRY)/radar-ui
 
 # ── Kubernetes (radar as a sentropic app) ─────────────────────────────
@@ -69,7 +84,7 @@ help: ## Show this help
 # ─────────────────────────────────────────────────────────────────────
 
 .PHONY: dev
-dev: ## Start the dev stack (api + postgres + minio + obscura + maildev + ui-dev)
+dev: chown-dev-node-modules ## Start the dev stack (api + postgres + minio + obscura + maildev + ui-dev)
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_DEV) up -d --build
 	@$(MAKE) s3-init ENV=$(ENV)
 
@@ -80,6 +95,13 @@ down: ## Stop and remove the current compose stack
 .PHONY: clean
 clean: ## Stop the stack and remove volumes for the current ENV
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_DEV) down -v
+# Test stacks (ENV=test-*) declare their node_modules volumes only in
+# docker-compose.test.yml, so a dev-files-only `down -v` leaks them.
+# For test ENVs, also run the test-files `down -v` so both volume sets
+# are removed. Other ENVs keep the single dev-files `down -v` unchanged.
+ifneq (,$(filter test-%,$(ENV)))
+	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) down -v
+endif
 
 .PHONY: ps
 ps: ## Show services of the current ENV
@@ -114,12 +136,36 @@ exec-%: ## Exec arbitrary CMD="..." inside a service container
 # started (used for build-time gates: install / typecheck / lint / build).
 COMPOSE_RUN_API_NODEPS := $(DOCKER_COMPOSE) $(COMPOSE_FILES_DEV) run --rm --no-deps -T api
 
+# UIDFIX-EX1: fresh named node_modules volumes are root-owned; hand them
+# to the host user once (one-off root run) before the UID-mapped api
+# service installs into them. Fast path: skip when already host-owned.
+# The host-side mkdir -p runs first so Docker does not create the
+# bind-mount points as root-owned empty stubs in the workspace.
+# The test one-off also removes the bind-mount node_modules trees
+# (ui/, packages/*/) as root: `npm ci` recreates them as the host
+# user, and a tree left by another stack or user must never block
+# the clean with EACCES (observed on CI, Quality gates step Test).
+# Blast radius (F5): that rm -rf runs on every `make test*` and
+# deletes host-bind trees outside the test stack's own volumes.
+.PHONY: chown-test-node-modules
+chown-test-node-modules: ## Hand test named node_modules volumes to the host user
+	@mkdir -p node_modules api/node_modules
+	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) build api
+	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) run --rm --no-deps -T -u 0:0 --entrypoint sh api -c '[ "$$(stat -c %u /workspace/node_modules)" = "$(UID)" ] || chown -R $(UID):$(GID) /workspace/node_modules /workspace/api/node_modules; rm -rf /workspace/ui/node_modules /workspace/packages/*/node_modules'
+
+.PHONY: chown-dev-node-modules
+chown-dev-node-modules: ## Hand dev named node_modules volumes to the host user
+	@mkdir -p node_modules api/node_modules ui/node_modules
+	$(DOCKER_COMPOSE) $(COMPOSE_FILES_DEV) build api
+	$(DOCKER_COMPOSE) $(COMPOSE_FILES_DEV) run --rm --no-deps -T -u 0:0 --entrypoint sh api -c '[ "$$(stat -c %u /workspace/node_modules)" = "$(UID)" ] || chown -R $(UID):$(GID) /workspace/node_modules /workspace/api/node_modules'
+	$(DOCKER_COMPOSE) $(COMPOSE_FILES_DEV) run --rm --no-deps -T -u 0:0 --entrypoint sh ui -c '[ "$$(stat -c %u /workspace/ui/node_modules)" = "$(UID)" ] || chown -R $(UID):$(GID) /workspace/ui/node_modules'
+
 .PHONY: typecheck
-typecheck: ## TypeScript typecheck across the workspace
+typecheck: chown-dev-node-modules ## TypeScript typecheck across the workspace
 	$(COMPOSE_RUN_API_NODEPS) npm run typecheck --workspaces --if-present
 
 .PHONY: lint
-lint: ## Lint across the workspace (ESLint flat config)
+lint: chown-dev-node-modules ## Lint across the workspace (ESLint flat config)
 	$(COMPOSE_RUN_API_NODEPS) npx eslint .
 
 .PHONY: audit
@@ -127,11 +173,11 @@ audit: ## Run npm audit gate (fails on critical or high vulnerabilities)
 	npm audit --audit-level=critical
 
 .PHONY: audit-security
-audit-security: ## Run HIGH/CRITICAL audit gate with expiring register exceptions
+audit-security: chown-dev-node-modules ## Run HIGH/CRITICAL audit gate with expiring register exceptions
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_DEV) run --rm --no-deps -T --entrypoint node api tools/security/audit-gate.mjs
 
 .PHONY: test-audit-security
-test-audit-security: ## Test audit matching and expiry without network access
+test-audit-security: chown-dev-node-modules ## Test audit matching and expiry without network access
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_DEV) run --rm --no-deps -T --entrypoint node api --test --test-concurrency=1 tools/security/*.test.mjs
 
 .PHONY: format
@@ -139,12 +185,12 @@ format: ## Auto-format (prettier / dprint, defined later)
 	@echo "[format] no formatter wired yet — placeholder for a later branch"
 
 .PHONY: build
-build: ## Build all workspaces
+build: chown-dev-node-modules ## Build all workspaces
 	$(COMPOSE_RUN_API_NODEPS) npm run build --workspace=api
 	$(COMPOSE_RUN_API_NODEPS) npm run build --workspace=ui
 
 .PHONY: build-ui-artifact
-build-ui-artifact: ## Build the UI for artifact publication (named reader-op transport, relay basemap, /__app API base)
+build-ui-artifact: chown-dev-node-modules ## Build the UI for artifact publication (named reader-op transport, relay basemap, /__app API base)
 	# NOTE: the artifact variables live in ONE place, the root `build:artifact`
 	# script named by sentropic.artifact.json (G0 v3 §4.1), which every
 	# executor (caller, CI, sandbox) runs. `make build` is untouched.
@@ -162,7 +208,10 @@ smoke-ui-bundle: ## Fail if the production UI bundle embeds Svelte's server runt
 
 .PHONY: smoke-ui-image-bundle
 smoke-ui-image-bundle: ## Fail if the built UI image embeds Svelte's server runtime
-	docker run --rm radar-immobilier-ui:$(UI_VERSION) sh -c 'test -d /usr/share/nginx/html/assets || { echo "[smoke-ui-image-bundle] /usr/share/nginx/html/assets missing"; exit 1; }; if grep -R -E "lifecycle_function_unavailable|mount\(\.\.\.\) is not available on the server|src/internal/server/render-context|node:async_hooks" /usr/share/nginx/html/assets >/tmp/radar-ui-image-bundle-smoke.txt; then echo "[smoke-ui-image-bundle] server-only Svelte runtime found in browser image"; cat /tmp/radar-ui-image-bundle-smoke.txt; exit 1; fi; echo "[smoke-ui-image-bundle] browser image does not contain Svelte server runtime"'
+	@scratch=$$(mktemp -d); cid=$$(docker create radar-immobilier-ui:$(UI_VERSION)); trap "rm -rf $$scratch; docker rm -f $$cid >/dev/null 2>&1" EXIT; \
+	docker cp $$cid:/usr/share/nginx/html/assets $$scratch/assets 2>/dev/null || { echo "[smoke-ui-image-bundle] /usr/share/nginx/html/assets missing"; exit 1; }; \
+	if grep -R -E "lifecycle_function_unavailable|mount\(\.\.\.\) is not available on the server|src/internal/server/render-context|node:async_hooks" $$scratch/assets >$$scratch/smoke.txt; then echo "[smoke-ui-image-bundle] server-only Svelte runtime found in browser image"; cat $$scratch/smoke.txt; exit 1; fi; \
+	echo "[smoke-ui-image-bundle] browser image does not contain Svelte server runtime"
 
 .PHONY: smoke-ui-mjs-mime
 smoke-ui-mjs-mime: ## Fail if nginx serves the pdf.js worker (.mjs) with a non-JS MIME
@@ -171,13 +220,15 @@ smoke-ui-mjs-mime: ## Fail if nginx serves the pdf.js worker (.mjs) with a non-J
 	@# whose Content-Type is not a JavaScript MIME (octet-stream) → loadError → the
 	@# "preuve non rendue" fallback. nginx 1.27's stock mime.types maps .js but NOT
 	@# .mjs, so the radar-ui nginx conf MUST map .mjs explicitly. Boot the built
-	@# image and assert the worker is served as a JavaScript MIME.
+	@# image and assert the worker is served as a JavaScript MIME. The asset
+	@# fallback copies files host-side (`docker cp`): the hardened `web`
+	@# runtime base has no shell to `docker exec` into.
 	@set -e; \
 	  cid=$$(docker run -d -p 18093:8080 radar-immobilier-ui:$(UI_VERSION)); \
 	  trap "docker rm -f $$cid >/dev/null 2>&1" EXIT; \
 	  for i in $$(seq 1 30); do curl -sf -o /dev/null http://localhost:18093/ 2>/dev/null && break; sleep 0.3; done; \
 	  mjs=$$(curl -s http://localhost:18093/ | grep -oE '/assets/[A-Za-z0-9_.-]+\.mjs' | head -1); \
-	  if [ -z "$$mjs" ]; then mjs=$$(docker exec $$cid sh -c 'ls /usr/share/nginx/html/assets/*.mjs 2>/dev/null | head -1 | sed s#/usr/share/nginx/html##'); fi; \
+	  if [ -z "$$mjs" ]; then scratch=$$(mktemp -d); docker cp $$cid:/usr/share/nginx/html/assets $$scratch/assets >/dev/null 2>&1; name=$$(ls $$scratch/assets/*.mjs 2>/dev/null | head -1 | xargs -r basename); rm -rf $$scratch; { test -n "$$name" && mjs=/assets/$$name; } || true; fi; \
 	  test -n "$$mjs" || { echo "[smoke-ui-mjs-mime] no .mjs asset found in image"; exit 1; }; \
 	  ct=$$(curl -s -o /dev/null -w '%{content_type}' "http://localhost:18093$$mjs"); \
 	  echo "[smoke-ui-mjs-mime] $$mjs -> $$ct"; \
@@ -192,35 +243,41 @@ smoke-ui-mjs-mime: ## Fail if nginx serves the pdf.js worker (.mjs) with a non-J
 
 # The test stack uses its own node_modules volumes (isolated from dev), so
 # it installs deps itself via `npm ci` before migrating and running tests.
+# Vitest pool, forwarded as `--pool=$(VITEST_POOL)` by test/test-api/test-ui.
+# Default `forks` keeps the historical behaviour unchanged. Kiri's
+# container runtime refuses kill() between processes of a container, so
+# the forks pool crashes at teardown there (kill EACCES); on kiri run
+# `make test VITEST_POOL=threads ENV=test-...` instead.
+VITEST_POOL ?= forks
 .PHONY: test
-test: ## Run unit + integration tests (boots postgres + minio)
+test: chown-test-node-modules ## Run unit + integration tests (boots postgres + minio)
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) up -d postgres minio
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) run --rm -T api sh -c "\
 	  npm ci && \
 	  npm run db:migrate --workspace=api && \
-	  npm run test --workspaces --if-present"
+	  npm run test --workspaces --if-present -- --pool=$(VITEST_POOL)"
 
 .PHONY: test-api
-test-api: ## Run API tests (SCOPE=<file> for scoped runs)
+test-api: chown-test-node-modules ## Run API tests (SCOPE=<file> for scoped runs)
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) up -d postgres minio
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) run --rm -T api sh -c "\
 	  npm ci && \
 	  npm run db:migrate --workspace=api && \
-	  npm run test --workspace=api $(if $(SCOPE),-- $(SCOPE),)"
+	  npm run test --workspace=api -- --pool=$(VITEST_POOL) $(SCOPE)"
 
 .PHONY: test-ui
-test-ui: ## Run UI unit tests (SCOPE=<file> for scoped runs)
-	$(COMPOSE_RUN_API_NODEPS) npm run test --workspace=ui $(if $(SCOPE),-- $(SCOPE),)
+test-ui: chown-dev-node-modules ## Run UI unit tests (SCOPE=<file> for scoped runs)
+	$(COMPOSE_RUN_API_NODEPS) npm run test --workspace=ui -- --pool=$(VITEST_POOL) $(SCOPE)
 
 .PHONY: test-immo-mcp
-test-immo-mcp: ## Run isolated MCP tests (SCOPE=<file>, excludes service E2E)
+test-immo-mcp: chown-test-node-modules ## Run isolated MCP tests (SCOPE=<file>, excludes service E2E)
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) run --rm --no-deps -T api sh -c "\
 	  npm ci && \
 	  npm run test --workspace=packages/immo-mcp -- --exclude '**/*.e2e.test.ts' $(SCOPE)"
 
 .PHONY: test-e2e
 test-e2e: ## Real-stack Playwright suite on production images (ENV=test-* only, always down -v)
-	ENV=$(ENV) bash tools/make/e2e-real.sh
+	ENV=$(ENV) E2E_SPEC="$(E2E_SPEC)" bash tools/make/e2e-real.sh
 
 .PHONY: test-e2e-down
 test-e2e-down: ## Tear down the real-stack e2e compose project of ENV (down -v)
@@ -240,14 +297,18 @@ db-init: ## Bring up postgres and apply migrations
 	@$(MAKE) db-migrate ENV=$(ENV)
 
 .PHONY: db-generate
-db-generate: ## Generate a Drizzle migration from the schema
+db-generate: chown-dev-node-modules ## Generate a Drizzle migration from the schema
 	$(COMPOSE_RUN_API_NODEPS) npm run db:generate --workspace=api
 
 .PHONY: db-migrate
-db-migrate: ## Run Drizzle migrations against the running postgres
+db-migrate: chown-dev-node-modules ## Run Drizzle migrations against the running postgres
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_DEV) run --rm -T api npm run db:migrate --workspace=api
 
 .PHONY: db-backup
+.PHONY: db-backfill-signal-metadata
+db-backfill-signal-metadata: chown-dev-node-modules ## Idempotently rebuild fine signal metadata under city locks
+	$(COMPOSE_RUN_API_NODEPS) npx tsx api/src/db/scripts/backfill-signal-metadata.ts
+
 db-backup: ## pg_dump backup
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_DEV) exec -T postgres \
 	  pg_dump -U $(POSTGRES_USER) $(POSTGRES_DB) > backups/$(ENV)-$(shell date +%Y%m%d-%H%M%S).sql
@@ -280,22 +341,22 @@ db-status: ## Check DB readiness
 # ─────────────────────────────────────────────────────────────────────
 
 .PHONY: admission-keygen
-admission-keygen: ## Print a fresh Ed25519 admission keypair JSON (owner stores it; nothing is created)
+admission-keygen: chown-test-node-modules ## Print a fresh Ed25519 admission keypair JSON (owner stores it; nothing is created)
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) run --rm --no-deps -T api sh -c "npm ci --silent && npm run --silent admission:keygen --workspace=api"
 
 .PHONY: admission-snapshot
-admission-snapshot: ## Emit a signed FULL admission snapshot from the DB (prod emitter, prints envelope JSON)
+admission-snapshot: chown-test-node-modules ## Emit a signed FULL admission snapshot from the DB (prod emitter, prints envelope JSON)
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) up -d postgres
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) run --rm -T -e ADMISSION_SIGNING_KEY api sh -c "npm ci --silent && npm run --silent admission:snapshot --workspace=api"
 
 .PHONY: admission-ingest
-admission-ingest: ## Apply a signed admission envelope file (preprod ingest, FILE=<envelope.json>)
+admission-ingest: chown-test-node-modules ## Apply a signed admission envelope file (preprod ingest, FILE=<envelope.json>)
 	@test -n "$(FILE)" || (echo "Pass FILE=<envelope.json> (repo-relative, visible in the container)"; exit 1)
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) up -d postgres
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) run --rm -T -e ADMISSION_SYNC_ENABLED -e ADMISSION_PROD_PUBLIC_KEYS api sh -c "npm ci --silent && npm run --silent db:migrate --workspace=api && npm run --silent admission:ingest --workspace=api -- --file /workspace/$(FILE)"
 
 .PHONY: admission-verify
-admission-verify: ## Offline signature check of an envelope file (FILE=<envelope.json>, no DB writes)
+admission-verify: chown-test-node-modules ## Offline signature check of an envelope file (FILE=<envelope.json>, no DB writes)
 	@test -n "$(FILE)" || (echo "Pass FILE=<envelope.json>"; exit 1)
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_TEST) run --rm --no-deps -T -e ADMISSION_PROD_PUBLIC_KEYS api sh -c "npm ci --silent && npm run --silent admission:verify --workspace=api -- --file /workspace/$(FILE)"
 
@@ -328,7 +389,7 @@ s3-ls: ## List keys under PREFIX=<prefix> (raw S3 ListObjectsV2 XML from s3mock)
 # ─────────────────────────────────────────────────────────────────────
 
 .PHONY: worker-live
-worker-live: ## Live-scrape config-only PV cities → configured object storage (CITIES="a b", LIMIT=n)
+worker-live: chown-dev-node-modules ## Live-scrape config-only PV cities → configured object storage (CITIES="a b", LIMIT=n)
 	$(DOCKER_COMPOSE) $(COMPOSE_FILES_DEV) run --rm -T \
 	  -e LIVE_SCRAPE_LIMIT=$(LIMIT) api \
 	  npx tsx src/scripts/worker-live.ts $(CITIES)
@@ -338,7 +399,7 @@ worker-live: ## Live-scrape config-only PV cities → configured object storage 
 # ─────────────────────────────────────────────────────────────────────
 
 .PHONY: fixture-promote
-fixture-promote: ## Promote an S3/local PV capture to a golden fixture (CITY, INDEX_URL, INDEX_HTML, PV_URL, PV_TEXT[, OUT, STDOUT=1])
+fixture-promote: chown-dev-node-modules ## Promote an S3/local PV capture to a golden fixture (CITY, INDEX_URL, INDEX_HTML, PV_URL, PV_TEXT[, OUT, STDOUT=1])
 	$(COMPOSE_RUN_API_NODEPS) \
 	  -e CITY="$(CITY)" -e CITY_LABEL="$(CITY_LABEL)" \
 	  -e INDEX_URL="$(INDEX_URL)" -e INDEX_HTML="$(INDEX_HTML)" \
@@ -352,21 +413,21 @@ fixture-promote: ## Promote an S3/local PV capture to a golden fixture (CITY, IN
 # ─────────────────────────────────────────────────────────────────────
 
 .PHONY: install
-install: ## Install root workspace deps (no service deps started)
+install: chown-dev-node-modules ## Install root workspace deps (no service deps started)
 	$(COMPOSE_RUN_API_NODEPS) npm install
 
 .PHONY: install-api
-install-api: ## Add a dep to api: make install-api LIB=foo (VAR=-D for devDeps)
+install-api: chown-dev-node-modules ## Add a dep to api: make install-api LIB=foo (VAR=-D for devDeps)
 	@test -n "$$LIB" || (echo "Pass LIB=<name>"; exit 1)
 	$(COMPOSE_RUN_API_NODEPS) npm --workspace=api install $$VAR $$LIB
 
 .PHONY: install-ui
-install-ui: ## Add a dep to ui: make install-ui LIB=foo
+install-ui: chown-dev-node-modules ## Add a dep to ui: make install-ui LIB=foo
 	@test -n "$$LIB" || (echo "Pass LIB=<name>"; exit 1)
 	$(COMPOSE_RUN_API_NODEPS) npm --workspace=ui install $$VAR $$LIB
 
 .PHONY: install-dev
-install-dev: ## Add a devDep at workspace root: make install-dev LIB=foo
+install-dev: chown-dev-node-modules ## Add a devDep at workspace root: make install-dev LIB=foo
 	@test -n "$$LIB" || (echo "Pass LIB=<name>"; exit 1)
 	$(COMPOSE_RUN_API_NODEPS) npm install -D $$LIB
 
@@ -689,7 +750,8 @@ object-storage-inventory-preprod-fetch: ## Fetch receipts without printing them 
 # Projects raw-sidecar fetchedAt + documentary dates onto served graph refs, no model
 # call. Preprod runs from here: RECOVERY_MODE=preview (default, read-only) | apply
 # (needs RECOVERY_CONFIRM=1). RECOVERY_ARGS adds script options/slugs (e.g. "--heal" or
-# "val-des-monts brossard"). RECOVERY_IMAGE defaults to the radar-api image served by preprod.
+# "val-des-monts brossard"). RECOVERY_IMAGE defaults to the radar-api-jobs image
+# carried by the preprod refresh CronJob (radar-refresh-pv).
 # PROD has NO Make target: it runs only through .github/workflows/run-job.yaml
 # (job=document-date-recovery, manifest deploy/k8s/41-document-date-recovery-job.yaml);
 # document-date-recovery-validate renders both manifests offline.
@@ -709,12 +771,12 @@ document-date-recovery-validate: ## Render the preprod + prod documentary-date r
 	  for spec in "$(DOCUMENT_DATE_RECOVERY_JOB)|$(DOCUMENT_DATE_RECOVERY_NAMESPACE)" "$(DOCUMENT_DATE_RECOVERY_PROD_JOB)|$(DOCUMENT_DATE_RECOVERY_PROD_NAMESPACE)"; do \
 	    manifest="$${spec%%|*}"; namespace="$${spec#*|}"; \
 	    rm -rf "$$work/render"; mkdir "$$work/render"; \
-	    sed -e "s#__IMAGE__#ghcr.io/rhanka/radar-api:validate#" -e "s#__RECOVERY_ARGS__#--apply --heal brossard#" "$$manifest" >"$$work/render/job.yaml"; \
+	    sed -e "s#__IMAGE__#ghcr.io/rhanka/radar-api-jobs:validate#" -e "s#__RECOVERY_ARGS__#--apply --heal brossard#" "$$manifest" >"$$work/render/job.yaml"; \
 	    printf "resources:\n  - job.yaml\n" >"$$work/render/kustomization.yaml"; \
 	    $(KUBECTL) kustomize "$$work/render" >"$$work/out.yaml"; \
 	    grep -q "^kind: Job$$" "$$work/out.yaml"; \
 	    grep -q "^  name: radar-document-date-recovery$$" "$$work/out.yaml"; \
-	    grep -q "image: ghcr.io/rhanka/radar-api:validate$$" "$$work/out.yaml" && \
+	    grep -q "image: ghcr.io/rhanka/radar-api-jobs:validate$$" "$$work/out.yaml" && \
 	      grep -q "recover-document-dates.js --apply --heal brossard$$" "$$work/out.yaml" || \
 	      { echo "[document-date-recovery] $$manifest lost __IMAGE__ or __RECOVERY_ARGS__"; exit 1; }; \
 	    grep -q "^  namespace: $$namespace$$" "$$work/out.yaml" || { echo "[document-date-recovery] $$manifest is not in $$namespace"; exit 1; }; \
@@ -738,8 +800,8 @@ document-date-recovery-preprod: ## Run the documentary-date recovery Job in prep
 	  server="$$( $(KUBECTL) config view --minify -o jsonpath='{.clusters[0].cluster.server}' )"; \
 	  [ "$$server" = "$(OBJECT_STORAGE_OVH_SERVER)" ] || { echo "[document-date-recovery] refused: unexpected cluster $$server"; exit 1; }; \
 	  image="$(RECOVERY_IMAGE)"; \
-	  [ -n "$$image" ] || image="$$( $(KUBECTL) -n "$$namespace" get deploy radar-api -o jsonpath='{.spec.template.spec.containers[0].image}' )"; \
-	  [[ "$$image" =~ ^ghcr\.io/rhanka/radar-api:[A-Za-z0-9._-]+$$ ]] || { echo "[document-date-recovery] refused: unexpected image $$image"; exit 1; }; \
+	  [ -n "$$image" ] || image="$$( $(KUBECTL) -n "$$namespace" get cronjob radar-refresh-pv -o jsonpath='{.spec.jobTemplate.spec.template.spec.containers[0].image}' )"; \
+	  [[ "$$image" =~ ^ghcr\.io/rhanka/radar-api-jobs(:[A-Za-z0-9._-]+|@sha256:[0-9a-f]{64})$$ ]] || { echo "[document-date-recovery] refused: unexpected image $$image (expected a radar-api-jobs tag or digest)"; exit 1; }; \
 	  args="$(RECOVERY_ARGS)"; if [ "$(RECOVERY_MODE)" = "apply" ]; then args="--apply $$args"; fi; \
 	  echo "[document-date-recovery] $(RECOVERY_MODE) in $$namespace with $$image (args: $${args:-none})"; \
 	  $(KUBECTL) -n "$$namespace" delete job "$$job" --ignore-not-found --wait=true; \
@@ -757,14 +819,41 @@ document-date-recovery-preprod: ## Run the documentary-date recovery Job in prep
 	  [ "$${succeeded:-0}" = "1" ] || { echo "[document-date-recovery] job failed"; exit 1; }
 
 .PHONY: deploy-db-migrate-k8s
-deploy-db-migrate-k8s: ## Run the one-shot DB migrator Job in the live namespace
+REANNOTATION_MODE ?= dry-run
+.PHONY: reannotate-signals-preprod
+reannotate-signals-preprod: ## Reclassify recent signals in preprod (REANNOTATION_MODE=dry-run|apply)
+	@test "$(ENV)" = preprod || { echo 'Requires ENV=preprod'; exit 1; }
+	@REANNOTATION_MODE="$(REANNOTATION_MODE)" KUBECTL="$(KUBECTL)" bash tools/make/reannotate-signals-preprod.sh
+
+PURGE_MODE ?= dry-run
+.PHONY: purge-ai-annotations-preprod
+purge-ai-annotations-preprod: ## Purge AI overlays only (PURGE_MODE=dry-run|apply; apply needs PIPELINE_RUN_ID / PROMPT_SHA256, or PURGE_ALL=1)
+	@test "$(ENV)" = preprod || { echo 'Requires ENV=preprod'; exit 1; }
+	@PURGE_AI_ANNOTATIONS=1 PURGE_ALL="$(PURGE_ALL)" REANNOTATION_MODE="$(PURGE_MODE)" PIPELINE_RUN_ID="$(PIPELINE_RUN_ID)" PROMPT_SHA256="$(PROMPT_SHA256)" KUBECTL="$(KUBECTL)" bash tools/make/reannotate-signals-preprod.sh
+
+.PHONY: test-refresh-renders
+test-refresh-renders: ## Validate refresh defaults and render mutation guards without a cluster
+	@bash -n tools/make/reannotate-signals-preprod.sh
+	@bash tools/make/purge-ai-annotations-preprod.test.sh
+	@bash deploy/k8s/refresh-cronjobs/verify-renders.test.sh
+
+MIGRATE_IMAGE ?=
+deploy-db-migrate-k8s: ## Run the one-shot DB migrator Job in the live namespace (MIGRATE_IMAGE=ghcr.io/rhanka/radar-api-jobs@sha256:<64 hex>)
 	@if [ "$(K8S_DEPLOY_CONFIRM)" != "1" ] || [ -z "$$KUBECONFIG" ]; then \
 	  echo "[deploy-db-migrate-k8s] refused: set KUBECONFIG and K8S_DEPLOY_CONFIRM=1"; \
 	  exit 1; \
 	fi
-	$(KUBECTL) -n $(K8S_NAMESPACE) delete job radar-db-migrate --ignore-not-found
-	$(KUBECTL) -n $(K8S_NAMESPACE) apply -f deploy/k8s/36-db-migrate-job.yaml
-	$(KUBECTL) -n $(K8S_NAMESPACE) wait --for=condition=complete job/radar-db-migrate --timeout=180s
+	@printf '%s' "$(MIGRATE_IMAGE)" | grep -Eq '^ghcr\.io/rhanka/radar-api-jobs@sha256:[0-9a-f]{64}$$' || { \
+	  echo "[deploy-db-migrate-k8s] refused: MIGRATE_IMAGE must be a pinned digest (ghcr.io/rhanka/radar-api-jobs@sha256:<64 hex>), got '$(MIGRATE_IMAGE)'"; \
+	  exit 1; \
+	}
+	@tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; \
+	sed "s|image: ghcr.io/rhanka/radar-api-jobs.*|image: $(MIGRATE_IMAGE)|" deploy/k8s/36-db-migrate-job.yaml > "$$tmp/job.yaml"; \
+	grep -q "image: $(MIGRATE_IMAGE)" "$$tmp/job.yaml" || { echo "[deploy-db-migrate-k8s] refused: digest pin did not apply"; exit 1; }; \
+	echo "[deploy-db-migrate-k8s] image $(MIGRATE_IMAGE) namespace $(K8S_NAMESPACE)"; \
+	$(KUBECTL) -n $(K8S_NAMESPACE) delete job radar-db-migrate --ignore-not-found; \
+	$(KUBECTL) -n $(K8S_NAMESPACE) apply -f "$$tmp/job.yaml"; \
+	$(KUBECTL) -n $(K8S_NAMESPACE) wait --for=condition=complete job/radar-db-migrate --timeout=180s; \
 	$(KUBECTL) -n $(K8S_NAMESPACE) logs job/radar-db-migrate
 
 # ─────────────────────────────────────────────────────────────────────

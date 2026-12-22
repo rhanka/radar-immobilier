@@ -19,13 +19,15 @@ test("historical fixture covers affected Zod through the final UTC acceptance da
   assert.equal(run({ now: "2026-11-09" }).ok, false);
 });
 
-test("remediated checked-in register cannot suppress a Zod high", () => {
+test("checked-in register passes a clean audit after picomatch expiry and still blocks a Zod high", () => {
   const current = parseRegister(readFileSync(new URL("../../.security/vulnerability-register.yaml", import.meta.url), "utf8"));
   const installed = JSON.parse(readFileSync(new URL("../../package-lock.json", import.meta.url))).packages;
-  assert.equal(current.filter((row) => row.status === "accepted").length, 0);
+  const context = { packages: installed, registerRows: current, now: "2026-12-18" };
+  assert.equal(evaluateAudit({ ...context, audit: { vulnerabilities: {} } }).ok, true);
+  assert.equal(current.some((row) => row.status === "accepted"), false);
+  assert.equal(current.some((row) => row.advisory === "GHSA-fc5q-39xc-vjpf"), false);
   assert.equal(current.some((row) => row.id.startsWith("EXC-2026-10-25-zod")), false);
-  assert.equal(evaluateAudit({ audit, packages: installed, registerRows: current, now: "2026-10-26" }).ok, false);
-  assert.equal(evaluateAudit({ audit: { vulnerabilities: {} }, packages: installed, registerRows: current, now: "2026-11-09" }).ok, true);
+  assert.equal(evaluateAudit({ ...context, audit }).ok, false);
 });
 
 test("expired rows fail even when no finding currently matches", () => {

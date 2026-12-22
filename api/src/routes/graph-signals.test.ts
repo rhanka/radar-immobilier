@@ -10,6 +10,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+vi.mock("../services/graph/class-annotations.js", () => ({ readClassAnnotations: vi.fn(async () => new Map()) }));
 import { Hono } from "hono";
 import {
   SignJWT,
@@ -140,6 +141,8 @@ function makeNode(
     props,
     sourceRef: null,
     createdAt: new Date("2025-03-15T10:00:00Z"),
+    effectiveDocumentDates: [],
+    effectiveScrapDates: [],
   };
 }
 
@@ -255,6 +258,7 @@ describe("GET /api/graph-signals/by-city", () => {
           stageCountsResEligibleHorsZonage: { avis_motion: 0, projet_reglement: 0, consultation_publique: 0, second_projet: 0, adoption: 0, entree_vigueur: 0, inconnu: 0 },
           total: 5,
         },
+        filtreCube: {},
       },
       {
         citySlug: "saint-constant",
@@ -275,6 +279,7 @@ describe("GET /api/graph-signals/by-city", () => {
           stageCountsResEligibleHorsZonage: { avis_motion: 0, projet_reglement: 0, consultation_publique: 0, second_projet: 0, adoption: 0, entree_vigueur: 0, inconnu: 0 },
           total: 3,
         },
+        filtreCube: {},
       },
     ]);
 
@@ -367,6 +372,8 @@ describe("GET /api/graph-signals/:city", () => {
       ...buildNodeRow(node, "sutton"),
       createdAt: new Date("2026-07-14T00:00:00Z"),
       updatedAt: new Date("2026-07-14T00:00:00Z"),
+      effectiveDocumentDates: [],
+      effectiveScrapDates: [],
     }));
     vi.mocked(getSignalNodesForCity).mockResolvedValueOnce(nodes as Awaited<ReturnType<typeof getSignalNodesForCity>>);
 

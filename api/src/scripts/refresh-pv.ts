@@ -39,12 +39,26 @@ import { createLogger } from "../logger.js";
 import {
   createRefreshMesh, refreshErrorDiagnostic, type RefreshProvider,
 } from "../services/graph/refresh-mesh.js";
-import { createRefreshModelPolicy, type RefreshModel } from "../services/graph/refresh-model-policy.js";
+import { createRefreshFallbackGate, refreshFallbackGateOptions } from "../services/graph/refresh-fallback-gate.js";
+import { createRefreshModelPolicy, refreshFailureDetail, type RefreshModel } from "../services/graph/refresh-model-policy.js";
 import { loadRefreshProfileContext } from "../services/graph/refresh-profile.js";
+import { createScannedPdfTranscriber } from "../services/graph/refresh-scanned-pdf.js";
+import { loadSinglePassPrompt } from "../services/graph/refresh-single-pass.js";
+import { refreshClassifyConfig, refreshClassifyMode } from "../services/graph/refresh-classify-config.js";
+import { RefreshRunBudget } from "../services/graph/refresh-run-budget.js";
 import { DEFAULT_REFRESH_DOCUMENT_TIMEOUT_MS, DEFAULT_REFRESH_MAX_DOCUMENT_BYTES, runPvRefresh,
   type RefreshAcquire } from "../services/graph/refresh-run.js";
 import { assessRefreshSweepHealth, parseRefreshTarget,
   runRefreshSweep, writeRefreshSweepReport } from "../services/graph/refresh-sweep.js";
+import {
+  StdoutOpsFailureSink,
+  decideOpsEmission,
+  readOpsTarget,
+  type OpsFailureSink,
+} from "../services/graph/ops-failure.js";
+import type { LlmMeshHooks } from "@sentropic/llm-mesh-refresh";
+import { parseRefreshMaximumAttempts, refreshAccountLogFields,
+  refreshAccountServedLogFields } from "../services/graph/refresh-attempts.js";
 import { canonicalHash } from "../services/graph/replay/canonical-json.js";
 import { configOnlyCitySlugs } from "../services/sources/live-scrape.js";
 import type { RecueilSetAsideDocument } from "../services/sources/recueil.js";
@@ -85,9 +99,11 @@ function rate(name: string, fallback: number): number {
 }
 
 
+const REFRESH_PROVIDER_IDS: readonly string[] = ["openai", "gemini", "muse"];
+
 function selectedModel(prefix: string): RefreshModel {
   const provider = required(`${prefix}_PROVIDER`);
-  if (provider !== "openai" && provider !== "gemini") throw new Error(`${prefix}_PROVIDER must be openai or gemini`);
+  if (!REFRESH_PROVIDER_IDS.includes(provider)) throw new Error(`${prefix}_PROVIDER must be openai, gemini or muse`);
   const effort = required(`${prefix}_REASONING_EFFORT`);
   if (!["minimal", "low", "medium", "high", "xhigh"].includes(effort)) {
     throw new Error(`${prefix}_REASONING_EFFORT is invalid`);
@@ -116,7 +132,38 @@ async function seedSavedInput(store: S3ObjectStore, city: string): Promise<Refre
   return async () => [{ city, sourceId, status: "seen", casKeys: [key], count: 1 }];
 }
 
-async function main(): Promise<void> {
+/**
+ * pdftotext timeout for one document, scaled by its byte size.
+ *
+ * A fixed 30 s cap abandoned real documents: the 61 MB / 354-page
+ * PROJET_Regl-262-Zonage.pdf of saint-gabriel-de-valcartier needed ~52 s per
+ * attempt under the CronJob's 150m CPU limit (measured 2026-12-20), so every
+ * pass failed REFRESH_PDF_EXTRACT and the document was abandoned after 3
+ * failures. poppler's CPU time grows with the document, so the cap does too:
+ * `floorMs` below `floorBytes`, then `msPerMB` per megabyte above it, capped
+ * at `ceilingMs`. Defaults are read from the env (REFRESH_PDFTOTEXT_*) by the
+ * caller; this function is pure for testing. The result is always clamped to
+ * `ceilingMs` — including the floor branch — so an inconsistent configuration
+ * (floorMs > ceilingMs) can never give a small PDF a longer timeout than a
+ * large one; main() additionally refuses such a configuration at startup.
+ */
+export function pdfToTextTimeoutMs(
+  bytes: number,
+  options: { floorMs: number; floorBytes: number; msPerMB: number; ceilingMs: number },
+): number {
+  const size = Number.isNaN(bytes) ? 0 : Math.max(0, bytes);
+  if (size <= options.floorBytes) return Math.min(options.floorMs, options.ceilingMs);
+  return Math.min(
+    options.floorMs + Math.ceil((size - options.floorBytes) * options.msPerMB / 1_000_000),
+    options.ceilingMs,
+  );
+}
+
+export async function main(): Promise<void> {
+  const classifyMode = refreshClassifyMode();
+  const classifyConfig = classifyMode !== "off" ? refreshClassifyConfig() : undefined;
+  const classifyPrompt = classifyMode !== "off" ? await loadSinglePassPrompt() : undefined;
+  const singlePassPrompt = classifyMode === "single-pass" ? classifyPrompt : undefined;
   const target = parseRefreshTarget(process.argv.slice(2));
   const city = target.citySlug;
   if (!target.all && !city) throw new Error("Usage: refresh-pv.ts --all | <city-slug>");
@@ -125,13 +172,14 @@ async function main(): Promise<void> {
   const store = getScrapeObjectStore(config);
   const { db, pool } = createDb(config);
   const timeoutMs = positive("REFRESH_TIMEOUT_MS", 900_000, 3_600_000);
-  const primary = selectedModel("REFRESH");
-  const fallback = selectedModel("REFRESH_FALLBACK");
+  const primary = singlePassPrompt ? classifyConfig!.primary : selectedModel("REFRESH");
+  const fallback = singlePassPrompt ? classifyConfig!.fallback : selectedModel("REFRESH_FALLBACK");
   const verifyEnabled = process.env.REFRESH_VERIFY_ENABLED ?? "0";
   if (verifyEnabled !== "0" && verifyEnabled !== "1") throw new Error("REFRESH_VERIFY_ENABLED must be 0 or 1");
-  const verification = verifyEnabled === "1" ? selectedModel("REFRESH_VERIFY") : undefined;
-  // The explicit policy owns bounded quality retries; Graphify gets one route attempt.
-  const maximumAttempts = positive("REFRESH_MAXIMUM_ATTEMPTS", 1, 1);
+  const verification = verifyEnabled === "1" && !singlePassPrompt ? selectedModel("REFRESH_VERIFY") : undefined;
+  // Route attempts per request: at least 2 so a refused seat fails over to the next account.
+  // The explicit policy still owns bounded quality retries.
+  const maximumAttempts = parseRefreshMaximumAttempts(process.env);
   const primaryQualityAttempts = positive("REFRESH_PRIMARY_QUALITY_ATTEMPTS", 2, 10);
   const profileContext = loadRefreshProfileContext({ root: process.cwd(), profilePath,
     unregisteredOnly: true });
@@ -147,22 +195,48 @@ async function main(): Promise<void> {
     configResolver: { async resolveConfig() { return {}; } },
     keyring: new EncryptedFileKeyring(required("SENTROPIC_LLM_MESH_KEYRING_DIR")),
     maximumAttempts,
+    hooks: <LlmMeshHooks>{
+      onRequest(event) { logger.info(refreshAccountLogFields(event), "refresh-pv: mesh request"); },
+      onError(event) { logger.warn(refreshAccountLogFields(event), "refresh-pv: mesh error"); },
+    },
   };
+  const controller = new AbortController();
+  // ONE gate for the whole run, given to BOTH policies below: detection (B) and
+  // classification (C) share its document cap and its in-flight limit. Both
+  // knobs are optional; unset, the gate limits nothing.
+  const fallbackLimits = refreshFallbackGateOptions();
+  const fallbackGate = createRefreshFallbackGate(fallbackLimits);
   // ONE instance for the whole run: the quota circuit it carries is what spares
   // the cities that follow a primary call already known to be refused.
   const documentModels = createRefreshModelPolicy({ primary, fallback, primaryQualityAttempts, timeoutMs,
+    ...(classifyMode !== "off" ? { signal: controller.signal } : {}),
     ...(city ? { citySlug: city } : {}),
     ...(verification ? { verification } : {}),
     forceFallback: process.env.REFRESH_FORCE_FALLBACK === "1",
-    createClient: (model, signal) => createRefreshMesh({ ...common,
-      provider: model.provider, model: model.model,
-      reasoning: { effort: model.effort as "low" }, signal }).textClient,
+    fallbackGate,
+    createClient: (model, signal) => {
+      const client = createRefreshMesh({ ...common, provider: model.provider, model: model.model,
+        reasoning: { effort: model.effort as "low" }, signal,
+        // The serving seat of the request, once llm-mesh accepted its response:
+        // the only place a failover that happened is visible afterwards.
+        onAccountServed: (event) => logger.info(refreshAccountServedLogFields(model, event),
+          "refresh-pv: account served") }).textClient;
+      return classifyMode === "single-pass" ? runBudget!.wrap(client, signal) : client;
+    },
   });
+  // Scanned PDFs (no text layer for pdftotext) are read by the same primary
+  // and fallback models, through the same routed mesh. Built lazily per
+  // attempt inside the transcriber, like the document policy's clients.
+  const transcribeScannedPdf = createScannedPdfTranscriber({ primary, fallback,
+    forceFallback: process.env.REFRESH_FORCE_FALLBACK === "1",
+    timeoutMs, signal: controller.signal,
+    createMesh: (model, signal) => createRefreshMesh({ ...common, provider: model.provider,
+      model: model.model, reasoning: { effort: model.effort as "low" }, signal }).mesh });
   let modelCalls = 0;
+  let submissions = 0;
   // Calls actually SENT to a seat, refusals included. `modelCalls` counts every
   // receipt, including the verification skipped for want of an act, which costs
   // nothing; a budget must be spent against what was paid.
-  let submissions = 0;
   // One cycle id for the whole run: it is the key that makes the progress of a
   // sweep readable as one GROUP BY over refresh_document_outcomes.
   const cycleId = randomUUID();
@@ -190,7 +264,26 @@ async function main(): Promise<void> {
     // defaults live in code, not in the manifests.
     maxDocumentBytes: positive("REFRESH_MAX_DOCUMENT_BYTES", DEFAULT_REFRESH_MAX_DOCUMENT_BYTES, 1_073_741_824),
     documentTimeoutMs: positive("REFRESH_DOCUMENT_TIMEOUT_MS", DEFAULT_REFRESH_DOCUMENT_TIMEOUT_MS, 3_600_000),
+    // pdftotext timeout scaled by document size (see pdfToTextTimeoutMs): a
+    // fixed 30 s abandoned a 61 MB bylaw that needs ~52 s under the CronJob's
+    // 150m CPU limit. Floor for small PDFs, per-MB slope above 5 MB, ceiling
+    // so one monster cannot hold a pass hostage.
+    pdfToTextTimeout: {
+      floorMs: positive("REFRESH_PDFTOTEXT_FLOOR_MS", 30_000, 600_000),
+      floorBytes: positive("REFRESH_PDFTOTEXT_FLOOR_BYTES", 5_000_000, 1_073_741_824),
+      msPerMB: positive("REFRESH_PDFTOTEXT_MS_PER_MB", 1_000, 60_000),
+      ceilingMs: positive("REFRESH_PDFTOTEXT_CEILING_MS", 300_000, 3_600_000),
+    },
   };
+  // Fail fast on an inconsistent pdftotext configuration: a floor above the
+  // ceiling would give small PDFs a longer timeout than large ones. Note that
+  // REFRESH_DOCUMENT_TIMEOUT_MS (default 120 s) bounds only the document
+  // DOWNLOAD (readBodyWithinCap), not pdftotext or the model calls — the
+  // pdftotext cap applies through its own timer in runPdftotext, so no
+  // cross-invariant between the two is required.
+  if (runOptions.pdfToTextTimeout.floorMs > runOptions.pdfToTextTimeout.ceilingMs) {
+    throw new Error("REFRESH_PDFTOTEXT_FLOOR_MS must not exceed REFRESH_PDFTOTEXT_CEILING_MS");
+  }
   const sweepOptions = {
     // The sweep must stop itself, cursor up to date, before the Job's own
     // activeDeadlineSeconds SIGKILLs the pod. The value belongs to the manifest,
@@ -213,7 +306,23 @@ async function main(): Promise<void> {
   // The Job is SIGTERMed before it is SIGKILLed, and the sweep's own deadline is
   // a second, independent guard. Without either, the `aborted` branch of the
   // sweep was dead code and the pod died in the middle of a document.
-  const controller = new AbortController();
+  const runBudget = classifyMode === "off" ? undefined : new RefreshRunBudget({
+    calls: sweepOptions.maxSubmissions || runOptions.budgetLimit,
+    tokens: positive("REFRESH_RUN_MAX_TOKENS", 100_000_000, 1_000_000_000), durationMs: sweepOptions.deadlineMs });
+  const classification = classifyMode === "two-step" ? {
+    ...classifyConfig!, prompt: classifyPrompt!, budget: runBudget!,
+    onReceipt(receipt: import("../services/graph/refresh-model-policy.js").RefreshModelReceipt) {
+      modelCalls++;
+      logger.info({ stage: "classification", ...receipt, modelCalls, submissions: runBudget!.calls,
+        reservedTokens: runBudget!.reservedTokens }, "refresh-pv: model receipt");
+    },
+    models: createRefreshModelPolicy({ primary: classifyConfig!.primary, fallback: classifyConfig!.fallback,
+      primaryQualityAttempts: 1, timeoutMs, signal: controller.signal, forceFallback: false,
+      fallbackGate,
+      createClient: (model, signal) => runBudget!.wrap(createRefreshMesh({ ...common,
+        provider: model.provider, model: model.model,
+        reasoning: { effort: model.effort as "low" }, signal }).textClient, signal) }),
+  } : undefined;
   const stop = (reason: string) => () => {
     if (!controller.signal.aborted) {
       logger.warn({ reason }, "refresh-pv: stopping");
@@ -227,6 +336,8 @@ async function main(): Promise<void> {
   const refreshCity = (citySlug: string, mode: { extract: boolean } = { extract: true },
     onSetAside?: (document: RecueilSetAsideDocument) => void) =>
     runPvRefresh({ cycleId, citySlug, store, db, profileContext,
+      ...(singlePassPrompt ? { singlePassPrompt } : {}),
+      ...(classification ? { classification } : {}),
       documentModels,
       // What the radar does NOT read, one line per document, every pass that
       // meets it: the PO's view of deferred-oversize and interrupted-repeatedly
@@ -242,10 +353,14 @@ async function main(): Promise<void> {
           "refresh-pv: model receipt");
       },
       onNote: (note, detail) => logger.info({ citySlug, ...detail }, `refresh-pv: ${note}`),
-      extractPdf: async (bytes, url) => pdfToTextViaPoppler(url)(bytes, 30_000),
+      // poppler's CPU time grows with the document: scale the cap with the
+      // byte size instead of a fixed 30 s that abandoned large bylaws.
+      extractPdf: async (bytes, url) => pdfToTextViaPoppler(url)(bytes,
+        pdfToTextTimeoutMs(bytes.length, runOptions.pdfToTextTimeout)),
+      transcribeScannedPdf,
       profileHash: profileContext.profile.profile_hash,
       registryHash: canonicalHash(profileContext.registryExtraction), packageVersion: "0.18.0",
-      modelPolicy: documentModels.policy,
+      modelPolicy: singlePassPrompt ? `${documentModels.policy}:single-pass:${singlePassPrompt.sha256}` : documentModels.policy,
       maximumAttempts,
       // The whole-list sweep takes a city's existing corpus as covered on its
       // first visit; a targeted single-city run does not, because the operator
@@ -259,14 +374,17 @@ async function main(): Promise<void> {
 
   logger.info({ mode: target.all ? "all" : "city", city, cities: cities.length, cycleId,
     modelPolicy: documentModels.policy, maximumAttempts, primaryQualityAttempts, timeoutMs,
-    maxDocumentBytes: runOptions.maxDocumentBytes, documentTimeoutMs: runOptions.documentTimeoutMs },
+    maxDocumentBytes: runOptions.maxDocumentBytes, documentTimeoutMs: runOptions.documentTimeoutMs,
+    fallbackMaxDocuments: fallbackLimits.maxDocuments ?? null,
+    fallbackConcurrency: fallbackLimits.concurrency ?? null },
   "refresh-pv: starting");
   const startedAt = new Date().toISOString();
   try {
     if (!target.all) {
       // `status` carries the outcome: `up-to-date` when the index answered and
       // the city owed nothing — no document downloaded, no model called, exit 0.
-      logger.info({ ...await refreshCity(city!), modelCalls, submissions }, "refresh-pv: completed");
+      logger.info({ ...await refreshCity(city!), modelCalls, submissions, fallback: fallbackGate.stats() },
+        "refresh-pv: completed");
       return;
     }
     const report = await runRefreshSweep({
@@ -277,7 +395,8 @@ async function main(): Promise<void> {
         } catch (error) {
           // The sweep keeps only a reason code; the redacted diagnostic is
           // logged here, where the error is still in hand.
-          logger.warn({ citySlug, ...refreshErrorDiagnostic(error) }, "refresh-pv: city refused");
+          logger.warn({ citySlug, ...refreshErrorDiagnostic(error), failureDetail: refreshFailureDetail(error) },
+            "refresh-pv: city refused");
           throw error;
         }
       },
@@ -290,7 +409,8 @@ async function main(): Promise<void> {
       // Same for a fallback with no eligible route at all (account needing
       // re-authorization): every remaining extraction would fail in milliseconds
       // and the run would still take hours. Stop extracting and fail loudly.
-      haltExtraction: () => documentModels.fallbackQuotaExhausted() ? "fallback-quota-exhausted"
+      haltExtraction: () => classifyMode === "single-pass" && runBudget?.haltedBy ? "submission-budget"
+        : documentModels.fallbackQuotaExhausted() ? "fallback-quota-exhausted"
         : documentModels.fallbackUnroutable() ? "fallback-no-route" : null,
       cityReserveMs: sweepOptions.cityReserveMs,
       onCity: (entry) => logger.info(entry, "refresh-pv: city"),
@@ -301,7 +421,8 @@ async function main(): Promise<void> {
     // enough to read in one log line even with 528 cities.
     const { entries: _entries, ...summary } = report;
     const health = assessRefreshSweepHealth(report, sweepOptions.maxFailureRate);
-    logger.info({ cycleId, ...summary, modelCalls, ...health }, "refresh-pv: sweep completed");
+    logger.info({ cycleId, ...summary, modelCalls, ...health, fallback: fallbackGate.stats() },
+      "refresh-pv: sweep completed");
     // The pod's logs are collected for a day; the rotation they describe takes
     // longer than that to come round. Persist the report or the question "which
     // cities were visited, and when" has no answer.
@@ -311,6 +432,29 @@ async function main(): Promise<void> {
     } catch (error) {
       logger.warn(refreshErrorDiagnostic(error), "refresh-pv: sweep report not persisted");
     }
+    // Ops emission (L4): systemic city failures alert the platform, a
+    // healthy sweep emits `succeeded` for recovery. Sweep-scoped by
+    // contract: only this `--all` path emits (it is the
+    // `radar-refresh-pv` CronJob shape); single-city runs never emit.
+    // Behind OpsFailureSink
+    // until the Sentropic L1 `OpsJobFailureV1` contract is published;
+    // until then one stdout JSON line. Emission never changes the exit
+    // code decided above.
+    const opsSink: OpsFailureSink = new StdoutOpsFailureSink();
+    const opsEvent = decideOpsEmission({
+      health,
+      counts: report.counts,
+      target: readOpsTarget(),
+      cycleId,
+      at: new Date(),
+    });
+    if (opsEvent) {
+      try {
+        await opsSink.emit(opsEvent);
+      } catch (error) {
+        logger.warn(refreshErrorDiagnostic(error), "refresh-pv: ops emission failed");
+      }
+    }
     if (health.exitCode === 1) process.exitCode = 1;
   } finally {
     clearTimeout(hardStop);
@@ -318,7 +462,7 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error: unknown) => {
+if (process.argv[1] === fileURLToPath(import.meta.url)) main().catch((error: unknown) => {
   console.error("refresh-pv: failed", refreshErrorDiagnostic(error));
   process.exitCode = 1;
 });

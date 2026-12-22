@@ -40,12 +40,12 @@ vi.mock("$lib/maps/geo-sat-basemap.js", async (importOriginal) => {
 });
 
 // ── Clients réseau mockés (aucun fetch réel) ──────────────────────────────────
-vi.mock("$lib/signals/graph-signals-by-city-client.js", async (importOriginal) => {
+vi.mock("$lib/signals/signal-metadata-client.js", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("$lib/signals/graph-signals-by-city-client.js")>();
+    await importOriginal<typeof import("$lib/signals/signal-metadata-client.js")>();
   return {
     ...actual,
-    fetchGraphSignalsByCity: vi.fn(async () => ({ cities: [] })),
+    fetchSignalMetadata: vi.fn(async () => ({ contract: "metadata-v2", cities: [] })),
   };
 });
 
@@ -114,7 +114,7 @@ import SignauxMapView from "./SignauxMapView.svelte";
 import { fetchAllLots } from "$lib/maps/lots-client.js";
 import { loadSignauxZones } from "$lib/maps/signaux-zones-loader.js";
 import { fetchCptaqConstraints } from "$lib/maps/cptaq-client.js";
-import { fetchGraphSignalsByCity } from "$lib/signals/graph-signals-by-city-client.js";
+import { fetchSignalMetadata } from "$lib/signals/signal-metadata-client.js";
 import { TEST_WORKSPACE_ID } from "./test-stubs/workspace-context-ready.js";
 
 /** Une zone réelle avec géométrie — le drill zones est alimenté. */
@@ -198,6 +198,8 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  // jsdom has no scrollIntoView; SelPanel scrolls the focused entity into view.
+  HTMLElement.prototype.scrollIntoView = vi.fn();
   vi.mocked(fetchAllLots).mockClear();
   vi.mocked(loadSignauxZones).mockClear();
   vi.mocked(fetchCptaqConstraints).mockReset();
@@ -219,6 +221,8 @@ describe("SignauxMapView — deep-link zones-only (?lots=0)", () => {
     expect((await screen.findByTestId("sel-lot-drawer")).textContent).toContain("1000001");
     await view.rerender({ geoRoute: { level: "city", citySlug: CITY_SLUG, state: parseGeoQuery("?filter.zonage=1") } });
     await waitFor(() => expect(screen.queryByTestId("sel-lot-drawer")).toBeNull());
+    // Filtre checkboxes live in the (closed by default) Filtre dropdown panel.
+    if (!screen.queryByTestId("filtre-panel")) await fireEvent.click(screen.getByTestId("filtre-trigger"));
     expect((screen.getByLabelText("Zonage") as HTMLInputElement).checked).toBe(true);
   });
 
@@ -229,6 +233,7 @@ describe("SignauxMapView — deep-link zones-only (?lots=0)", () => {
     const view = render(SignauxMapView, { props: { geoRoute: cityRoute() } });
     const cptaq = await screen.findByTestId("legend-cptaq-toggle");
     await waitFor(() => expect(cptaq.getAttribute("aria-pressed")).toBe("true"));
+    if (!screen.queryByTestId("filtre-panel")) await fireEvent.click(screen.getByTestId("filtre-trigger"));
     expect((screen.getByLabelText("Zonage") as HTMLInputElement).checked).toBe(true);
     expect((screen.getByLabelText("Rechercher une ville") as HTMLInputElement).value).toBe("Valleyfield");
     expect(fetchAllLots).not.toHaveBeenCalled();
@@ -240,6 +245,7 @@ describe("SignauxMapView — deep-link zones-only (?lots=0)", () => {
     setSearch("?filter.dateFrom=2026-05-01&filter.dateTo=2026-05-31");
     await view.rerender({ geoRoute: cityRoute() });
     await waitFor(() => expect(fetchAllLots).toHaveBeenCalled());
+    if (!screen.queryByTestId("filtre-panel")) await fireEvent.click(screen.getByTestId("filtre-trigger"));
     for (const label of ["Zonage", "Résidentiel", "Précoce", "Exclure PIIA sans projet résidentiel", "Exclure dérogations mineures"]) {
       expect((screen.getByLabelText(label) as HTMLInputElement).checked).toBe(false);
     }
@@ -252,6 +258,7 @@ describe("SignauxMapView — deep-link zones-only (?lots=0)", () => {
     const labels = ["Zonage", "Résidentiel", "Précoce", "Exclure PIIA sans projet résidentiel", "Exclure dérogations mineures"];
     setSearch("?mode=signal");
     const view = render(SignauxMapView, { props: { geoRoute: cityRoute() } });
+    if (!screen.queryByTestId("filtre-panel")) await fireEvent.click(await screen.findByTestId("filtre-trigger"));
     await waitFor(() => expect((screen.getByLabelText("Zonage") as HTMLInputElement).checked).toBe(true));
     for (const label of labels) expect((screen.getByLabelText(label) as HTMLInputElement).checked).toBe(true);
     expect(screen.getByText("Dernière semaine")).toBeTruthy();
@@ -264,17 +271,18 @@ describe("SignauxMapView — deep-link zones-only (?lots=0)", () => {
   });
 
   it("loads the rail and map counts of a filterless link on the last-week document window", async () => {
-    vi.mocked(fetchGraphSignalsByCity).mockClear();
+    vi.mocked(fetchSignalMetadata).mockClear();
     setSearch("?mode=signal");
     render(SignauxMapView, { props: { geoRoute: cityRoute() } });
-    await waitFor(() => expect(vi.mocked(fetchGraphSignalsByCity)).toHaveBeenCalled());
+    await waitFor(() => expect(vi.mocked(fetchSignalMetadata)).toHaveBeenCalled());
     const civil = (date: Date) =>
       `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
     const today = new Date();
     const weekAgo = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 7);
-    expect(vi.mocked(fetchGraphSignalsByCity)).toHaveBeenLastCalledWith({ workspaceId: TEST_WORKSPACE_ID }, expect.objectContaining({
-      dateBasis: "document", dateFrom: civil(weekAgo), dateTo: civil(today),
+    expect(vi.mocked(fetchSignalMetadata)).toHaveBeenLastCalledWith({ workspaceId: TEST_WORKSPACE_ID }, expect.objectContaining({
+      dateBasis: "document", dateFrom: civil(weekAgo),
     }));
+    expect(vi.mocked(fetchSignalMetadata).mock.lastCall?.[1]?.dateTo).toBeUndefined();
   });
 
   it("(a) ?lots=0 : fetchAllLots N'EST PAS appelé, les zones se chargent quand même", async () => {

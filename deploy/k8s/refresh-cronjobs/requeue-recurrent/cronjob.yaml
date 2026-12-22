@@ -57,6 +57,15 @@ spec:
       backoffLimit: 0
       activeDeadlineSeconds: 1800
       ttlSecondsAfterFinished: 86400
+      # Rétention du pod en échec : FailJob sur code non nul
+      # (backoffLimit: 0), pod terminé lisible jusqu'à ttlSecondsAfterFinished
+      # (86400 s ici, plancher commun 21600 s). Idem radar-refresh-pv.
+      podFailurePolicy:
+        rules:
+          - action: FailJob
+            onExitCodes:
+              operator: NotIn
+              values: [0]
       template:
         metadata:
           labels:
@@ -71,10 +80,11 @@ spec:
             runAsUser: 1001
             runAsGroup: 1001
             fsGroup: 1001
+            fsGroupChangePolicy: OnRootMismatch
             seccompProfile: { type: RuntimeDefault }
           initContainers:
             - name: seed-keyring-once
-              image: ghcr.io/rhanka/radar-api:PINNED-BY-CI-AT-RELEASE-DO-NOT-APPLY-UNEDITED
+              image: ghcr.io/rhanka/radar-api-jobs:PINNED-BY-CI-AT-RELEASE-DO-NOT-APPLY-UNEDITED
               imagePullPolicy: IfNotPresent
               securityContext:
                 allowPrivilegeEscalation: false
@@ -88,9 +98,12 @@ spec:
                   flock -x /keyring/runtime/.bootstrap.lock -c '
                     if [ ! -f /keyring/runtime/.key ]; then
                       cp -a /bootstrap/. /keyring/runtime/
-                      chmod 0700 /keyring/runtime
-                      chmod 0600 /keyring/runtime/.key /keyring/runtime/*.json
                     fi
+                    # Same normalization as radar-refresh-pv, on every start:
+                    # fsGroup remounts restore 0770, the keyring wants 0700.
+                    chmod 00700 /keyring/runtime
+                    find /keyring/runtime -type d -exec chmod 00700 {} +
+                    find /keyring/runtime -type f \( -name .key -o -name "*.json" \) -exec chmod 0600 {} +
                   '
               resources:
                 requests: { cpu: 5m, memory: 16Mi }
@@ -100,7 +113,7 @@ spec:
                 - { name: keyring-bootstrap, mountPath: /bootstrap, readOnly: true }
           containers:
             - name: requeue-recurrent
-              image: ghcr.io/rhanka/radar-api:PINNED-BY-CI-AT-RELEASE-DO-NOT-APPLY-UNEDITED
+              image: ghcr.io/rhanka/radar-api-jobs:PINNED-BY-CI-AT-RELEASE-DO-NOT-APPLY-UNEDITED
               imagePullPolicy: IfNotPresent
               workingDir: /workspace
               securityContext:
@@ -124,10 +137,10 @@ spec:
                 # Refresh cascade identity for the seat probe: same models
                 # and keyring as radar-refresh-pv (34-refresh-cronjob.yaml).
                 - { name: REFRESH_PROVIDER, value: "openai" }
-                - { name: REFRESH_MODEL, value: "gpt-6-astra" }
-                - { name: REFRESH_REASONING_EFFORT, value: "medium" }
+                - { name: REFRESH_MODEL, value: "gpt-6.2-astra" }
+                - { name: REFRESH_REASONING_EFFORT, value: "low" }
                 - { name: REFRESH_FALLBACK_PROVIDER, value: "gemini" }
-                - { name: REFRESH_FALLBACK_MODEL, value: "gemini-3.8-flash" }
+                - { name: REFRESH_FALLBACK_MODEL, value: "gemini-4-hydrogen" }
                 - { name: REFRESH_FALLBACK_REASONING_EFFORT, value: "low" }
                 - { name: SENTROPIC_LLM_MESH_KEYRING_DIR, value: "/keyring/runtime" }
                 - name: REFRESH_PRINCIPAL_REF

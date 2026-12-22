@@ -2,6 +2,7 @@ import { EVAL_CATEGORIES, USAGE_GROUPS, type EvalLotFilter } from "$lib/maps/eva
 import { ZONE_KIND_GROUPS, type ZoneKindFilter } from "$lib/maps/zone-kind-filter.js";
 import { bAxesFromVivierKey, DEFAULT_B_AXES, keyForVivierB, type BAxes } from "$lib/signals/vivier-view-mode.js";
 import { DEFAULT_VIVIER_B_EXCLUSIONS, type DocumentDateBasis, type VivierBExclusions } from "@radar/domain";
+import { DEFAULT_CLASSEMENT_FILTER, SIGNAL_CLASSES, type ClassementFilter } from "$lib/signals/signal-classement.js";
 import {
   dateBasisForTimeRange,
   defaultSignalTimeRange,
@@ -31,8 +32,11 @@ import {
  *   legacy `dateBasis=scrap` spelling is still read so links shared before
  *   the rename keep working. With a relative period the key is ignored on read
  *   and never written. Document dates are the default and are never written.
+ * - relevance: `classement=<comma-separated classes|none>` in canonical order.
+ *   An absent key retains the default visible classes for existing links.
  */
 export interface GeoFilterState {
+  classement?: ClassementFilter;
   axes: BAxes;
   exclusions: VivierBExclusions;
   timeRange: SignalTimeRange;
@@ -48,6 +52,16 @@ export interface GeoFilterState {
 }
 
 const RELATIVE_PERIODS = new Set(SIGNAL_TIME_RANGE_PRESETS.map(({ token }) => token));
+/** Read-only URL aliases for relative periods; writes always emit the canonical token. */
+const PERIOD_ALIASES: Readonly<Record<string, string>> = {
+  "30d": "1mo",
+};
+
+function canonicalPeriod(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const resolved = PERIOD_ALIASES[raw] ?? raw;
+  return RELATIVE_PERIODS.has(resolved) ? resolved : undefined;
+}
 
 export function unrestrictedTimeRange(): SignalTimeRange {
   return { mode: "relative", relative: "all", from: 0, to: 0 };
@@ -56,6 +70,7 @@ export function unrestrictedTimeRange(): SignalTimeRange {
 /** Every control unchecked and no period bound. */
 export function unrestrictedGeoFilters(): GeoFilterState {
   return {
+    classement: { ...DEFAULT_CLASSEMENT_FILTER },
     axes: { z: false, r: false, p: false },
     exclusions: { piiaSansProjetResidentiel: false, derogationsMineures: false },
     timeRange: unrestrictedTimeRange(),
@@ -95,8 +110,8 @@ function dateText(timestamp: number): string {
 }
 
 function readTimeRange(value: (key: string) => string | undefined, now: number): SignalTimeRange {
-  const period = value("period");
-  if (period && RELATIVE_PERIODS.has(period)) {
+  const period = canonicalPeriod(value("period"));
+  if (period) {
     if (period === "all") return unrestrictedTimeRange();
     return normalizeSignalTimeRange({ mode: "relative", relative: period, from: 0, to: now }, now);
   }
@@ -109,8 +124,7 @@ function readTimeRange(value: (key: string) => string | undefined, now: number):
 
 /** A recognized relative `period`, or a valid custom `dateFrom`+`dateTo` window. */
 function hasExplicitPeriod(value: (key: string) => string | undefined): boolean {
-  const period = value("period");
-  if (period && RELATIVE_PERIODS.has(period)) return true;
+  if (canonicalPeriod(value("period"))) return true;
   const from = civilDate(value("dateFrom"));
   const to = civilDate(value("dateTo"));
   return from !== null && to !== null && from <= to;
@@ -150,6 +164,9 @@ export function readGeoFilters(filters: Record<string, readonly string[]>, now =
   const minimum = Number(value("lotMinArea") ?? 0);
   const timeRange = readTimeRange(value, now);
   return {
+    // One parameter, canonical class order; `none` preserves an empty selection.
+    classement: value("classement") === undefined ? { ...DEFAULT_CLASSEMENT_FILTER }
+      : Object.fromEntries(SIGNAL_CLASSES.map(classe => [classe, value("classement")!.split(",").includes(classe)])) as ClassementFilter,
     axes: { z: value("zonage") === "1", r: value("residentiel") === "1", p: value("precoce") === "1" },
     exclusions: {
       piiaSansProjetResidentiel: value("excludePiia") === "1",
@@ -180,6 +197,9 @@ export function writeLotFilters(lots: EvalLotFilter): Record<string, string[]> {
 /** Named restrictions describe the sole residual vivier, never a selectable mode. */
 export function writeGeoFilters(state: GeoFilterState): Record<string, string[]> {
   const filters: Record<string, string[]> = {};
+  if (state.classement && SIGNAL_CLASSES.some(classe => state.classement![classe] !== DEFAULT_CLASSEMENT_FILTER[classe])) {
+    filters.classement = [SIGNAL_CLASSES.filter(classe => state.classement![classe]).join(",") || "none"];
+  }
   const flag = (key: string, enabled: boolean) => { if (enabled) filters[key] = ["1"]; };
   flag("zonage", state.axes.z);
   flag("residentiel", state.axes.r);
