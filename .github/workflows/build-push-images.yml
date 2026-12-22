@@ -180,6 +180,12 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
         run: |
+          # Validate before writing to $GITHUB_OUTPUT: a multiline value could
+          # close the heredoc below and add outputs. The value is not echoed.
+          if [ -n "$TAG" ] && ! [[ "$TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+            echo "::error title=Invalid image tag::input 'tag' must match ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ (value not shown). Nothing was built or pushed."
+            exit 1
+          fi
           {
             echo "tags<<EOF"
             echo "${IMAGE_PREFIX}/${{ matrix.image }}:${{ steps.vars.outputs.sha }}"
@@ -240,12 +246,16 @@ jobs:
           path: cutover-${{ matrix.service }}.json
 
       - name: Summary
+        # SECURITY: this output contains the user-controlled `tag` input, so it
+        # goes through `env` like the input itself.
+        env:
+          TAGS: ${{ steps.tags.outputs.tags }}
         run: |
           {
             echo "### Pushed \`${{ matrix.image }}\`"
             echo ""
             echo '```'
-            echo "${{ steps.tags.outputs.tags }}"
+            echo "$TAGS"
             echo "digest: ${{ steps.build.outputs.digest }}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
