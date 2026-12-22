@@ -71,7 +71,8 @@ jobs:
           # as ${{ inputs.reason }} inside the script (shell injection).
           REASON: ${{ inputs.reason }}
         run: |
-          echo "::warning title=Manual rollback (preprod)::reason: $REASON"
+          # Newlines stripped: a multiline reason could emit workflow commands.
+          echo "::warning title=Manual rollback (preprod)::reason: ${REASON//[$'\r\n']/ }"
           bash deploy/ci/rollback-release.sh
 
       - uses: ./deploy/cutover/lock-action
@@ -119,7 +120,8 @@ jobs:
           # as ${{ inputs.reason }} inside the script (shell injection).
           REASON: ${{ inputs.reason }}
         run: |
-          echo "::warning title=Manual rollback (prod)::reason: $REASON"
+          # Newlines stripped: a multiline reason could emit workflow commands.
+          echo "::warning title=Manual rollback (prod)::reason: ${REASON//[$'\r\n']/ }"
           bash deploy/ci/rollback-release.sh
       - uses: ./deploy/cutover/lock-action
         if: always() && env.CUTOVER_LOCK_RUN != ''
