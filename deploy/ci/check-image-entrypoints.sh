@@ -5,11 +5,11 @@
 # `entryPoints`; a script that is not listed is ABSENT from the image and the Job dies
 # with MODULE_NOT_FOUND (GH #812: graph-city-key-repair, run 37872994587).
 #
-# Entrypoints: the ACTIVE entries of the API build only. Both build stages of
-# api/Dockerfile (`build` for the Node 24 `jobs` target, `build26` for the
-# Node 26 `service` target) run the single shared, versioned program
-# api/scripts/build-bundle.mjs, differing only by the esbuild target argument
-# (node24 / node26); this script requires both invocations in the Dockerfile
+# Entrypoints: the ACTIVE entries of the API build only. The single
+# `build26` stage of api/Dockerfile (Node 26, for both the `service` and
+# `jobs` targets) runs the shared, versioned program
+# api/scripts/build-bundle.mjs (esbuild target node26); this script
+# requires that invocation in the Dockerfile
 # and parses that one file (no duplicated inline program to diverge). JS `//`
 # and `/* */` comments are stripped outside strings, and the build call whose
 # `outdir` is 'api/dist' is selected: its `entryPoints` map to
@@ -37,8 +37,6 @@ die() { echo "FAIL: $*" >&2; exit 1; }
 
 [ -f "$DOCKERFILE" ] || die "$DOCKERFILE not found"
 [ -f "$BUNDLE_SCRIPT" ] || die "$BUNDLE_SCRIPT not found"
-grep -Fq 'node api/scripts/build-bundle.mjs node24' "$DOCKERFILE" \
-  || die "api/Dockerfile does not run the shared bundle program for node24 (node api/scripts/build-bundle.mjs node24)"
 grep -Fq 'node api/scripts/build-bundle.mjs node26' "$DOCKERFILE" \
   || die "api/Dockerfile does not run the shared bundle program for node26 (node api/scripts/build-bundle.mjs node26)"
 
