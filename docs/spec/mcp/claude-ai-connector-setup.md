@@ -29,12 +29,12 @@ Guide utilisateur — 5 minutes. Prérequis : un compte claude.ai **Pro, Max, Te
   `immo:artifacts:write` **et `offline_access`** en plus des trois scopes de
   données. Prérequis : le catalogue de l'IdP préprod et le client `immo-mcp`
   déclarent ces scopes (la ligne `immo-mcp` préprod est éligible au
-  rafraîchissement ; la ligne prod ne l'est pas — ne pas cocher
-  `offline_access` en production, la demande serait refusée).
-- En production, ne demander que les trois scopes de données. Activer le
-  maintien de connexion en prod exige d'abord une décision du Product Owner
-  (rendre la ligne client `immo-mcp` éligible côté IdP), puis une mise à jour
-  de ce guide.
+  rafraîchissement).
+- En production, depuis la bascule v1.2.20 (2026-11-14), le serveur annonce la
+  même liste (scopes de données, scopes artefacts, `offline_access`).
+  Prérequis identique : le catalogue de l'IdP prod et la ligne client
+  `immo-mcp` prod déclarent ces scopes et autorisent `refresh_token`. Si une
+  demande est refusée (`invalid_scope`), vérifier d'abord ce prérequis.
 
 ## Étapes
 
@@ -43,8 +43,11 @@ Guide utilisateur — 5 minutes. Prérequis : un compte claude.ai **Pro, Max, Te
 2. Cliquer **« Add custom connector »**.
 3. Renseigner :
    - **Name** : `Radar immobilier`
-   - **Remote MCP server URL** : `https://immo.sent-tech.ca/mcp`
-4. Ouvrir **Advanced settings** dans la même boîte de dialogue :
+   - **Remote MCP server URL** : `https://immo.sent-tech.ca/mcp` (URL exacte, sans `/` final)
+4. Ouvrir **Advanced settings** dans la même boîte de dialogue, option
+   **« Your own OAuth client »** (ni enregistrement automatique, ni client
+   pré-rempli : l'IdP n'expose ni `registration_endpoint`, ni document de
+   métadonnées client) :
    - **OAuth Client ID** : coller le client ID fourni ;
    - **Client Secret** : laisser **vide**.
 5. Cliquer **Add**. Une fenêtre de connexion `auth.sent-tech.ca` s'ouvre :
@@ -71,6 +74,13 @@ Poser des questions en langage naturel ; Claude appelle les outils du radar :
   artefacts.
 - **Le connecteur n'apparaît pas dans une conversation** : l'activer dans
   **Search & tools** (il est désactivé par défaut par conversation).
+- **`invalid_target` au retour du login** : l'URL saisie n'est pas l'URL exacte
+  (`https://immo.sent-tech.ca` au lieu de `https://immo.sent-tech.ca/mcp`, ou
+  `https://immo.sent-tech.ca/mcp/` avec slash final) — ressaisir l'URL exacte,
+  sans slash final.
+- **`invalid_scope`** : un scope demandé n'existe pas côté IdP (p. ex. `openid`
+  ajouté à la main) — ne demander que les scopes listés ci-dessus, puis
+  déconnecter et reconnecter le connecteur.
 
 ## Références
 

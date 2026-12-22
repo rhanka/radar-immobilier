@@ -39,6 +39,7 @@ sed '/ARTIFACTS_CONTROL_MODE:/a\  ARTIFACTS_CONTENT_BASE: pages.fixture.test\n  
   | sed -e 's/artifacts-content-unverified.invalid/pages.fixture.test/g' \
     -e 's/radar-artifact-content-unverified-tls/fixture-content-tls/g' \
     -e "s#radar-api:latest#radar-api@sha256:$(printf 'a%.0s' {1..64})#g" \
+    -e "s#radar-api-jobs:latest#radar-api-jobs@sha256:$(printf 'a%.0s' {1..64})#g" \
     -e "s#radar-ui:[^ ]*#radar-ui@sha256:$(printf 'b%.0s' {1..64})#g" >"$CASE_ROOT/preparation.yaml"
 sed 's/ARTIFACTS_CONTROL_MODE: "off"/ARTIFACTS_CONTROL_MODE: validation/' "$CASE_ROOT/preparation.yaml" >"$CASE_ROOT/activation.yaml"
 sed -e '/^  ARTIFACTS_/ { /ARTIFACTS_CONTENT_BASE:/!d; }' \
@@ -69,25 +70,25 @@ run_bad "$CASE_ROOT" 'rejects a control mode other than off by default' 'expecte
 fixture; sed -i '/ARTIFACTS_CONTROL_MODE:/a\  ARTIFACTS_S3_BUCKET: "invented-bucket"' "$CASE_ROOT/$CONTROL"
 run_bad "$CASE_ROOT" 'rejects an invented storage value' 'ARTIFACTS_S3_BUCKET must stay absent'; rm -rf "$CASE_ROOT"
 
-fixture; sed -i 's#args: \["content-deny"\]#args: ["content-deny"]\n          command: ["sh"]#' "$CASE_ROOT/$DENY"
-run_bad "$CASE_ROOT" 'rejects a command: override bypassing entrypoint validation' 'bypasses entrypoint validation'; rm -rf "$CASE_ROOT"
+fixture; sed -i 's#command: \["node", "api/dist/artifacts/content-deny-server.js"\]#command: ["sh"]#' "$CASE_ROOT/$DENY"
+run_bad "$CASE_ROOT" 'rejects a shell command on the denial container' 'exact content-deny command missing'; rm -rf "$CASE_ROOT"
 
-fixture; sed -i 's#args: \["content-deny"\]#args: ["content-deny"]\n          env:\n            - name: EXTRA\n              value: leaked#' "$CASE_ROOT/$DENY"
+fixture; sed -i 's#command: \["node", "api/dist/artifacts/content-deny-server.js"\]#command: ["node", "api/dist/artifacts/content-deny-server.js"]\n          env:\n            - name: EXTRA\n              value: leaked#' "$CASE_ROOT/$DENY"
 run_bad "$CASE_ROOT" 'rejects a non-PORT variable on the denial container' 'only PORT env allowed'; rm -rf "$CASE_ROOT"
 
-fixture; sed -i 's#args: \["content-deny"\]#args: ["content-deny"]\n          env:\n            - name: PORT\n              value: "3000"#' "$CASE_ROOT/$DENY"
+fixture; sed -i 's#command: \["node", "api/dist/artifacts/content-deny-server.js"\]#command: ["node", "api/dist/artifacts/content-deny-server.js"]\n          env:\n            - name: PORT\n              value: "3000"#' "$CASE_ROOT/$DENY"
 run_ok "$CASE_ROOT" 'accepts a literal PORT on the denial container'; rm -rf "$CASE_ROOT"
 
-fixture; sed -i 's#args: \["content-deny"\]#args: ["content-deny"]\n          env:\n            - name: EXTRA#' "$CASE_ROOT/$DENY"
+fixture; sed -i 's#command: \["node", "api/dist/artifacts/content-deny-server.js"\]#command: ["node", "api/dist/artifacts/content-deny-server.js"]\n          env:\n            - name: EXTRA#' "$CASE_ROOT/$DENY"
 run_bad "$CASE_ROOT" 'rejects a non-PORT variable without a value' 'only PORT env allowed'; rm -rf "$CASE_ROOT"
 
-fixture; sed -i 's#args: \["content-deny"\]#args: ["content-deny"]\n          envFrom:\n            - secretRef:\n                name: radar-artifacts-preprod#' "$CASE_ROOT/$DENY"
+fixture; sed -i 's#command: \["node", "api/dist/artifacts/content-deny-server.js"\]#command: ["node", "api/dist/artifacts/content-deny-server.js"]\n          envFrom:\n            - secretRef:\n                name: radar-artifacts-preprod#' "$CASE_ROOT/$DENY"
 run_bad "$CASE_ROOT" 'rejects envFrom on the denial container' 'envFrom forbidden'; rm -rf "$CASE_ROOT"
 
-fixture; sed -i 's#args: \["content-deny"\]#args: ["content-deny"]\n          env:\n            - name: PORT\n              valueFrom:\n                fieldRef:\n                  fieldPath: metadata.name#' "$CASE_ROOT/$DENY"
+fixture; sed -i 's#command: \["node", "api/dist/artifacts/content-deny-server.js"\]#command: ["node", "api/dist/artifacts/content-deny-server.js"]\n          env:\n            - name: PORT\n              valueFrom:\n                fieldRef:\n                  fieldPath: metadata.name#' "$CASE_ROOT/$DENY"
 run_bad "$CASE_ROOT" 'rejects valueFrom on the denial container' 'valueFrom forbidden'; rm -rf "$CASE_ROOT"
 
-fixture; sed -i 's#args: \["content-deny"\]#args: ["content-deny"]\n          env:\n            - name: PORT\n              valueFrom:\n                secretKeyRef:\n                  name: radar-artifacts-preprod\n                  key: PORT#' "$CASE_ROOT/$DENY"
+fixture; sed -i 's#command: \["node", "api/dist/artifacts/content-deny-server.js"\]#command: ["node", "api/dist/artifacts/content-deny-server.js"]\n          env:\n            - name: PORT\n              valueFrom:\n                secretKeyRef:\n                  name: radar-artifacts-preprod\n                  key: PORT#' "$CASE_ROOT/$DENY"
 run_bad "$CASE_ROOT" 'rejects a secret valueFrom on the denial container' 'valueFrom forbidden'; rm -rf "$CASE_ROOT"
 
 fixture; sed -i '/automountServiceAccountToken: false/d' "$CASE_ROOT/$DENY"
@@ -99,7 +100,7 @@ run_bad "$CASE_ROOT" 'rejects a mounted ServiceAccount token' 'token mount forbi
 fixture; sed -i 's#automountServiceAccountToken: false#automountServiceAccountToken: false\n      serviceAccountName: radar-deployer#' "$CASE_ROOT/$DENY"
 run_bad "$CASE_ROOT" 'rejects a serviceAccountName on the denial pod' 'serviceAccountName forbidden'; rm -rf "$CASE_ROOT"
 
-fixture; sed -i 's#args: \["content-deny"\]#args: ["content-deny"]\n          volumeMounts:\n            - name: creds\n              mountPath: /creds#' "$CASE_ROOT/$DENY"
+fixture; sed -i 's#command: \["node", "api/dist/artifacts/content-deny-server.js"\]#command: ["node", "api/dist/artifacts/content-deny-server.js"]\n          volumeMounts:\n            - name: creds\n              mountPath: /creds#' "$CASE_ROOT/$DENY"
 sed -i 's#automountServiceAccountToken: false#automountServiceAccountToken: false\n      volumes:\n        - name: creds\n          secret:\n            secretName: radar-artifacts-preprod#' "$CASE_ROOT/$DENY"
 run_bad "$CASE_ROOT" 'rejects a secret volume on the denial pod' 'volume mount forbidden'; rm -rf "$CASE_ROOT"
 

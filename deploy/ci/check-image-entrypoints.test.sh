@@ -19,45 +19,42 @@ NOT_LISTED='dist/scripts/absent.js but api/src/scripts/absent.ts is not an esbui
 
 CASES=()
 trap 'rm -rf "${CASES[@]}"' EXIT
-# Minimal tree shaped like the real api/Dockerfile: one RUN writes the esbuild program with
-# printf '%s\n' "<line>"..., an API build (outdir api/dist, outbase api/src) with two entries,
-# and an independent immo-mcp build. One Job runs each listed API script.
-# $1: extra Dockerfile lines inside the API entryPoints array; $2: extra lines after both builds.
+# Minimal tree shaped like the real one: api/scripts/build-bundle.mjs holds the
+# esbuild program (an API build, outdir api/dist + outbase api/src, with two
+# entries, and an independent immo-mcp build), api/Dockerfile runs it for
+# node26. One Job runs each listed API script.
+# $1: extra bundle lines inside the API entryPoints array; $2: extra bundle lines after both builds.
 fixture() {
   CASE_ROOT="$(mktemp -d)"; CASES+=("$CASE_ROOT")
-  mkdir -p "$CASE_ROOT/api/src/scripts" "$CASE_ROOT/deploy/k8s" "$CASE_ROOT/.github/workflows"
+  mkdir -p "$CASE_ROOT/api/scripts" "$CASE_ROOT/api/src/scripts" "$CASE_ROOT/deploy/k8s" "$CASE_ROOT/.github/workflows"
   {
     cat <<'EOF'
-FROM node:24-bookworm-slim AS build
-# Bundle ALL runtime entrypoints: 'api/src/scripts/absent.ts' is NOT one (prose comment).
-RUN npm install --no-save esbuild@0.24.0 \
- && printf '%s\n' \
-  "import { build } from 'esbuild';" \
-  "await build({" \
-  "  entryPoints: [" \
-  "    'api/src/index.ts'," \
-  "    'api/src/scripts/present.ts'," \
+import { build } from 'esbuild';
+await build({
+  entryPoints: [
+    'api/src/index.ts',
+    'api/src/scripts/present.ts',
 EOF
     [ -z "${1:-}" ] || printf '%s\n' "$1"
     cat <<'EOF'
-  "  ]," \
-  "  bundle: true, platform: 'node', format: 'esm', target: 'node24'," \
-  "  outdir: 'api/dist', outbase: 'api/src', entryNames: '[dir]/[name]'," \
-  "  plugins: [{ name: 'ext', setup(b){ b.onResolve({ filter: /^[^.\/]/ }, a => null); } }]," \
-  "});" \
-  "// SECOND, separate build call: 'api/src/scripts/absent.ts' in a comment is no entry." \
-  "await build({" \
-  "  entryPoints: ['packages/immo-mcp/src/server-http.ts']," \
-  "  outdir: 'packages/immo-mcp/dist', outbase: 'packages/immo-mcp/src'," \
-  "  banner: { js: 'import { createRequire as __cr } from \"node:module\";' }," \
-  "});" \
+  ],
+  bundle: true, platform: 'node', format: 'esm', target: 'node24',
+  outdir: 'api/dist', outbase: 'api/src', entryNames: '[dir]/[name]',
+  plugins: [{ name: 'ext', setup(b){ b.onResolve({ filter: /^[^.\/]/ }, a => null); } }],
+});
+// SECOND, separate build call: 'api/src/scripts/absent.ts' in a comment is no entry.
+await build({
+  entryPoints: ['packages/immo-mcp/src/server-http.ts'],
+  outdir: 'packages/immo-mcp/dist', outbase: 'packages/immo-mcp/src',
+  banner: { js: 'import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);' },
+});
 EOF
     [ -z "${2:-}" ] || printf '%s\n' "$2"
-    cat <<'EOF'
-  "// end of program" > /workspace/esbuild.mjs \
- && node /workspace/esbuild.mjs
+  } >"$CASE_ROOT/api/scripts/build-bundle.mjs"
+  cat <<'EOF' >"$CASE_ROOT/api/Dockerfile"
+FROM ghcr.io/rhanka/base/node-dev AS build26
+RUN npm install --no-save esbuild@0.25.12 && node api/scripts/build-bundle.mjs node26
 EOF
-  } >"$CASE_ROOT/api/Dockerfile"
   : >"$CASE_ROOT/api/src/index.ts"
   : >"$CASE_ROOT/api/src/scripts/present.ts"
   : >"$CASE_ROOT/api/src/scripts/absent.ts"
@@ -66,32 +63,33 @@ EOF
   printf '%s\n' 'jobs:' '  x:' '    steps:' '      - run: echo "https://h/build.json"' \
     >"$CASE_ROOT/.github/workflows/w.yml"
 }
-# Literal (non-pattern) replacement in the fixture Dockerfile; a missing anchor is a test failure.
+# Literal (non-pattern) replacement in the fixture bundle; a missing anchor is a test failure.
 replace() {
   local content
-  content="$(cat "$CASE_ROOT/api/Dockerfile")"
+  content="$(cat "$CASE_ROOT/api/scripts/build-bundle.mjs")"
   [[ "$content" == *"$1"* ]] || { bad "fixture anchor not found: $1"; return 1; }
-  printf '%s\n' "${content//"$1"/"$2"}" >"$CASE_ROOT/api/Dockerfile"
+  printf '%s\n' "${content//"$1"/"$2"}" >"$CASE_ROOT/api/scripts/build-bundle.mjs"
 }
 absent_job() { printf '%s\n' '              node dist/scripts/absent.js __ARGS__' >>"$CASE_ROOT/deploy/k8s/job.yaml"; }
 
 run_ok "$ROOT" 'accepts the released manifests and api/Dockerfile'
 released="$(bash "$CHECK" "$ROOT" 2>&1)"
 # The 25 existing API entrypoints plus the refresh requeue operator and
-# recurrent scripts.
-grep -Fq ', 27 entrypoint(s))' <<<"$released" && ok 'counts the 27 active API entrypoints of api/Dockerfile' \
-  || bad "counts the 27 active API entrypoints of api/Dockerfile (got: $released)"
+# recurrent scripts, plus the Chaperon triage reprise operator.
+grep -Fq ', 29 entrypoint(s))' <<<"$released" && ok 'counts the 29 active API entrypoints of api/scripts/build-bundle.mjs' \
+  || bad "counts the 29 active API entrypoints of api/scripts/build-bundle.mjs (got: $released)"
 
-for script in init-workspace-authority attach-personal-history base-api-personal-activation base-preprod-job; do
+for script in init-workspace-authority attach-personal-history base-api-personal-activation base-preprod-job chaperon-reprise-apply; do
   fixture
   cp "$ROOT/api/Dockerfile" "$CASE_ROOT/api/Dockerfile"
+  cp "$ROOT/api/scripts/build-bundle.mjs" "$CASE_ROOT/api/scripts/build-bundle.mjs"
   while IFS= read -r source; do
     mkdir -p "$CASE_ROOT/$(dirname "$source")"
     : > "$CASE_ROOT/$source"
-  done < <(grep -oE 'api/src/[A-Za-z0-9_./-]+\.ts' "$CASE_ROOT/api/Dockerfile" | sort -u)
+  done < <(grep -oE 'api/src/[A-Za-z0-9_./-]+\.ts' "$CASE_ROOT/api/scripts/build-bundle.mjs" | sort -u)
   printf 'command: ["node", "dist/scripts/%s.js"]\n' "$script" > "$CASE_ROOT/deploy/k8s/job.yaml"
   run_ok "$CASE_ROOT" "ships the $script operator entrypoint"
-  sed -i "\#'api/src/scripts/$script.ts',#d" "$CASE_ROOT/api/Dockerfile"
+  sed -i "\#'api/src/scripts/$script.ts',#d" "$CASE_ROOT/api/scripts/build-bundle.mjs"
   run_bad "$CASE_ROOT" "rejects removal of the $script operator entrypoint" 'not an esbuild entrypoint'
 done
 
@@ -102,7 +100,7 @@ fixture
 absent_job
 run_bad "$CASE_ROOT" 'rejects a Job script missing from the esbuild entrypoints (GH #812)' "$NOT_LISTED"
 
-fixture "  \"    'api/src/scripts/absent.ts',\" \\"
+fixture "    'api/src/scripts/absent.ts',"
 absent_job
 run_ok "$CASE_ROOT" 'accepts the same Job once its entry is active in the API build'
 
@@ -119,49 +117,45 @@ fixture
 printf '%s\n' 'command: ["node", "dist/scripts/ghost.js"]' >>"$CASE_ROOT/deploy/k8s/job.yaml"
 run_bad "$CASE_ROOT" 'rejects a script with no source at all' 'no source api/src/scripts/ghost.ts exists'
 
-fixture "  \"    'api/src/scripts/gone.ts',\" \\"
-run_bad "$CASE_ROOT" 'rejects a Dockerfile entrypoint whose source is gone' 'entrypoint api/src/scripts/gone.ts does not exist'
+fixture "    'api/src/scripts/gone.ts',"
+run_bad "$CASE_ROOT" 'rejects a bundle entrypoint whose source is gone' 'entrypoint api/src/scripts/gone.ts does not exist'
 
 # ASTRA-832-01: only ACTIVE entries of the API build count.
-fixture "#  \"    'api/src/scripts/absent.ts',\" \\"
-absent_job
-run_bad "$CASE_ROOT" 'rejects an entry commented out with a Dockerfile # line' "$NOT_LISTED"
-
-fixture "  \"    // 'api/src/scripts/absent.ts',\" \\"
+fixture "    // 'api/src/scripts/absent.ts',"
 absent_job
 run_bad "$CASE_ROOT" 'rejects an entry commented out with a JS // comment' "$NOT_LISTED"
 
-fixture "  \"    /* disabled:\" \\
-  \"    'api/src/scripts/absent.ts',\" \\
-  \"    */\" \\"
+fixture "    /* disabled:
+    'api/src/scripts/absent.ts',
+    */"
 absent_job
 run_bad "$CASE_ROOT" 'rejects an entry inside a JS /* */ block comment' "$NOT_LISTED"
 
-fixture '' "  \"await build({ entryPoints: ['api/src/scripts/absent.ts'], outdir: 'other/dist', outbase: 'api/src' });\" \\"
+fixture '' "await build({ entryPoints: ['api/src/scripts/absent.ts'], outdir: 'other/dist', outbase: 'api/src' });"
 absent_job
 run_bad "$CASE_ROOT" 'rejects an entry that belongs to another build call (outdir other/dist)' "$NOT_LISTED"
 
-fixture "  \"    'api/src/scripts/present.ts'.replace('//', '/* x */'),\" \\"
+fixture "    'api/src/scripts/present.ts'.replace('//', '/* x */'),"
 run_bad "$CASE_ROOT" 'rejects an entryPoints element that is not a plain string' 'unsupported entryPoints element'
 
 fixture
-sed -i "s#outdir: 'api/dist', ##" "$CASE_ROOT/api/Dockerfile"
-run_bad "$CASE_ROOT" 'rejects a Dockerfile without an api/dist build call' "no esbuild build call with outdir 'api/dist'"
+sed -i "s#outdir: 'api/dist', ##" "$CASE_ROOT/api/scripts/build-bundle.mjs"
+run_bad "$CASE_ROOT" 'rejects a bundle without an api/dist build call' "no esbuild build call with outdir 'api/dist'"
 
 fixture
-sed -i "s#outbase: 'api/src', ##" "$CASE_ROOT/api/Dockerfile"
+sed -i "s#outbase: 'api/src', ##" "$CASE_ROOT/api/scripts/build-bundle.mjs"
 run_bad "$CASE_ROOT" 'rejects an API build without an explicit outbase' "has no outbase"
 
-fixture "  \"    'packages/immo-mcp/src/other.ts',\" \\"
+fixture "    'packages/immo-mcp/src/other.ts',"
 run_bad "$CASE_ROOT" 'rejects an API entry outside its outbase' 'packages/immo-mcp/src/other.ts is outside outbase api/src'
 
-fixture "  \"    'api/src/scripts/absent.ts', // still listed: '//' and '/*' inside strings are text\" \\"
+fixture "    'api/src/scripts/absent.ts', // still listed: '//' and '/*' inside strings are text"
 absent_job
 run_ok "$CASE_ROOT" 'keeps an active entry followed by a trailing JS comment'
 
 # ASTRA-832-R2-01: output options must be complete string literals; absent != non-literal.
 OPTS="outdir: 'api/dist', outbase: 'api/src', entryNames: '[dir]/[name]',"
-IMPORT="\"import { build } from 'esbuild';\" \\"
+IMPORT="import { build } from 'esbuild';"
 
 fixture
 replace "$OPTS" "outdir: 'api/dist', outbase: 'api/src', entryNames: '[dir]/[name]' + '-different',"
@@ -174,11 +168,11 @@ run_bad "$CASE_ROOT" 'rejects an outdir concatenation' 'outdir is not a plain st
 fixture
 replace "$OPTS" "outdir: 'api/dist', outbase: 'api/src', entryNames: names,"
 replace "$IMPORT" "$IMPORT
-  \"const names = '[name]';\" \\"
+const names = '[name]';"
 run_bad "$CASE_ROOT" 'rejects an entryNames variable' 'entryNames is not a plain string literal'
 
 fixture
-replace "$OPTS" "outdir: 'api/dist', outbase: 'api/src', entryNames: \\\`[name]\\\`,"
+replace "$OPTS" "outdir: 'api/dist', outbase: 'api/src', entryNames: \`[name]\`,"
 run_bad "$CASE_ROOT" 'rejects an entryNames template literal' 'entryNames is not a plain string literal'
 
 fixture
@@ -221,12 +215,16 @@ run_bad "$CASE_ROOT" 'rejects an escape sequence in an output option' 'outdir is
 fixture
 replace "entryPoints: ['packages/immo-mcp/src/server-http.ts']," "entryPoints: [serverEntry],"
 replace "$IMPORT" "$IMPORT
-  \"const serverEntry = 'packages/immo-mcp/src/server-http.ts';\" \\"
+const serverEntry = 'packages/immo-mcp/src/server-http.ts';"
 run_ok "$CASE_ROOT" 'accepts a variable in the entryPoints of the independent immo-mcp build'
 
 fixture
 replace "outdir: 'packages/immo-mcp/dist'," "outdir: dir,"
 run_bad "$CASE_ROOT" 'rejects a non-literal outdir in another build (output tree unknown)' 'outdir is not a plain string literal'
+
+fixture
+sed -i '/build-bundle.mjs node26/d' "$CASE_ROOT/api/Dockerfile"
+run_bad "$CASE_ROOT" 'rejects a Dockerfile that does not run the bundle program for node26' 'build-bundle.mjs node26'
 
 # ASTRA-832-02: two references sharing one separator are both checked.
 fixture

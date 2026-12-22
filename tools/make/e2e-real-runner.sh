@@ -29,9 +29,11 @@ case "$phase" in
     node ui/e2e-real/local-proxy.mjs "${PLAYWRIGHT_UI_BASE_URL##*:}" "${E2E_UI_UPSTREAM}" &
     wait_for "${PLAYWRIGHT_UI_BASE_URL}/"
     node --import tsx ui/e2e-real/seed.mjs --verify
-    ./node_modules/.bin/playwright install --with-deps --only-shell chromium
+    # UIDFIX-EX1: no --with-deps (apt needs root; the runner is the
+    # host user now). System deps are baked in e2e/Dockerfile.
+    ./node_modules/.bin/playwright install --only-shell chromium
     cd ui
-    ../node_modules/.bin/playwright test --config playwright.real.config.ts
+    ../node_modules/.bin/playwright test --config playwright.real.config.ts "${E2E_SPEC:-e2e-real}"
     ;;
   *)
     echo "[e2e] unknown phase: $phase" >&2

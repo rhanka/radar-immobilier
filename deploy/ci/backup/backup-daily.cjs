@@ -27,7 +27,14 @@
 //   pg/D/globals.sql (+ .sha256)         roles/tablespaces, no passwords
 //   docs/<key>                           incremental server-side mirror of
 //                                        $SOURCE_DOCS_BUCKET (bucket versioning
-//                                        keeps prior contents)
+//                                        keeps prior contents). The CopySource
+//                                        names the KEY only (no versionId): the
+//                                        copy takes the current version at copy
+//                                        time, so a source object deleted between
+//                                        the listing and the copy answers 404 —
+//                                        re-checked by a HEAD of the source and
+//                                        counted `vanished` when confirmed gone
+//                                        (see DOCS_VANISHED_MAX_* below).
 //   docs-inventory/D.json                source state at D (key, size, ETag) +
 //                                        the backup ETag/version that holds it
 //   manifests/D.json                     THE backup record of day D
@@ -39,6 +46,15 @@
 // Manifest status: complete | partial (docs objects still pending — time budget,
 // request deadline, SIGTERM — or inventory not written; no error answer — exit 0,
 // not a failure; `partialReason` says why) | incomplete (docs errors — exit 4).
+// A source object that vanished between the listing and the copy (404 on the
+// CopyObject, confirmed gone by a HEAD of the source — the PV refresh writes to
+// the same bucket) is counted `vanished`, excluded from the inventory and is NOT
+// a failure by itself; over DOCS_VANISHED_MAX_COUNT / DOCS_VANISHED_MAX_RATIO the
+// day stays incomplete (a mass deletion must not hide). A copy 404 whose source
+// HEAD still resolves (transient provider answer, replica lag — prod
+// 2026-12-22) is retried a bounded number of times
+// (DOCS_COPY_NOTFOUND_MAX_ATTEMPTS): only a 404 that persists on every attempt
+// with the source present counts `failed`.
 //
 // S3 DEADLINES (incident 2026-09-26 on geo: one CopyObject never answered, the Job
 // died on activeDeadlineSeconds with no manifest, no inventory, no latest.json):
@@ -63,7 +79,8 @@
 //   2 refusal: bucket guard, versioning off, dump size anomaly, docs source
 //     empty or collapsed (no manifest, no purge)
 //   3 purge planning or execution failed AFTER a complete manifest (backup valid)
-//   4 manifest written with status=incomplete (docs copy/listing errors)
+//   4 manifest written with status=incomplete (docs copy/listing errors, or
+//     vanished over the threshold)
 //   5 freshness check failed (stale or not complete for too long)
 // =============================================================================
 
@@ -263,13 +280,35 @@ function checkDocsSource({ count, previousCount, minRatio }) {
   return { ok: true, reason: null };
 }
 
+// Cap on objects that vanished between the listing and the copy. Over EITHER cap
+// (absolute count or ratio of the listed objects) the day stays incomplete, so a
+// mass deletion of the source bucket is never hidden behind "vanished". 0
+// disables a cap. The ratio denominator is ALL source objects listed at D
+// (counts.objects), not only the day's copies: the cap measures how much of the
+// source disappeared during the run, which is what a mass deletion would look
+// like. With the prod defaults (maxCount 50, maxRatio 0.01 of ~464k objects)
+// the count cap binds first; the ratio cap matters when maxCount is lowered to
+// 0 or on small volumes (selftests).
+function vanishedOverCap(vanished, objects, maxCount, maxRatio) {
+  if (!vanished) return false;
+  const overCount = maxCount > 0 && vanished > maxCount;
+  const overRatio = maxRatio > 0 && objects > 0 && vanished > objects * maxRatio;
+  return overCount || overRatio;
+}
+
 // Manifest status from the docs outcome (PG is always complete once we get here).
 // `complete` needs EVERY listed object backed up or excluded (0 pending, 0 failed,
-// backedUp + excluded = objects) AND the inventory that proves it written
-// (`inventoryWritten` false → partial). Never complete with an object missing.
+// backedUp + excluded + vanished = objects) AND the inventory that proves it
+// written (`inventoryWritten` false → partial). Never complete with an object
+// missing. A source object that vanished between the listing and the copy is
+// counted `vanished` (confirmed gone by a HEAD of the source) and excluded from
+// the inventory: not a failure by itself — unless it exceeds the cap
+// (`vanishedOverCap`), which keeps the day incomplete so a mass deletion of the
+// source bucket is never hidden.
 function docsStatus(counts, docsError, inventoryWritten = true) {
-  if (docsError || !counts || counts.failed > 0) return 'incomplete';
-  const allThere = counts.pending === 0 && counts.backedUp + counts.excluded === counts.objects;
+  if (docsError || !counts || counts.failed > 0 || counts.vanishedOverCap) return 'incomplete';
+  const c = counts.vanished > 0 ? counts : { ...counts, vanished: 0 };
+  const allThere = c.pending === 0 && c.backedUp + c.excluded + c.vanished === c.objects;
   if (!allThere || !inventoryWritten) return 'partial';
   return 'complete';
 }
@@ -278,7 +317,9 @@ function docsStatus(counts, docsError, inventoryWritten = true) {
 // reasons only, never a key. A request deadline leaves the object `pending` on immo
 // (counted in `timedOut`): partial, exit 0, retried next night — geo#409 counts it
 // `failed`, which is also partial / exit 0 there; `failed` stays a real S3 error
-// answer on immo (incomplete, exit 4).
+// answer on immo (incomplete, exit 4). `vanished` objects (source gone after the
+// listing, confirmed by HEAD) are excluded from the inventory and not a failure;
+// over the cap they keep the day incomplete.
 function partialReasonOf(docs, budgetSeconds) {
   if (!docs || docs.status === 'complete') return null;
   if (docs.error) return `docs step failed (${docs.error})`;
@@ -286,6 +327,13 @@ function partialReasonOf(docs, budgetSeconds) {
   if (docs.stopReason === 'terminated') parts.push('terminated (SIGTERM) before the copy finished');
   else if (docs.budgetExhausted) parts.push(`docs copy budget reached (${budgetSeconds} s)`);
   if (docs.failed) parts.push(`${docs.failed} object(s) failed`);
+  if (docs.vanishedOverCap) {
+    // vanishedCap is { maxCount, maxRatio } — format it explicitly (never [object Object]).
+    const cap = docs.vanishedCap && typeof docs.vanishedCap === 'object'
+      ? `count=${docs.vanishedCap.maxCount}, ratio=${docs.vanishedCap.maxRatio}`
+      : 'unknown';
+    parts.push(`${docs.vanished} object(s) vanished (over the cap ${cap})`);
+  }
   if (docs.pending) parts.push(`${docs.pending} object(s) pending${docs.timedOut ? ` (${docs.timedOut} timed out)` : ''}`);
   if (!docs.inventoryKey) parts.push(`inventory not written (${docs.inventoryError || 'unknown'})`);
   return parts.length ? parts.join('; ') : 'docs not complete';
@@ -332,25 +380,33 @@ function planDocs(srcObjs, dstIndex, excludePrefixes) {
   }
   return { fresh, todo, excluded };
 }
-function buildInventory({ date, createdAt, sourceBucket, backupBucket, excludePrefixes, versionIds, srcObjs, dstIndex, copied, failed }) {
-  const objects = [...srcObjs].sort((a, b) => (a.Key < b.Key ? -1 : a.Key > b.Key ? 1 : 0)).map((o) => {
-    const base = {
-      key: o.Key,
-      size: Number(o.Size),
-      etag: o.ETag || null,
-      lastModified: o.LastModified ? new Date(o.LastModified).toISOString() : null,
-    };
-    const c = copied.get(o.Key);
-    if (c) return { ...base, size: c.size, state: 'backed-up', backupEtag: c.etag, versionId: c.versionId };
-    const d = dstIndex.get(o.Key);
-    if (upToDate(o, d)) return { ...base, size: Number(d.Size), state: 'backed-up', backupEtag: d.ETag || null, versionId: d.VersionId || null };
-    const state = failed.has(o.Key) ? 'failed' : excludePrefixes.some((p) => o.Key.startsWith(p)) ? 'excluded' : 'pending';
-    return { ...base, state, backupEtag: null, versionId: null };
-  });
-  const counts = { objects: objects.length, totalBytes: 0, backedUp: 0, pending: 0, failed: 0, excluded: 0 };
+function inventoryEntry(o, dstIndex, copied, failed, excludePrefixes, vanished) {
+  const base = {
+    key: o.Key,
+    size: Number(o.Size),
+    etag: o.ETag || null,
+    lastModified: o.LastModified ? new Date(o.LastModified).toISOString() : null,
+  };
+  const c = copied.get(o.Key);
+  if (c) return { ...base, size: c.size, state: 'backed-up', backupEtag: c.etag, versionId: c.versionId };
+  const d = dstIndex.get(o.Key);
+  if (upToDate(o, d)) return { ...base, size: Number(d.Size), state: 'backed-up', backupEtag: d.ETag || null, versionId: d.VersionId || null };
+  // A source object that vanished after the listing is recorded as `vanished`
+  // (no backup copy exists) — not `failed`: the day stays complete when the
+  // count is under the cap.
+  if (vanished && vanished.has(o.Key)) return { ...base, state: 'vanished', backupEtag: null, versionId: null };
+  const state = failed.has(o.Key) ? 'failed' : excludePrefixes.some((p) => o.Key.startsWith(p)) ? 'excluded' : 'pending';
+  return { ...base, state, backupEtag: null, versionId: null };
+}
+const byKey = (a, b) => (a.Key < b.Key ? -1 : a.Key > b.Key ? 1 : 0);
+function buildInventory({ date, createdAt, sourceBucket, backupBucket, excludePrefixes, versionIds, srcObjs, dstIndex, copied, failed, vanished }) {
+  const objects = [...srcObjs].sort(byKey).map((o) => inventoryEntry(o, dstIndex, copied, failed, excludePrefixes, vanished));
+  // totalBytes sums the backed-up bytes only: `excluded`, `pending`, `failed`
+  // and `vanished` entries have no backup copy at D, so their (source) size is
+  // not part of the backed-up volume.
+  const counts = { objects: objects.length, totalBytes: 0, backedUp: 0, pending: 0, failed: 0, excluded: 0, vanished: 0 };
   for (const o of objects) {
-    counts.totalBytes += o.size;
-    if (o.state === 'backed-up') counts.backedUp += 1;
+    if (o.state === 'backed-up') { counts.totalBytes += o.size; counts.backedUp += 1; }
     else counts[o.state] += 1;
   }
   return {
@@ -365,6 +421,47 @@ function buildInventory({ date, createdAt, sourceBucket, backupBucket, excludePr
     counts,
     objects,
   };
+}
+// Streamed twin of buildInventory for the production path: at 336k docs the
+// materialised form (mapped array + JSON.stringify string + upload buffer)
+// is what OOM-killed the backup init container on 2026-11-18 (heap limit
+// 512 MiB). Here entries are built one at a time and written to a file; the
+// upload then streams that file. Only counts are returned, never the array.
+async function writeInventoryFile(file, { date, createdAt, sourceBucket, backupBucket, excludePrefixes, versionIds, srcObjs, dstIndex, copied, failed, vanished }) {
+  const sorted = [...srcObjs].sort(byKey);
+  // Same convention as buildInventory: totalBytes = backed-up bytes only.
+  const counts = { objects: sorted.length, totalBytes: 0, backedUp: 0, pending: 0, failed: 0, excluded: 0, vanished: 0 };
+  for (const o of sorted) {
+    const e = inventoryEntry(o, dstIndex, copied, failed, excludePrefixes, vanished);
+    if (e.state === 'backed-up') { counts.totalBytes += e.size; counts.backedUp += 1; }
+    else counts[e.state] += 1;
+  }
+  const head = JSON.stringify({
+    format: 'radar-backup-docs-inventory/v1', date, createdAt, sourceBucket, backupBucket,
+    backupPrefix: LAYOUT.docsPrefix, excludedPrefixes: excludePrefixes, versionIds, counts,
+  }).slice(0, -1) + ',"objects":[';
+  const ws = fs.createWriteStream(file);
+  let wsError = null;
+  ws.on('error', (e) => { wsError = e; });
+  const write = async (chunk) => {
+    if (wsError) throw wsError;
+    if (!ws.write(chunk)) await new Promise((res) => ws.once('drain', res));
+    if (wsError) throw wsError;
+  };
+  try {
+    await write(head);
+    let first = true;
+    for (const o of sorted) {
+      await write((first ? '' : ',') + JSON.stringify(inventoryEntry(o, dstIndex, copied, failed, excludePrefixes, vanished)));
+      first = false;
+    }
+    await write(']}');
+    await new Promise((res, rej) => { ws.end((e) => (e ? rej(e) : res())); });
+  } catch (e) {
+    ws.destroy();
+    throw e;
+  }
+  return counts;
 }
 
 // ── config ───────────────────────────────────────────────────────────────────
@@ -430,6 +527,19 @@ function readConfig(env, mode = 'backup') {
     minDumpBytes: num('MIN_DUMP_BYTES', MIB, { min: 1 }),
     minDumpRatio: num('MIN_DUMP_RATIO', 0.5, { min: 0, integer: false }),
     minDocsRatio: num('MIN_DOCS_RATIO', 0.5, { min: 0, integer: false }),
+    // Cap on source objects that vanished between the listing and the copy
+    // (404 confirmed gone by a HEAD of the source): counted `vanished`, excluded
+    // from the inventory, not a failure — unless EITHER cap is exceeded, which
+    // keeps the day incomplete so a mass deletion is never hidden. 0 disables
+    // a cap (0/0 = no cap at all).
+    vanishedMaxCount: num('DOCS_VANISHED_MAX_COUNT', 50, { min: 0 }),
+    vanishedMaxRatio: num('DOCS_VANISHED_MAX_RATIO', 0.01, { min: 0, integer: false }),
+    // Bounded app-level retries of a CopyObject 404 whose source HEAD still
+    // resolves (transient provider answer the SDK does not retry): attempts
+    // INCLUDE the first copy, so 1 = the pre-2026-12-22 behaviour (a 404 with
+    // the source present fails the day at once). Capped at 10 like the
+    // concurrency knob above.
+    copyNotFoundMaxAttempts: Math.min(10, num('DOCS_COPY_NOTFOUND_MAX_ATTEMPTS', 3, { min: 1 })),
     multipartThreshold: num('MULTIPART_THRESHOLD_BYTES', 4096 * MIB, { min: 5 * MIB }),
     partSize: num('MULTIPART_PART_BYTES', 64 * MIB, { min: 5 * MIB }),
     retention: {
@@ -446,6 +556,7 @@ function readConfig(env, mode = 'backup') {
   };
   if (cfg.minDumpRatio >= 1) throw new BackupError(EXIT.INTEGRITY, 'invalid MIN_DUMP_RATIO (must be < 1)');
   if (cfg.minDocsRatio >= 1) throw new BackupError(EXIT.INTEGRITY, 'invalid MIN_DOCS_RATIO (must be < 1)');
+  if (cfg.vanishedMaxRatio >= 1) throw new BackupError(EXIT.INTEGRITY, 'invalid DOCS_VANISHED_MAX_RATIO (must be < 1)');
   return cfg;
 }
 // Positive bucket guard (same idea as EXPECTED_DATABASE): a misconfigured secret
@@ -772,42 +883,90 @@ async function backupDocs(ctx, date, srcObjs) {
   }
   const copied = new Map();
   const failed = new Set();
-  let next = 0; let errorsLogged = 0; let timedOut = 0; let interrupted = 0;
+  const vanished = new Set();
+  let next = 0; let errorsLogged = 0; let retriesLogged = 0; let timedOut = 0; let interrupted = 0;
   const worker = async () => {
-    while (next < plan.todo.length) {
+    outer: while (next < plan.todo.length) {
       if (stop.signal.aborted) return;
       if (ctx.now() >= deadline) { stopWith('budget'); return; }
       const o = plan.todo[next++];
-      try {
-        const out = await s3send(ctx, new ctx.sdk.CopyObjectCommand({
-          Bucket: cfg.backupBucket, Key: LAYOUT.docsPrefix + o.Key,
-          CopySource: '/' + cfg.sourceBucket + '/' + encodeKey(o.Key), MetadataDirective: 'COPY',
-        }), { kind: 'body', bytes: Number(o.Size), signal: stop.signal });
-        // The source may change after its listing. CopyObject returns no size:
-        // read the EXACT copied backup version, never the mutable current key.
-        const versionId = out.VersionId;
-        if (!versionId) throw new Error('CopyVersionMissing');
-        const head = await s3send(ctx, new ctx.sdk.HeadObjectCommand({
-          Bucket: cfg.backupBucket, Key: LAYOUT.docsPrefix + o.Key, VersionId: versionId,
-        }), { signal: stop.signal });
-        const size = Number(head.ContentLength);
-        if (!Number.isSafeInteger(size) || size < 0 || !head.ETag || head.ETag !== out.CopyObjectResult?.ETag) {
-          throw new Error('CopyMetadataMismatch');
+      // One object may need several attempts, but ONLY for the copy-404 case:
+      // every other outcome settles the object in one pass (below). A 404 whose
+      // source HEAD still resolves is a transient provider answer (SDK retries
+      // do not cover 404; prod 2026-12-22: the source was present yet the copy
+      // answered NotFound and the day failed) — retry the copy, bounded by
+      // cfg.copyNotFoundMaxAttempts, and only count `failed` when the last
+      // attempt still 404s with the source present. A deterministic cause
+      // (e.g. a CopySource encoding the provider rejects) exhausts the
+      // retries and still fails the day: fail-closed, never silently passed.
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          const out = await s3send(ctx, new ctx.sdk.CopyObjectCommand({
+            Bucket: cfg.backupBucket, Key: LAYOUT.docsPrefix + o.Key,
+            CopySource: '/' + cfg.sourceBucket + '/' + encodeKey(o.Key), MetadataDirective: 'COPY',
+          }), { kind: 'body', bytes: Number(o.Size), signal: stop.signal });
+          // The source may change after its listing. CopyObject returns no size:
+          // read the EXACT copied backup version, never the mutable current key.
+          const versionId = out.VersionId;
+          if (!versionId) throw new Error('CopyVersionMissing');
+          const head = await s3send(ctx, new ctx.sdk.HeadObjectCommand({
+            Bucket: cfg.backupBucket, Key: LAYOUT.docsPrefix + o.Key, VersionId: versionId,
+          }), { signal: stop.signal });
+          const size = Number(head.ContentLength);
+          if (!Number.isSafeInteger(size) || size < 0 || !head.ETag || head.ETag !== out.CopyObjectResult?.ETag) {
+            throw new Error('CopyMetadataMismatch');
+          }
+          copied.set(o.Key, { size, etag: head.ETag, versionId });
+        } catch (e) {
+          if (stop.signal.aborted && (e === stop.signal.reason || isStopped(e) || (e && e.name === 'AbortError'))) {
+            interrupted += 1;
+            continue outer;
+          }
+          if (isRequestTimeout(e)) {
+            timedOut += 1; // stays pending: no answer is not an error answer
+          } else if (isNotFound(e)) {
+            // The copy answers 404: the source key is gone (or never existed),
+            // or the provider answer is transient. Re-check the source BEFORE
+            // deciding: only an object confirmed gone (HEAD 404) is `vanished`;
+            // a source still present gets a bounded retry of the copy (above),
+            // and counts `failed` only once every attempt has 404'd.
+            // Fail-closed either way. A HEAD re-check that times out leaves the
+            // object pending (`timedOut`), like every other request deadline:
+            // no answer is not an error answer.
+            let gone = false; let unverified = null;
+            try {
+              await s3send(ctx, new ctx.sdk.HeadObjectCommand({ Bucket: cfg.sourceBucket, Key: o.Key }), { signal: stop.signal });
+            } catch (h) {
+              if (stop.signal.aborted && (h === stop.signal.reason || isStopped(h) || (h && h.name === 'AbortError'))) {
+                interrupted += 1;
+                continue outer;
+              }
+              if (isRequestTimeout(h)) { timedOut += 1; continue outer; } // stays pending, retried next run
+              gone = isNotFound(h);
+              if (!gone) unverified = h; // 403/5xx: the source state is unverified, not "still present"
+            }
+            if (gone) {
+              vanished.add(o.Key);
+              if (errorsLogged < 5) { errorsLogged += 1; log('docs copy not found, source vanished (object key not logged)'); }
+            } else if (unverified) {
+              failed.add(o.Key);
+              if (errorsLogged < 5) { errorsLogged += 1; log(`docs copy not found, source re-check unverified (${errName(unverified)}) (object key not logged)`); }
+            } else if (attempt < cfg.copyNotFoundMaxAttempts) {
+              if (retriesLogged < 5) { retriesLogged += 1; log(`docs copy not found, source still present, retrying attempt=${attempt + 1}/${cfg.copyNotFoundMaxAttempts} (object key not logged)`); }
+              await new Promise((res) => setTimeout(res, attempt * 1000)); // let a lagging replica catch up
+              continue; // next attempt of THIS object
+            } else {
+              failed.add(o.Key);
+              if (errorsLogged < 5) { errorsLogged += 1; log('docs copy not found, source still present (object key not logged)'); }
+            }
+          } else {
+            failed.add(o.Key);
+          }
+          if (errorsLogged < 5 && !isNotFound(e)) { errorsLogged += 1; log(`docs copy error ${errName(e)} (object key not logged)`); }
         }
-        copied.set(o.Key, { size, etag: head.ETag, versionId });
-      } catch (e) {
-        if (stop.signal.aborted && (e === stop.signal.reason || isStopped(e) || (e && e.name === 'AbortError'))) {
-          interrupted += 1;
-          continue;
-        }
-        if (isRequestTimeout(e)) {
-          timedOut += 1; // stays pending: no answer is not an error answer
-        } else {
-          failed.add(o.Key);
-        }
-        if (errorsLogged < 5) { errorsLogged += 1; log(`docs copy error ${errName(e)} (object key not logged)`); }
+        break; // settled: copied, or classified failed / vanished / timedOut
       }
-      const doneCount = copied.size + failed.size + timedOut;
+      const doneCount = copied.size + failed.size + vanished.size + timedOut;
       if (doneCount % 500 === 0) log(`docs progress ${doneCount}/${plan.todo.length}`);
     }
   };
@@ -818,12 +977,13 @@ async function backupDocs(ctx, date, srcObjs) {
     if (ctx.terminate) ctx.terminate.removeEventListener('abort', onTerminate);
   }
   const stopReason = stop.signal.aborted ? stop.signal.reason.stop : null;
-  if (stopReason) log(`docs copy stopped reason=${stopReason} copied=${copied.size} failed=${failed.size} timed_out=${timedOut} interrupted=${interrupted} not_started=${plan.todo.length - next}`);
-  const inventory = buildInventory({
+  if (stopReason) log(`docs copy stopped reason=${stopReason} copied=${copied.size} failed=${failed.size} vanished=${vanished.size} timed_out=${timedOut} interrupted=${interrupted} not_started=${plan.todo.length - next}`);
+  const inventoryFile = path.join(cfg.workDir, `inventory-${date}.json`);
+  const inventoryCounts = await writeInventoryFile(inventoryFile, {
     date, createdAt: new Date(ctx.now()).toISOString(), sourceBucket: cfg.sourceBucket, backupBucket: cfg.backupBucket,
-    excludePrefixes: cfg.excludePrefixes, versionIds, srcObjs, dstIndex, copied, failed,
+    excludePrefixes: cfg.excludePrefixes, versionIds, srcObjs, dstIndex, copied, failed, vanished,
   });
-  return { inventory, copied: copied.size, alreadyUpToDate: plan.fresh.length, budgetHit: stopReason === 'budget', stopReason, timedOut, interrupted, versionIds };
+  return { inventoryFile, inventoryCounts, copied: copied.size, alreadyUpToDate: plan.fresh.length, budgetHit: stopReason === 'budget', stopReason, timedOut, interrupted, vanished: vanished.size, versionIds };
 }
 
 // ── retention: PLAN (backup step, writer: list only) ─────────────────────────
@@ -1049,16 +1209,20 @@ async function runBackupSteps(ctx) {
   if (d) {
     let inv = null; let inventoryError = null;
     try {
-      const text = JSON.stringify(d.inventory);
-      inventoryBytes = Buffer.byteLength(text);
-      inv = await putBuffer(ctx, keys.inventory, text, 'application/json');
+      // Streamed upload of the inventory file (never a materialised string).
+      const invInfo = await hashFile(d.inventoryFile);
+      inventoryBytes = invInfo.size;
+      await putFile(ctx, keys.inventory, d.inventoryFile, invInfo);
+      inv = await verifyObject(ctx, keys.inventory, invInfo);
     } catch (e) {
       inventoryError = errName(e);
       log(`docs inventory not written ${inventoryError}`);
     }
-    const c = d.inventory.counts;
+    const c = d.inventoryCounts;
+    const vOverCap = vanishedOverCap(c.vanished, c.objects, cfg.vanishedMaxCount, cfg.vanishedMaxRatio);
+    if (c.vanished > 0) log(`docs vanished=${c.vanished} cap_count=${cfg.vanishedMaxCount} cap_ratio=${cfg.vanishedMaxRatio} over_cap=${vOverCap}`);
     docs = {
-      status: docsStatus(c, null, !!inv),
+      status: docsStatus({ ...c, vanishedOverCap: vOverCap }, null, !!inv),
       sourceBucket: cfg.sourceBucket,
       backupPrefix: LAYOUT.docsPrefix,
       objects: c.objects,
@@ -1069,6 +1233,9 @@ async function runBackupSteps(ctx) {
       pending: c.pending,
       failed: c.failed,
       excluded: c.excluded,
+      vanished: c.vanished,
+      vanishedOverCap: vOverCap,
+      vanishedCap: { maxCount: cfg.vanishedMaxCount, maxRatio: cfg.vanishedMaxRatio },
       excludedPrefixes: cfg.excludePrefixes,
       budgetExhausted: d.budgetHit,
       stopReason: d.stopReason,
@@ -1140,7 +1307,7 @@ async function runBackupSteps(ctx) {
   log(`VERDICT ${verdict} date=${date} status=${manifest.status} pg.bytes=${info.size} pg.sha256=${info.sha256} ` +
     `schema.migrations=${schema.migrationsApplied === undefined ? 'unknown' : schema.migrationsApplied} code.sha=${servedSha} ` +
     `docs.status=${docs.status} docs.objects=${na(docs.objects)} docs.copied=${na(docs.copied)} ` +
-    `docs.pending=${na(docs.pending)} docs.failed=${na(docs.failed)} docs.timed_out=${na(docs.timedOut)} docs.stop=${docs.stopReason || 'none'} ` +
+    `docs.pending=${na(docs.pending)} docs.failed=${na(docs.failed)} docs.vanished=${na(docs.vanished)} docs.timed_out=${na(docs.timedOut)} docs.stop=${docs.stopReason || 'none'} ` +
     `manifest=${keys.manifest} manifest.sha256=${man.sha256} ` +
     `latest_complete=${pointer.latestComplete ? pointer.latestComplete.date : 'none'} ` +
     `${terminated ? 'purge=skipped(terminated)' : `purge.planned_dates=${plan.purgedDates.length}`}` +
@@ -1196,8 +1363,8 @@ module.exports = {
   EXIT, BackupError, LAYOUT, PLAN_FILE, PLAN_FORMAT, keysFor, classifyKey, dayNumber, isValidDate, isoWeekIndex,
   monthIndex, weekdayUtc, planRetention, parseEnvFile, parseSha256Line, parseMigrationsCopy, resolveMigrationTag,
   parsePrefixes, withScheme, encodeKey, checkDumpSize, checkDocsSource, docsStatus, checkFreshness, upToDate, planDocs,
-  buildInventory, readConfig, assertBuckets, buildManifest, buildLatestPointer, validatePurgePlan, runBackup, runPurge,
-  runFreshness,
+  buildInventory, writeInventoryFile, readConfig, assertBuckets, buildManifest, buildLatestPointer, validatePurgePlan, runBackup, runPurge,
+  runFreshness, vanishedOverCap,
   DEFAULT_TIMEOUTS, readTimeouts, requestDeadlineMs, s3send, buildRequestHandler, partialReasonOf, stoppedError,
 };
 

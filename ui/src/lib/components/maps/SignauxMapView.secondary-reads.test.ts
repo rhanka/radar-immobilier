@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+vi.mock("../../../../../api/src/services/graph/class-annotations.js", () => ({
+  readClassAnnotations: vi.fn(async () => new Map()),
+}));
 import { graphSignalsRoute, type GraphSignalsDeps } from "../../../../../api/src/routes/graph-signals.js";
 import { getSignalNodesForCity } from "../../../../../api/src/services/graph/graph-store.js";
 import { discardedSignalKey, EMPTY_DISCARDED_KEYS } from "../../../../../api/src/services/graph/discarded-signals.js";
@@ -35,7 +38,7 @@ const lots: LotFeatureCollection = { type: "FeatureCollection", features: [{
 async function read(discarded = EMPTY_DISCARDED_KEYS, reveal = false) {
   vi.mocked(getSignalNodesForCity).mockResolvedValue(["A", "B", "C"].map((id) => ({
     id, type: "Signal", label: id, citySlug: CITY, sourceRef: null,
-    createdAt: new Date("2026-10-01T00:00:00Z"),
+    createdAt: new Date("2026-10-01T00:00:00Z"), effectiveDocumentDates: [], effectiveScrapDates: [],
     props: {
       rawRef: RAW, page: 1, excerpt: `Citation ${id}`,
       properties: id === "A" ? {} : {

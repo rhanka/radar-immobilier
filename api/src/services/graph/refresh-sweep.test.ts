@@ -242,6 +242,28 @@ describe("runRefreshSweep", () => {
     expect(report.submissions).toBe(2);
   });
 
+  it("ends green when the fallback cap defers most documents of the run", async () => {
+    // Owner decision 2026-12-04: with the primary out of quota, one document
+    // goes through the capped fallback and every other owed document is
+    // DEFERRED by the cap. A per-city run reports those as `deferred`.
+    const cities = Array.from({ length: 12 }, (_value, index) => `city-${String(index).padStart(2, "0")}`);
+    const capped = await runRefreshSweep(options(new MemoryStore(), { cities,
+      refreshCity: async (city) => ({ status: city === "city-00" ? "published" : "deferred" }) }));
+
+    expect(capped.visited).toBe(12);
+    expect(capped.counts).toMatchObject({ published: 1, deferred: 11, failed: 0 });
+    expect(capped.extractionHaltedBy).toBeUndefined();
+    expect(assessRefreshSweepHealth(capped, 0.9)).toEqual({ exitCode: 0 });
+
+    // Had the cap been reported as a failing city, the same run would be red.
+    const thrown = await runRefreshSweep(options(new MemoryStore(), { cities,
+      refreshCity: async (city) => {
+        if (city === "city-00") return { status: "published" };
+        throw Object.assign(new Error("cap"), { code: "REFRESH_FALLBACK_CAP" });
+      } }));
+    expect(assessRefreshSweepHealth(thrown, 0.9)).toEqual({ exitCode: 1, reason: "systemic-city-failures" });
+  });
+
   it("stops extracting — but not visiting — when the fallback seat is out of quota", async () => {
     const store = new MemoryStore();
     let exhausted = false;
@@ -303,6 +325,49 @@ describe("runRefreshSweep", () => {
     expect(report.extractionHaltedBy).toBe("fallback-no-route");
     expect(assessRefreshSweepHealth(report, 0.9))
       .toEqual({ exitCode: 1, reason: "fallback-no-route" });
+  });
+
+  it("reports a systemic halt reached right before the sweep is aborted", async () => {
+    const store = new MemoryStore();
+    const controller = new AbortController();
+    let refusals = 0;
+    const report = await runRefreshSweep(options(store, {
+      signal: controller.signal,
+      haltExtraction: () => refusals >= 2 ? "fallback-no-route" : null,
+      refreshCity: async (city) => {
+        if (city === "alpha") return { status: "up-to-date" };
+        refusals += 1;
+        // Aborted mid-list (charlie), before the next poll of the halt.
+        if (refusals === 2) controller.abort();
+        throw Object.assign(new Error("No eligible route"), { code: "no-route" });
+      },
+    }));
+
+    expect(report.stoppedBy).toBe("aborted");
+    expect(report.visited).toBe(3);
+    expect(report.counts.failed).toBe(2);
+    expect(report.extractionHaltedBy).toBe("fallback-no-route");
+    expect(assessRefreshSweepHealth(report, 0.9))
+      .toEqual({ exitCode: 1, reason: "fallback-no-route" });
+  });
+
+  it("reports a fallback seat that runs dry on the very last city", async () => {
+    const store = new MemoryStore();
+    let exhausted = false;
+    const report = await runRefreshSweep(options(store, {
+      haltExtraction: () => exhausted ? "fallback-quota-exhausted" : null,
+      refreshCity: async (city) => {
+        if (city !== CITIES.at(-1)) return { status: "published" };
+        exhausted = true;
+        throw new Error("429");
+      },
+    }));
+
+    expect(report.visited).toBe(CITIES.length);
+    expect(report.counts.published).toBe(3);
+    expect(report.extractionHaltedBy).toBe("fallback-quota-exhausted");
+    expect(assessRefreshSweepHealth(report, 0.9))
+      .toEqual({ exitCode: 1, reason: "fallback-quota-exhausted" });
   });
 
   it("does not invent a halt reason when nothing systemic happened", async () => {

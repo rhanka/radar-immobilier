@@ -17,6 +17,7 @@ sed -i '/ARTIFACTS_CONTROL_MODE:/a\  ARTIFACTS_CONTENT_BASE: pages.fixture.test\
 sed -i -e 's/artifacts-content-unverified.invalid/pages.fixture.test/g' \
   -e 's/radar-artifact-content-unverified-tls/fixture-content-tls/g' \
   -e "s#radar-api:latest#radar-api@sha256:$(printf 'a%.0s' {1..64})#g" \
+  -e "s#radar-api-jobs:latest#radar-api-jobs@sha256:$(printf 'a%.0s' {1..64})#g" \
   -e "s#radar-ui:[^ ]*#radar-ui@sha256:$(printf 'b%.0s' {1..64})#g" "$GOOD"
 cp "$GOOD" "$CASE_ROOT/preparation.yaml"
 sed 's/ARTIFACTS_CONTROL_MODE: "off"/ARTIFACTS_CONTROL_MODE: validation/' "$GOOD" >"$CASE_ROOT/activation.yaml"

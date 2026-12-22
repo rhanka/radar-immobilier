@@ -1,0 +1,115 @@
+{
+  "bench": "B",
+  "protocol": "bench-v11-oracle-676",
+  "systemPromptSha256": "bdc1327904ac4c5a36b91dfdbe887a6f1a900b8fe5f1427249e54d83c250d461",
+  "model": "deepseek-4.1-flash-low",
+  "scoredAt": "2026-12-02T22:24:47.179Z",
+  "docs": 100,
+  "completed": 100,
+  "accepted": 58,
+  "invalid": 42,
+  "failClasses": {"J": 0, "V": 31, "Pr": 0, "T": 11},
+  "toolEventsTotal": 0,
+  "strict": {
+    "tp": 114,
+    "fp": 382,
+    "fn": 562,
+    "precision": 0.22983870967741934,
+    "recall": 0.16863905325443787,
+    "f1": 0.1945392491467577,
+    "support": 676,
+    "missed": 562,
+    "recallWilson95": {"low": 0.14230311119666345, "high": 0.1987197196599076},
+    "precisionWilson95": {"low": 0.19497290950685342, "high": 0.26885708044174256}
+  },
+  "broad": {
+    "tp": 115,
+    "fp": 382,
+    "fn": 604,
+    "precision": 0.23138832997987926,
+    "recall": 0.1599443671766342,
+    "f1": 0.18914473684210525,
+    "support": 719,
+    "missed": 604,
+    "recallWilson95": {"low": 0.13496875382767903, "high": 0.18853435458865786},
+    "precisionWilson95": {"low": 0.19645752077945355, "high": 0.2704396473809234}
+  },
+  "stageTolerant": {
+    "tp": 145,
+    "fp": 351,
+    "fn": 531,
+    "precision": 0.2923387096774194,
+    "recall": 0.21449704142011836,
+    "f1": 0.24744027303754265,
+    "addedMatches": 31,
+    "support": 676,
+    "missed": 531,
+    "recallWilson95": {"low": 0.18521290408592817, "high": 0.24700766000031388},
+    "precisionWilson95": {"low": 0.2540289148342273, "high": 0.3338404057979024}
+  },
+  "soft": {
+    "tp": 130,
+    "fp": 366,
+    "fn": 546,
+    "precision": 0.2620967741935484,
+    "recall": 0.19230769230769232,
+    "f1": 0.22184300341296928,
+    "addedMatches": 16,
+    "support": 676,
+    "missed": 546,
+    "recallWilson95": {"low": 0.16436984931584708, "high": 0.22372277933668322},
+    "precisionWilson95": {"low": 0.22532843123515198, "high": 0.30252185842107426}
+  },
+  "f1n4": 0.13043478260869565,
+  "halves": {
+    "tuning": {
+      "half": "tuning",
+      "docs": 50,
+      "accepted": 27,
+      "invalid": 23,
+      "failClasses": {"J": 0, "V": 18, "Pr": 0, "T": 5},
+      "strict": {
+        "tp": 57,
+        "fp": 225,
+        "fn": 315,
+        "precision": 0.20212765957446807,
+        "recall": 0.1532258064516129,
+        "f1": 0.1743119266055046,
+        "support": 372,
+        "missed": 315,
+        "recallWilson95": {"low": 0.12018181729350305, "high": 0.19335852280216945},
+        "precisionWilson95": {"low": 0.15940414570255407, "high": 0.25285746010815174}
+      }
+    },
+    "blind": {
+      "half": "blind",
+      "docs": 50,
+      "accepted": 31,
+      "invalid": 19,
+      "failClasses": {"J": 0, "V": 13, "Pr": 0, "T": 6},
+      "strict": {
+        "tp": 57,
+        "fp": 157,
+        "fn": 247,
+        "precision": 0.26635514018691586,
+        "recall": 0.1875,
+        "f1": 0.22007722007722008,
+        "support": 304,
+        "missed": 247,
+        "recallWilson95": {"low": 0.14762451185795664, "high": 0.2351746707866795},
+        "precisionWilson95": {"low": 0.211629081058597, "high": 0.3293214774743851}
+      }
+    }
+  },
+  "execution": {
+    "callsLogged": 100,
+    "codeZero": 89,
+    "concurrency": 10,
+    "stopped": null,
+    "wallSeconds": 1183.195,
+    "p50Seconds": 43.13,
+    "p90Seconds": 129.529,
+    "tokens": {"input": 2305684, "output": 1338422, "thinking": 0, "cached": 797440, "total": 3644106},
+    "costUsd": 2.06416168
+  }
+}

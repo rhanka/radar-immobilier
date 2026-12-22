@@ -194,7 +194,11 @@ spec:
               command: ["node", "/opt/backup/backup-daily.cjs", "backup"]
               env:
                 - { name: NODE_PATH, value: "/workspace/node_modules" }
-                - { name: NODE_OPTIONS, value: "--max-old-space-size=512 --dns-result-order=ipv4first" }
+                # Heap sized from the measured prod-scale peak (336 830 docs, both
+                # S3 listings + sort + streamed inventory write, selftest):
+                # heapUsed 329 MiB, rss 441 MiB. 1024 MiB old-space inside a
+                # 1536 MiB limit keeps ~3x headroom as the docs volume grows.
+                - { name: NODE_OPTIONS, value: "--max-old-space-size=1024 --dns-result-order=ipv4first" }
                 - { name: AWS_EC2_METADATA_DISABLED, value: "true" }
                 # Identity radar-backup-writer (Secret written by the CD from GitHub): read docs prod;
                 # backup bucket Put/Get/List/multipart. NO delete right of any kind.
@@ -236,6 +240,17 @@ spec:
                 - { name: MIN_DUMP_BYTES, value: "1048576" }
                 - { name: MIN_DUMP_RATIO, value: "0.5" }
                 - { name: MIN_DOCS_RATIO, value: "0.5" }
+                # Source objects that vanished between the listing and the copy
+                # (404 confirmed gone by a HEAD of the source, incident 2026-12-20/21):
+                # counted `vanished`, not a failure — unless over EITHER cap, which
+                # keeps the day incomplete (mass deletion never hidden). 0 disables.
+                - { name: DOCS_VANISHED_MAX_COUNT, value: "50" }
+                - { name: DOCS_VANISHED_MAX_RATIO, value: "0.01" }
+                # Bounded retries of a copy 404 whose source HEAD still resolves
+                # (transient provider answer, prod 2026-12-22). Attempts INCLUDE
+                # the first copy; a source confirmed gone stays `vanished` at
+                # once, and a 404 persisting on every attempt stays `failed`.
+                - { name: DOCS_COPY_NOTFOUND_MAX_ATTEMPTS, value: "3" }
                 - { name: RETENTION_DAILY_DAYS, value: "7" }
                 - { name: RETENTION_WEEKLY_WEEKS, value: "4" }
                 - { name: RETENTION_MONTHLY_MONTHS, value: "6" }
@@ -243,7 +258,7 @@ spec:
               securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
               resources:
                 requests: { cpu: 50m, memory: 192Mi }
-                limits: { cpu: 500m, memory: 768Mi }
+                limits: { cpu: 500m, memory: 1536Mi }
               volumeMounts:
                 - { name: work, mountPath: /work }
                 - { name: scratch, mountPath: /tmp }

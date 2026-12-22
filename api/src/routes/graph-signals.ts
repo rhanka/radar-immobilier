@@ -54,6 +54,7 @@ import { privateSignalResponse } from "../services/facets/private-response.js";
 import { legacyFenceError, legacyFenceStatus, type LegacyRetirementState } from "../services/facets/legacy-retirement.js";
 import { targetFingerprint } from "../services/facets/target.js";
 import type { Database } from "../db/client.js";
+import { readClassAnnotations, type ClassAnnotation } from "../services/graph/class-annotations.js";
 import type { ObjectStore } from "../storage/object-store.js";
 import {
   apiDocumentUrl,
@@ -130,7 +131,16 @@ export interface GraphSignalDocRef {
   linkSource?: string;
 }
 
+/**
+ * Stored node as read for card building. The materialized effective-date
+ * columns are not card input: card readers never read them, so they are
+ * excluded from this type instead of being optional everywhere.
+ */
+export type StoredSignalNodeInput = Omit<Awaited<ReturnType<typeof getSignalNodesForCity>>[number],
+  "effectiveDocumentDates" | "effectiveScrapDates">;
+
 export interface GraphSignalCard {
+  classAnnotation?: ClassAnnotation;
   id: string;
   type: string;
   label: string;
@@ -464,8 +474,14 @@ async function enrichDocRefs(
  * dégradées). Fonction pure et synchrone : aucun accès store, donc ne jette
  * pas — elle sert aussi au repli par-nœud.
  */
+export function graphSignalRankFreshness(node: StoredSignalNodeInput): string | null {
+  const refs = extractDocRefs((node.props ?? {}) as Record<string, unknown>, node.sourceRef);
+  return refs.find((ref) => ref.publishedAt !== undefined)?.publishedAt
+    ?? node.createdAt?.toISOString() ?? null;
+}
+
 function buildSignalCard(
-  node: Awaited<ReturnType<typeof getSignalNodesForCity>>[number],
+  node: StoredSignalNodeInput,
   docRefs: GraphSignalDocRef[],
 ): GraphSignalCard {
   const props = (node.props ?? {}) as Record<string, unknown>;
@@ -542,7 +558,7 @@ function buildSignalCard(
 
 export async function toGraphSignalCard(
   store: ObjectStore,
-  node: Awaited<ReturnType<typeof getSignalNodesForCity>>[number],
+  node: StoredSignalNodeInput,
   context: DocEnrichmentContext,
   citySlug?: string,
   /**
@@ -573,7 +589,7 @@ export async function toGraphSignalCard(
  * S3 plutôt que de faire tomber toute la ville. Aucun accès store.
  */
 export function toDegradedSignalCard(
-  node: Awaited<ReturnType<typeof getSignalNodesForCity>>[number],
+  node: StoredSignalNodeInput,
 ): GraphSignalCard {
   const props = (node.props ?? {}) as Record<string, unknown>;
   const docRefs = extractDocRefs(props, node.sourceRef).map((ref) =>
@@ -983,7 +999,11 @@ export async function readGraphSignalCards(
   if (enrichment.exceeded) {
     console.warn(`[graph-signals] doc enrichment budget exceeded (city=${city}, nodes=${nodes.length}): responded with degraded doc refs`);
   }
-  return mapped;
+  const annotations = await readClassAnnotations(deps.db, city);
+  return mapped.map((card) => {
+    const classAnnotation = annotations.get(`${card.type}:${card.id}`);
+    return classAnnotation ? { ...card, classAnnotation } : card;
+  });
 }
 
 export function graphSignalsRoute(deps: GraphSignalsDeps): Hono {

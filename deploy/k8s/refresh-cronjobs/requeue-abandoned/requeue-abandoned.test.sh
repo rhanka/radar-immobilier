@@ -16,7 +16,7 @@ parses() { # $1=render $2=tag: hermetic YAML parse via kustomize (kubectl create
   kubectl kustomize "$d" >/dev/null 2>&1
 }
 trap 'rm -rf "$T"' EXIT
-DIGEST="ghcr.io/rhanka/radar-api@sha256:$(printf 'a%.0s' $(seq 64))"
+DIGEST="ghcr.io/rhanka/radar-api-jobs@sha256:$(printf 'a%.0s' $(seq 64))"
 
 render() { # $1=ENV $2=mode $3=out extra...
   local env="$1" mode="$2" out="$3"; shift 3
@@ -43,6 +43,23 @@ if render prod apply "$T/prod.yaml" REQUEUE_OPERATOR=conductor REQUEUE_SINCE=202
   && parses "$T/prod.yaml" prod; then
   ok "prod apply render: namespace, since, operator, prod S3 secret, parses"
 else bad "prod apply render ($(cat "$T/out"))"; fi
+
+if render prod apply "$T/prod-reason.yaml" REQUEUE_OPERATOR=conductor REQUEUE_SINCE=2026-11-22 REQUEUE_REASON=availability,transport \
+  && grep -q 'args="--since 2026-11-22 --reason availability,transport --operator conductor"' "$T/prod-reason.yaml" \
+  && parses "$T/prod-reason.yaml" prod-reason; then
+  ok "prod apply render with REQUEUE_REASON: passes --reason and parses"
+else bad "prod apply render with REQUEUE_REASON ($(cat "$T/out"))"; fi
+
+if render prod apply "$T/prod-transport.yaml" REQUEUE_OPERATOR=conductor REQUEUE_SINCE=2026-11-21 REQUEUE_REASON=transport \
+  && grep -q 'args="--since 2026-11-21 --reason transport --operator conductor"' "$T/prod-transport.yaml" \
+  && parses "$T/prod-transport.yaml" prod-transport; then
+  ok "prod apply render with REQUEUE_REASON=transport: passes --reason transport and parses"
+else bad "prod apply render with REQUEUE_REASON=transport ($(cat "$T/out"))"; fi
+
+if render prod restore "$T/restore-reason.yaml" REQUEUE_OPERATOR=conductor REQUEUE_RESTORE_STAMP=2026-11-09T00-00-00-000Z REQUEUE_REASON=quota 2>/dev/null; then
+  bad "restore with REQUEUE_REASON accepted"
+else grep -q "REQUEUE_REASON cannot be combined with restore" "$T/out" \
+  && ok "restore with REQUEUE_REASON refused" || bad "restore reason refusal: wrong message ($(cat "$T/out"))"; fi
 
 if render prod restore "$T/restore.yaml" REQUEUE_OPERATOR=conductor REQUEUE_RESTORE_STAMP=2026-11-09T00-00-00-000Z REQUEUE_CITY=beta \
   && grep -q 'args="--restore 2026-11-09T00-00-00-000Z --city beta --operator conductor"' "$T/restore.yaml" \

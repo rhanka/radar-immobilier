@@ -56,7 +56,10 @@ cleanup() {
     else
       # Preclosure helper Jobs must end before ownership is released.
       (set -e; stop_operation_jobs
-        if jq -e '.checkpoints.suspend!=null' "$WORK/record.json" >/dev/null; then restore_schedules; fi
+        # A started document mirror keeps the PG-coupled schedules held (old live database).
+        if jq -e '.checkpoints.suspend!=null' "$WORK/record.json" >/dev/null; then
+          coupled_schedules_decide; restore_schedules; coupled_schedules_apply
+        fi
         lock_delete) || printf 'Helper state unknown; lock retained\n' >&2
     fi
   fi
@@ -143,7 +146,10 @@ case ${1:-} in
     if [[ $(jq -r .kind "$WORK/record.json") == writer ]]; then
       writer_release
     else
-      jq .release "$WORK/record.json" | jq -e -f tools/make/cutover-release.jq >/dev/null || fail 'Recovery release is invalid'
+      # A daily restore or a rollback records the served snapshot as the release.
+      jq .release "$WORK/record.json" > "$WORK/recorded-release.json"
+      jq -e -f tools/make/cutover-release.jq "$WORK/recorded-release.json" >/dev/null ||
+        jq -e -f tools/make/cutover-deployed.jq "$WORK/recorded-release.json" >/dev/null || fail 'Recovery release is invalid'
       [[ $(jq -r .environment "$WORK/record.json") == "$ENV" ]] || fail 'Recovery environment mismatch'
       execute_stages
     fi;;
