@@ -246,6 +246,11 @@ spec:
                 # keeps the day incomplete (mass deletion never hidden). 0 disables.
                 - { name: DOCS_VANISHED_MAX_COUNT, value: "50" }
                 - { name: DOCS_VANISHED_MAX_RATIO, value: "0.01" }
+                # Bounded retries of a copy 404 whose source HEAD still resolves
+                # (transient provider answer, prod 2026-12-22). Attempts INCLUDE
+                # the first copy; a source confirmed gone stays `vanished` at
+                # once, and a 404 persisting on every attempt stays `failed`.
+                - { name: DOCS_COPY_NOTFOUND_MAX_ATTEMPTS, value: "3" }
                 - { name: RETENTION_DAILY_DAYS, value: "7" }
                 - { name: RETENTION_WEEKLY_WEEKS, value: "4" }
                 - { name: RETENTION_MONTHLY_MONTHS, value: "6" }

@@ -58,8 +58,11 @@ A source object that **vanished between the listing and the copy** (incident
 the key only, no versionId, so a source deleted in between answers 404) is
 re-checked by a HEAD of the source: confirmed gone → counted `vanished`, recorded
 as `state: "vanished"` in the inventory, **not a failure** — the day stays
-`complete`. A 404 whose source still exists, or any other error, stays `failed`
-(fail-closed); a HEAD re-check that times out leaves the object `pending`
+`complete`. A 404 whose source still exists is retried a bounded number of
+times (`DOCS_COPY_NOTFOUND_MAX_ATTEMPTS`, default 3 total attempts including
+the first, cap 10) and counts `failed` only when every attempt answers 404
+with the source present; any other error stays `failed` (fail-closed); a HEAD
+re-check that times out leaves the object `pending`
 (`timedOut`), like every other request deadline. Over `DOCS_VANISHED_MAX_COUNT`
 (50) or `DOCS_VANISHED_MAX_RATIO` (1 % of **all listed source objects** — the cap
 measures how much of the source disappeared during the run; with the prod defaults
@@ -357,7 +360,9 @@ scratch database.
 cleanup, set it to 0 by PR for one run, then back — `DOCS_VANISHED_MAX_COUNT`
 (50), `DOCS_VANISHED_MAX_RATIO` (0.01) — caps on source objects that vanished
 between the listing and the copy, over either the day stays `incomplete`; 0
-disables a cap — `RETENTION_*` (see
+disables a cap — `DOCS_COPY_NOTFOUND_MAX_ATTEMPTS` (3, cap 10; total attempts
+including the first, for a copy 404 whose source still exists — `failed` only
+when every attempt 404s with the source present) — `RETENTION_*` (see
 `RETENTION.md`), `PURGE_DRY_RUN` (false), `SCHEDULED_WINDOW_START/END`
 (0200/0530), `FRESHNESS_MAX_AGE_DAYS` (1), `FRESHNESS_MAX_INCOMPLETE_DAYS` (3).
 S3 deadlines (all three modes, set explicitly on `backup`, defaults elsewhere):
