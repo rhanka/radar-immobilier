@@ -5,6 +5,8 @@
 // - every inherited VITE_* variable is dropped, then exactly the artifact
 //   variables below are set (Vite inlines VITE_* into the browser bundle);
 // - GITHUB_PAGES and QA_HARNESS, read by ui/vite.config.ts, are dropped;
+// - the vite heap cap is appended to any inherited NODE_OPTIONS (caller
+//   flags are preserved), scoped to this artifact path only;
 // - a ui/.env* file (loaded by Vite whatever the environment) refuses the build;
 // - after the build, a dropped value found in ui/dist refuses the result.
 import { spawnSync } from 'node:child_process';
@@ -18,6 +20,11 @@ export const ARTIFACT_ENV = Object.freeze({
 });
 const DROPPED = Object.freeze(['GITHUB_PAGES', 'QA_HARNESS']);
 const MIN_LEAK_LENGTH = 8;
+// Pending re-measure: 1024 MiB is the pre-#1082 value from PR #1056.
+// Re-measuring build:artifact at --memory=1536m on current main is
+// DEFERRED (no build window / embargo), so this cap stays provisional.
+export const ARTIFACT_HEAP_CAP_MB = 1024;
+const HEAP_CAP_FLAG = `--max-old-space-size=${ARTIFACT_HEAP_CAP_MB}`;
 
 export function artifactEnv(env) {
   const kept = {};
@@ -30,7 +37,12 @@ export function artifactEnv(env) {
     if (k.startsWith('VITE_') || DROPPED.includes(k)) dropped[k] = v;
     else kept[k] = v;
   }
-  return { env: { ...kept, ...ARTIFACT_ENV }, dropped };
+  const shaped = { ...kept, ...ARTIFACT_ENV };
+  // Append the cap, never replace: a caller-provided NODE_OPTIONS keeps
+  // its flags and gains the heap cap for this artifact build only.
+  const inheritedNodeOptions = typeof kept.NODE_OPTIONS === 'string' ? kept.NODE_OPTIONS.trimEnd() : '';
+  shaped.NODE_OPTIONS = inheritedNodeOptions ? `${inheritedNodeOptions} ${HEAP_CAP_FLAG}` : HEAP_CAP_FLAG;
+  return { env: shaped, dropped };
 }
 
 export function dotenvFiles(dir) {
