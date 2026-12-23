@@ -226,10 +226,15 @@ jobs:
 
       - name: Resolve manifest + job name
         id: resolve
+        # SECURITY: `job` is a user-controlled workflow_dispatch input. Even as a
+        # `choice`, it is passed through the step `env` and matched as the shell
+        # variable `$JOB` — never interpolated as `${{ ... }}` inside `run:`.
+        env:
+          JOB: ${{ github.event.inputs.job }}
         run: |
           # Wait deadline (seconds) for the Job to reach a terminal state; overridden per job.
           wait_seconds=3900
-          case "${{ github.event.inputs.job }}" in
+          case "$JOB" in
             mapper)
               if [ "${TARGET}" = "preprod" ]; then
                 echo "file=deploy/k8s/geo-mapper-preprod/job.yaml" >> "$GITHUB_OUTPUT"
