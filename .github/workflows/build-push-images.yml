@@ -173,13 +173,25 @@ jobs:
 
       - name: Image tags
         id: tags
+        # SECURITY: `tag` is a user-controlled workflow_dispatch input. It is
+        # passed through the step `env` and referenced as the shell variable
+        # `$TAG` — never interpolated as `${{ inputs.tag }}` inside `run:`, which
+        # would splice the raw value into the script (shell injection).
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
+          # Validate before writing to $GITHUB_OUTPUT: a multiline value could
+          # close the heredoc below and add outputs. The value is not echoed.
+          if [ -n "$TAG" ] && ! [[ "$TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+            echo "::error title=Invalid image tag::input 'tag' must match ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ (value not shown). Nothing was built or pushed."
+            exit 1
+          fi
           {
             echo "tags<<EOF"
             echo "${IMAGE_PREFIX}/${{ matrix.image }}:${{ steps.vars.outputs.sha }}"
             echo "${IMAGE_PREFIX}/${{ matrix.image }}:latest"
-            if [ -n "${{ inputs.tag }}" ]; then
-              echo "${IMAGE_PREFIX}/${{ matrix.image }}:${{ inputs.tag }}"
+            if [ -n "$TAG" ]; then
+              echo "${IMAGE_PREFIX}/${{ matrix.image }}:$TAG"
             fi
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
@@ -234,12 +246,16 @@ jobs:
           path: cutover-${{ matrix.service }}.json
 
       - name: Summary
+        # SECURITY: this output contains the user-controlled `tag` input, so it
+        # goes through `env` like the input itself.
+        env:
+          TAGS: ${{ steps.tags.outputs.tags }}
         run: |
           {
             echo "### Pushed \`${{ matrix.image }}\`"
             echo ""
             echo '```'
-            echo "${{ steps.tags.outputs.tags }}"
+            echo "$TAGS"
             echo "digest: ${{ steps.build.outputs.digest }}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
