@@ -263,7 +263,7 @@
         <Alert
           tone="info"
           title="Provenance des signaux"
-          message="Tous les signaux affichés sont réels : ils proviennent des nœuds Signal et DesignationEvent détectés dans les procès-verbaux et avis publics des villes suivies via le pipeline graphify (~197 villes). Aucun exemple simulé n'est inclus."
+          message="Tous les signaux affichés sont réels : ils proviennent des nœuds Signal et DesignationEvent détectés dans les procès-verbaux et avis publics des villes suivies via le pipeline engram (~197 villes). Aucun exemple simulé n'est inclus."
         />
       </div>
     {/if}

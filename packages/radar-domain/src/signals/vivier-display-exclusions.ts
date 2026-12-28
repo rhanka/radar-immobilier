@@ -54,7 +54,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** `props.properties` (forme graphify) avec repli sur `props` à plat. */
+/** `props.properties` (forme engram) avec repli sur `props` à plat. */
 function propertyRecords(node: VivierDisplayNode): Record<string, unknown>[] {
   const props = isRecord(node.props) ? node.props : {};
   const nested = isRecord(props.properties) ? props.properties : {};

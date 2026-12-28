@@ -5,7 +5,7 @@ import { RegulatoryStageKind } from "./relations.js";
 /**
  * Multi-city variability (SPEC_ONTOLOGY §5). The ontology PROFILE and the
  * relational SCHEMA are stable across N cities; what varies lives in
- * `CityProfile` + a typed `SourceBinding[]` (§5.3) and in the per-city graphify
+ * `CityProfile` + a typed `SourceBinding[]` (§5.3) and in the per-city engram
  * project. No hard-coded "Valleyfield" logic anywhere (§0.2).
  */
 
@@ -122,7 +122,7 @@ export type SourceBindingT = z.infer<typeof SourceBinding>;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CityProfile — one entry per city; adding a city = a CityProfile + SourceBinding[]
-// + a graphify project (§5.4). The profile and schema do not change.
+// + a engram project (§5.4). The profile and schema do not change.
 // ─────────────────────────────────────────────────────────────────────────────
 export const CityProfile = z.object({
   slug: z.string().min(1),

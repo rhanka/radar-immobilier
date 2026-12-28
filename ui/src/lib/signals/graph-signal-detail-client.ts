@@ -44,7 +44,7 @@ export interface EvidenceCompleteness {
 /**
  * A documentary reference attached to a Signal or DesignationEvent node.
  *
- * Mirrors graphify `refs` items but keeps absence explicit. Older graph
+ * Mirrors engram `refs` items but keeps absence explicit. Older graph
  * snapshots may have a raw ref or citation without `docSha`; those are still
  * surfaced instead of being silently dropped.
  */
@@ -62,7 +62,7 @@ export interface SignalDocRef {
   bbox?: unknown;
   /**
    * `true` quand le PV a été rattaché AUTOMATIQUEMENT par le filet Radar
-   * (`linkSource === "radar-auto-link"`), à distinguer d'une citation graphify
+   * (`linkSource === "radar-auto-link"`), à distinguer d'une citation engram
    * vérifiée.
    */
   provisional?: boolean;
@@ -85,7 +85,7 @@ export interface SignalEvidence {
   /**
    * `true` quand la preuve provient d'un rattachement AUTOMATIQUE du filet
    * Radar (`linkSource === "radar-auto-link"`) plutôt que d'une citation
-   * graphify vérifiée. Pilote l'affichage du badge « source liée
+   * engram vérifiée. Pilote l'affichage du badge « source liée
    * automatiquement ». Absent/`false` = lien vérifié → pas de badge.
    */
   provisional: boolean;
@@ -119,9 +119,9 @@ function rawDocumentUrl(rawRef: string): string | null {
 }
 
 /**
- * Extract typed SignalDocRef[] from graphify props.
+ * Extract typed SignalDocRef[] from engram props.
  *
- * Graphify versions have not used one stable evidence shape: some rows store
+ * Engram versions have not used one stable evidence shape: some rows store
  * `docSha/sourceUrl/excerpt`, others store `file/ref/citation` or only top-level
  * citation fields. Keep every usable citation/PDF reference instead of dropping
  * it because one identifier key is missing.

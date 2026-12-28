@@ -6,7 +6,7 @@
  *   GET /api/graph/mrcs         → list of MRCs with node counts
  *   GET /api/graph/mrc/:mrc     → MRC aggregate sub-graph
  *
- * Anti-PII: node labels come from graphify (zone codes, bylaw refs, etc.) —
+ * Anti-PII: node labels come from engram (zone codes, bylaw refs, etc.) —
  * never owner names. The caller must never render PII. No owner field is
  * present in the API response (the graph-store only persists Bylaw /
  * DesignationEvent / Zone / Lot / Municipality node types from public docs).
@@ -100,7 +100,7 @@ function apiBase(baseUrl: string | undefined): string {
 }
 
 /**
- * Fetch the graphify sub-graph for a city slug.
+ * Fetch the engram sub-graph for a city slug.
  *
  * - Returns `{ kind: "ok", graph }` when data is present.
  * - Returns `{ kind: "empty" }` when the API answers 404 (no nodes stored).
@@ -219,7 +219,7 @@ export async function fetchMrcs(
 }
 
 /**
- * Fetch the graphify aggregate sub-graph for a MRC.
+ * Fetch the engram aggregate sub-graph for a MRC.
  *
  * GET /api/graph/mrc/:mrc → { ok, mrc, citySlugs, nodeCount, edgeCount, nodes, edges }
  *

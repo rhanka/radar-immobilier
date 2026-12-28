@@ -1412,7 +1412,7 @@
                         {#if evidence.provisional}
                           <!-- Filet Radar : PV rattaché AUTOMATIQUEMENT (provisional +
                                linkSource "radar-auto-link"), distinct d'une citation
-                               graphify vérifiée. Badge DISCRET, ton info/neutre. -->
+                               engram vérifiée. Badge DISCRET, ton info/neutre. -->
                           <div
                             class="auto-link-row"
                             title="PV rattaché automatiquement par Radar (à confirmer) — distinct d'une citation vérifiée."

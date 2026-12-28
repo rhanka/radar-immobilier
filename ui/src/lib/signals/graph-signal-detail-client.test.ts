@@ -192,7 +192,7 @@ describe("extractDocRefs", () => {
     expect(result[0].sourceUrl).toBeUndefined();
   });
 
-  it("extracts graphify file/ref/citation aliases", () => {
+  it("extracts engram file/ref/citation aliases", () => {
     const result = extractDocRefs({
       refs: [
         {

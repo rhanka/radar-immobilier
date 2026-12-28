@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * MrcGraphView — Studio de réconciliation : sous-graphe graphify agrégé par MRC.
+   * MrcGraphView — Studio de réconciliation : sous-graphe engram agrégé par MRC.
    *
    * Affiche le sous-graphe agrégé d'une MRC (municipalités régionales de comté)
    * sous forme de rendu SVG pur — même approche que CityGraphView mais multi-villes.
@@ -204,7 +204,7 @@
   $: selectedMrcSummary = mrcs.find((m) => m.mrc === selectedMrc) ?? null;
 </script>
 
-<!-- ── Vue : sous-graphe graphify agrégé par MRC ─────────────────────────────── -->
+<!-- ── Vue : sous-graphe engram agrégé par MRC ─────────────────────────────── -->
 <div class="flex h-full flex-col bg-slate-50" data-testid="mrc-graph-view">
   <!-- En-tête interne : sélecteur de MRC + badges -->
   <div class="flex shrink-0 flex-col gap-2 border-b border-slate-200 bg-white px-5 py-3">
@@ -285,7 +285,7 @@
     {:else if graphEmpty}
       <EmptyState
         title="Aucun graphe pour cette MRC"
-        message="Le graphe graphify n'est pas encore calculé pour cette MRC. Lancez l'exploitation depuis les villes membres."
+        message="Le graphe engram n'est pas encore calculé pour cette MRC. Lancez l'exploitation depuis les villes membres."
       />
 
     {:else if !selectedMrc}
@@ -325,7 +325,7 @@
           width={SVG_W}
           height={svgHeight}
           viewBox={`0 0 ${SVG_W} ${svgHeight}`}
-          aria-label={`Sous-graphe graphify MRC ${selectedMrc} : ${nodeCount} nœuds, ${edgeCount} arêtes`}
+          aria-label={`Sous-graphe engram MRC ${selectedMrc} : ${nodeCount} nœuds, ${edgeCount} arêtes`}
           role="img"
           class="block"
         >

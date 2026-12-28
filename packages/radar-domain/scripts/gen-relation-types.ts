@@ -99,7 +99,7 @@ const lines: string[] = [
   "",
   'import { z } from "zod";',
   "",
-  `/** Les ${String(relationKeys.length)} types de relations canoniques v2.0 du profil graphify (§1.2 / §8.1). */`,
+  `/** Les ${String(relationKeys.length)} types de relations canoniques v2.0 du profil engram (§1.2 / §8.1). */`,
   "export const OntoRelationType = z.enum([",
 ];
 

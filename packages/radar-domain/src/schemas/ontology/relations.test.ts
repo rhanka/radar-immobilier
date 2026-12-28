@@ -33,7 +33,7 @@ describe("OntoRelationType", () => {
     expect(OntoRelationType.options).not.toContain("renames");
   });
   it("rejects an unknown relation type", () => {
-    expect(() => OntoRelationType.parse("has_stage")).toThrow(); // relational only, non graphify
+    expect(() => OntoRelationType.parse("has_stage")).toThrow(); // relational only, non engram
     expect(() => OntoRelationType.parse("valued_by")).toThrow(); // supprimé v2.0
   });
 });

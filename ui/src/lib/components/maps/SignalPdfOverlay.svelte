@@ -149,7 +149,7 @@
   export let bbox: [number, number, number, number] | null = null;
   /**
    * Filet Radar : `true` quand ce PV a été rattaché AUTOMATIQUEMENT
-   * (`linkSource === "radar-auto-link"`), à distinguer d'une citation graphify
+   * (`linkSource === "radar-auto-link"`), à distinguer d'une citation engram
    * vérifiée. Affiche une mention DISCRÈTE « lien automatique » près du titre.
    * Absent/`false` → aucune mention (lien vérifié).
    */
@@ -1127,7 +1127,7 @@
 
     // Surligne tout item qui chevauche AU MOINS une plage du match. La citation
     // peut correspondre à PLUSIEURS passages disjoints de la page (élisions
-    // « […] » de graphify, en-tête de résolution + décision) : chaque plage de
+    // « […] » de engram, en-tête de résolution + décision) : chaque plage de
     // `match.ranges` produit ses marques. Mémorise le 1er rectangle pour y
     // ancrer le badge ID du signal.
     let firstMark: HTMLElement | null = null;

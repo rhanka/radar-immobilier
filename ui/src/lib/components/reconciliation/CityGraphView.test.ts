@@ -1,5 +1,5 @@
 /**
- * Tests for CityGraphView — Studio de réconciliation : sous-graphe graphify.
+ * Tests for CityGraphView — Studio de réconciliation : sous-graphe engram.
  *
  * Pattern : test helpers + client (no @testing-library/svelte in devDeps).
  *

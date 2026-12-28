@@ -58,7 +58,7 @@
 
   /**
    * Accept or reject a candidate appariement → POST the matching
-   * `graphify_ontology_patch_v1` op, then patch the local read-model from the
+   * `engram_ontology_patch_v1` op, then patch the local read-model from the
    * route's re-derived response (no full refetch needed).
    */
   async function decide(
@@ -92,7 +92,7 @@
 
   /**
    * Override a canonical's reconciliation status (set_status) → POST the
-   * `graphify_ontology_patch_v1` op, then patch the local read-model from the
+   * `engram_ontology_patch_v1` op, then patch the local read-model from the
    * route's re-derived response. `to` is one of the D3-legal targets for the
    * canonical's current status (the API re-validates the transition server-side).
    */
@@ -204,7 +204,7 @@
         {#if canWrite}
           <p class="text-xs leading-5 text-slate-400">
             Écriture activée. Accepter / rejeter un appariement persiste une
-            décision <code class="rounded-sm bg-slate-100 px-1 text-xs">graphify_ontology_patch_v1</code>
+            décision <code class="rounded-sm bg-slate-100 px-1 text-xs">engram_ontology_patch_v1</code>
             (route protégée par jeton) puis re-réconcilie l'état.
           </p>
         {:else}
@@ -223,7 +223,7 @@
   <section class="flex min-h-full flex-col bg-slate-50">
     <header class="shrink-0 border-b border-slate-200 bg-white px-6 pt-5 pb-0">
       <p class="text-xs font-medium uppercase tracking-normal text-teal-700">
-        Studio de réconciliation (ontologie graphify)
+        Studio de réconciliation (ontologie engram)
       </p>
       <h1 class="mt-1 text-2xl font-semibold tracking-normal text-slate-950">
         Réconciliation : {cityLabel}
@@ -256,7 +256,7 @@
           data-testid="tab-graphe"
         >
           <Network class="h-4 w-4 shrink-0" aria-hidden="true" />
-          Graphe graphify
+          Graphe engram
         </button>
         <button
           type="button"
@@ -292,7 +292,7 @@
     <div class="flex-1 p-6">
     <div class="mb-4">
       <p class="max-w-prose rounded-md border border-slate-200 bg-white px-3 py-2 text-sm leading-6 text-slate-600">
-        État du projet graphify <span class="font-semibold text-slate-800">par ville</span>
+        État du projet engram <span class="font-semibold text-slate-800">par ville</span>
         (D1) : entités canoniques par type, file de candidats
         <code class="rounded-sm bg-slate-100 px-1 text-xs">entity_match</code>
         et mentions brutes avec leur provenance S3. Données

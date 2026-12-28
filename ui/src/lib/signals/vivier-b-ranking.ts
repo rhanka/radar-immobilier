@@ -112,7 +112,7 @@ export function vivierRankReasonLabel(classification: VivierV2): string {
 
 /**
  * Étapes telles qu'elles arrivent dans `node.props.etape` HORS vivier v2
- * (annotation graphify), vocabulaire plus large que `VivierEtape` : ajoute
+ * (annotation engram), vocabulaire plus large que `VivierEtape` : ajoute
  * `consultation`, `accorde`, `refuse`. `inconnu`/absent est volontairement
  * hors table → aucune bulle (repli honnête : jamais d'étape inventée).
  */
@@ -144,7 +144,7 @@ function capitalizeFirst(value: string): string {
  *   - classification vivier v2 posée → forme validée `vivierRankReasonLabel`,
  *     sauf étape `inconnu` (→ aucune bulle) ;
  *   - sinon (hors vivier v2) → reconstruite depuis `props.etape` +
- *     `props.instrument` (vocabulaire graphify), même forme.
+ *     `props.instrument` (vocabulaire engram), même forme.
  * Étape inconnue/absente → `null` : la carte n'affiche AUCUNE bulle (repli
  * honnête, jamais une étape inventée). Instrument absent/`autre` → étape seule.
  */

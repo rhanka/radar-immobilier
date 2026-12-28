@@ -68,7 +68,7 @@ describe("findCitationInPage — fallback fenêtre de mots", () => {
   it("retrouve la plus longue séquence quand la citation a une tête/queue bruitée", () => {
     const pageText =
       "Le conseil adopte la résolution 2026-15 portant sur la densification résidentielle.";
-    // La citation graphify ajoute du bruit en tête et en queue absent du PV.
+    // La citation engram ajoute du bruit en tête et en queue absent du PV.
     const match = findCitationInPage(
       pageText,
       "[bruit ocr] adopte la résolution 2026-15 portant sur la densification [suite manquante]",
@@ -178,7 +178,7 @@ describe("findCitationInPage — citations à élisions (plusieurs passages disj
   });
 
   it("retrouve les passages disjoints MÊME SANS marqueur d'élision", () => {
-    // Cas réel : la citation graphify concatène en-tête + décision sans « […] ».
+    // Cas réel : la citation engram concatène en-tête + décision sans « […] ».
     const pageText =
       "051-03-26 DEMANDE DE DÉROGATION MINEURE – 2026-001-DM – 153 RUE DIANA " +
       "CONSIDÉRANT que la demande a été déposée pour le lot du cadastre officiel " +

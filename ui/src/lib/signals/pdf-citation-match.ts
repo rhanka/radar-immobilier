@@ -2,7 +2,7 @@
  * Appariement texte verbatim d'une citation (« extrait cité ») sur la couche
  * texte d'une page PDF (pdf.js text layer).
  *
- * Contexte : les graphes graphify ne portent presque jamais de `bbox`. La preuve
+ * Contexte : les graphes engram ne portent presque jamais de `bbox`. La preuve
  * doit néanmoins surligner le passage cité. La citation EXISTE (c'est l'« extrait
  * cité » du panneau de droite, produit au grounding), donc elle est présente
  * verbatim — à la normalisation près — dans la couche texte de la page.
@@ -14,7 +14,7 @@
  *      le texte de page contient « 712 - 46 - 2026 », voire « 05 2 - 03 - 26 »
  *      (item coupé en plein chiffre). Tout numéro de règlement/résolution cassait
  *      la fenêtre de mots.
- *   b. Les citations graphify contiennent des ÉLISIONS — explicites (« […] »,
+ *   b. Les citations engram contiennent des ÉLISIONS — explicites (« […] »,
  *      « [...] ») ou implicites (en-tête de résolution + décision, sans les
  *      CONSIDÉRANT intermédiaires) : la citation est PLUSIEURS passages disjoints
  *      de la page, jamais une seule sous-chaîne contiguë.
@@ -76,7 +76,7 @@ export function normalizeForMatch(input: string): string {
 }
 
 /**
- * Marqueurs d'ÉLISION insérés par graphify dans les citations (« […] »,
+ * Marqueurs d'ÉLISION insérés par engram dans les citations (« […] »,
  * « [...] », « (...) », « ... » isolé) : retirés avant le découpage en mots —
  * ils n'existent jamais dans la page et scinderaient artificiellement les
  * fenêtres tout en dégradant la couverture.

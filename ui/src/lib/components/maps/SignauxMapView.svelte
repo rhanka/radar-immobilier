@@ -2,7 +2,7 @@
   /**
    * SignauxMapView — Vue Signaux Phase 1 — layout 3 colonnes.
    *
-   * Layout ws-shell (graphify) :
+   * Layout ws-shell (engram) :
    *   RAIL (menu gauche w-80) | CANVAS (carte MapLibre) | SEL (panneau droit w-80)
    *
    * - Rail gauche : SignauxRail (recherche + filtres signaux + liste plate de
@@ -1669,7 +1669,7 @@
         timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
       });
       if (!lease.isCurrent()) return "stale"; // réponse périmée → on ignore
-      // 200 with no node: city without graphify signals (explicit empty
+      // 200 with no node: city without engram signals (explicit empty
       // state, not an error).
       detailNodes = res.nodes;
       detailSelectionHeads = res.selection ?? [];

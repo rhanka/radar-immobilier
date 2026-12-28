@@ -20,7 +20,7 @@ export type { OntoRelationTypeT } from "./relations-generated.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // RegulatoryStage — projection relationnelle du cycle de vie légal d'un Bylaw
-// (§4.2). En V1 ce n'est PAS un nœud graphify ; HAS_STAGE est un FK edge.
+// (§4.2). En V1 ce n'est PAS un nœud engram ; HAS_STAGE est un FK edge.
 // ─────────────────────────────────────────────────────────────────────────────
 // RegulatoryStageKind/Outcome sont DÉFINIS dans reglement-lifecycle.ts (réutilisés
 // comme `statut` de nœud dans entities.ts sans cycle d'import) ; importés ci-dessus

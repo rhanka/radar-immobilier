@@ -9,7 +9,7 @@ import { designationLifecycleFields, bylawLifecycleFields } from "./reglement-li
  * V1 canonical node-set Zod schemas (SPEC_ONTOLOGY §1.1 D4): Municipality, Zone,
  * Bylaw, DesignationEvent, Constraint, Lot, Adresse, Valuation, Source, Signal.
  *
- * These mirror the canonical entities materialised from the graphify ontology
+ * These mirror the canonical entities materialised from the engram ontology
  * layer. Every reconciled entity carries:
  *   - `recon`     : the canonical bridge (canonicalId + patch + knowledge-time, §4.1),
  *   - `rawRef`    : the S3 key of the raw document backing it (§4.6),

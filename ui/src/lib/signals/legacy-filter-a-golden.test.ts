@@ -21,7 +21,7 @@
  *
  * If any frozen membership/order/fail-closed/URL-state changes, this test FAILS
  * — a release NO-GO under
- * docs/reports/consensus/graphify-3.4-legacy-filter-a-addendum.md.
+ * docs/reports/consensus/engram-3.4-legacy-filter-a-addendum.md.
  * Do NOT regenerate the fixtures to make it pass.
  *
  * NOTE ON ORDER: the composed keys project in NODE order and z|m|p in AUTHORITY

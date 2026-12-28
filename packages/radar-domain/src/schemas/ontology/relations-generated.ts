@@ -6,7 +6,7 @@
 
 import { z } from "zod";
 
-/** Les 27 types de relations canoniques v2.0 du profil graphify (§1.2 / §8.1). */
+/** Les 27 types de relations canoniques v2.0 du profil engram (§1.2 / §8.1). */
 export const OntoRelationType = z.enum([
   // ── Localisation ──────────────────────────────────────────────────────────
   "located_in",

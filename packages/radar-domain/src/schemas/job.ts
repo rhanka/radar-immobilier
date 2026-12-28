@@ -35,7 +35,7 @@ export type JobStepStatusT = z.infer<typeof JobStepStatus>;
 export const JobStep = z.object({
   /** Real source-binding id from the prioritySources catalogue. */
   sourceId: z.string().min(1),
-  /** City slug the step ran for (per-city graphify project). */
+  /** City slug the step ran for (per-city engram project). */
   city: z.string().min(1),
   status: JobStepStatus,
   /** Raw documents collected by RECUEIL (sha256-keyed, idempotent). */

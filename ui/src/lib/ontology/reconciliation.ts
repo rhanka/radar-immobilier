@@ -1,7 +1,7 @@
 /**
  * Reconciliation studio — pure read-model + view helpers (no Svelte, unit-tested).
  *
- * Mirrors the per-city graphify PROJECT STATE served read-only by the API
+ * Mirrors the per-city engram PROJECT STATE served read-only by the API
  * (SPEC_ONTOLOGY_DATA_MODEL.md §3.3, §6.1 D1): canonical entities grouped by node
  * type, the reconciliation candidate queue (`entity_match` pairs + score + shared
  * normalized terms), and raw mentions with their `rawRef` provenance. This is the
@@ -30,7 +30,7 @@ export interface MentionV {
   source_refs: string[];
 }
 
-/** A graphify `entity_match` reconciliation candidate (subset radar renders). */
+/** A engram `entity_match` reconciliation candidate (subset radar renders). */
 export interface CandidateV {
   id: string;
   candidate_id: string;
@@ -275,13 +275,13 @@ export async function fetchCityState(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Write-core client — POST a reconciliation decision (graphify_ontology_patch_v1).
+// Write-core client — POST a reconciliation decision (engram_ontology_patch_v1).
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Header the write token travels in (mirrors the API's WRITE_TOKEN_HEADER). */
 export const WRITE_TOKEN_HEADER = "x-radar-write-token";
 
-/** The three `graphify_ontology_patch_v1` ops the studio can emit. */
+/** The three `engram_ontology_patch_v1` ops the studio can emit. */
 export type OntologyPatchOp =
   | { op: "accept_match"; aId: string; bId: string }
   | { op: "reject_match"; aId: string; bId: string }

@@ -212,7 +212,7 @@ export type ZoneRefSource = "structured" | "inferred";
 /**
  * Code de zone extrait d'un signal, avec sa provenance et sa confiance.
  *
- * `source: "structured"` = champ `zone_ref`/`zoneRef`/… renseigné par graphify
+ * `source: "structured"` = champ `zone_ref`/`zoneRef`/… renseigné par engram
  * (confiance 1). `source: "inferred"` = code repéré dans le texte libre (label,
  * citation, excerpt, description) par balayage regex (confiance 0.5–0.85).
  *
@@ -235,7 +235,7 @@ export interface ZoneRefWithProvenance {
  *    `source: "structured"`, confiance 1. Comportement historique préservé.
  * 2. TEXTE LIBRE (label + citation + excerpt + description + refs[].excerpt) →
  *    `source: "inferred"`. Comble les 22/27 signaux dont la zone est CITÉE mais
- *    non structurée par graphify, pour qu'elle soit listable / filtrable /
+ *    non structurée par engram, pour qu'elle soit listable / filtrable /
  *    mappable / highlightable dès que la géométrie existera.
  *
  * Anti-écrasement : un code déjà présent en structuré reste structuré. Les

@@ -2,7 +2,7 @@
  * signals-live — derive the REAL T1 signal feed from graph_nodes.
  *
  * Replaces the old ontology/project-state pipeline (~9 villes pilote) with a
- * direct read of Signal and DesignationEvent nodes from graph_nodes (graphify
+ * direct read of Signal and DesignationEvent nodes from graph_nodes (engram
  * pipeline, ~197 villes / 1 141 nœuds).
  *
  * GET /api/v1/workspaces/:ws/signal-facets/by-city → cities with ≥1 signal node

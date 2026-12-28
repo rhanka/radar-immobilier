@@ -4,7 +4,7 @@
  * The UI display golden proves `projectNodesForVivierKey` is stable GIVEN a
  * payload; this one proves the payload the SERVER actually serializes still
  * feeds it. It replays the API-frozen transport bytes
- * (`api/tests/fixtures/graphify/legacy-filter-a/route-transport.golden.json`,
+ * (`api/tests/fixtures/engram/legacy-filter-a/route-transport.golden.json`,
  * written by `api/src/routes/legacy-filter-a-transport-golden.test.ts`) through
  * the REAL client `fetchGraphSignalDetail` (scoped coherent-city envelope) —
  * served by a stubbed `fetch`, so the
@@ -37,7 +37,7 @@ import expectedFixture from "./fixtures/legacy-filter-a-transport-expected.json"
 // which Vite rewrites to an /@fs http URL for paths outside the UI root).
 const HERE = dirname(fileURLToPath(import.meta.url));
 const apiFixture = (name: string): string =>
-  resolve(HERE, "../../../../api/tests/fixtures/graphify/legacy-filter-a", name);
+  resolve(HERE, "../../../../api/tests/fixtures/engram/legacy-filter-a", name);
 const golden = JSON.parse(readFileSync(apiFixture("route-transport.golden.json"), "utf8")) as {
   city: string;
   ok200: unknown;

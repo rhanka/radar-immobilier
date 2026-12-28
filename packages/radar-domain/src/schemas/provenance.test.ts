@@ -4,7 +4,7 @@ import { OntologyStatus, ReconBridge } from "./provenance.js";
 /** Tests for the canonical bridge + reconciliation status (SPEC_ONTOLOGY §1.3, §4.1). */
 
 describe("OntologyStatus", () => {
-  it("enumerates the graphify hardening statuses", () => {
+  it("enumerates the engram hardening statuses", () => {
     expect(OntologyStatus.options).toEqual([
       "candidate",
       "attached",

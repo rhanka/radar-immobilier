@@ -148,7 +148,7 @@ describe("signalStageLabel — bulle « instrument, étape » en TOUT mode", () 
     ).toBe("Rezonage, avis de motion");
   });
 
-  it("hors vivier v2, vocabulaire graphify élargi (consultation → consultation publique)", () => {
+  it("hors vivier v2, vocabulaire engram élargi (consultation → consultation publique)", () => {
     expect(
       signalStageLabel(bareNode("s", { etape: "consultation", instrument: "ppcmoi" })),
     ).toBe("PPCMOI, consultation publique");

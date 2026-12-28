@@ -89,7 +89,7 @@ export function reglementSourceViewerTitle(number: string): string {
  * Numéros de règlement portés par un nœud (tableau ou scalaire), dédupés.
  *
  * Lit AUX DEUX niveaux — `node.props` (top-level) ET `node.props.properties`
- * (imbriqué) — via `propRecords`, car graphify range `reglement_number` sous
+ * (imbriqué) — via `propRecords`, car engram range `reglement_number` sous
  * `props.properties` sur la majorité des villes (154 concernées). Sans cette
  * lecture imbriquée, le drawer Règlements restait vide alors que la donnée
  * existe. C'est exactement le pattern déjà utilisé par `extractSignalZoneRefs`

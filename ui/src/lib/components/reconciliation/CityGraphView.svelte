@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * CityGraphView — Studio de réconciliation : sous-graphe graphify par ville.
+   * CityGraphView — Studio de réconciliation : sous-graphe engram par ville.
    *
    * Affiche le sous-graphe d'une ville (entités Bylaw / DesignationEvent / Zone /
    * Municipality / etc. + leurs relations) sous forme de rendu SVG pur.
@@ -176,13 +176,13 @@
   }
 </script>
 
-<!-- ── Vue : sous-graphe graphify par ville ──────────────────────────────────── -->
+<!-- ── Vue : sous-graphe engram par ville ──────────────────────────────────── -->
 <div class="flex h-full flex-col bg-slate-50" data-testid="city-graph-view">
   <!-- En-tête interne -->
   <div class="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-5 py-3">
     <div class="flex items-center gap-2">
       <Network class="h-4 w-4 text-teal-600" aria-hidden="true" />
-      <span class="text-sm font-semibold text-slate-900">Sous-graphe graphify</span>
+      <span class="text-sm font-semibold text-slate-900">Sous-graphe engram</span>
       {#if graph}
         <Badge tone="neutral">{nodeCount} nœuds</Badge>
         <Badge tone="neutral">{edgeCount} arêtes</Badge>
@@ -219,7 +219,7 @@
     {:else if isEmpty}
       <EmptyState
         title="Aucun graphe pour cette ville"
-        message="Le graphe graphify n'est pas encore calculé pour cette ville. Lancez l'exploitation des échantillons réels depuis l'onglet Réconciliation."
+        message="Le graphe engram n'est pas encore calculé pour cette ville. Lancez l'exploitation des échantillons réels depuis l'onglet Réconciliation."
       />
 
     {:else if graph && positioned.length > 0}
@@ -243,7 +243,7 @@
           width={SVG_W}
           height={svgHeight}
           viewBox={`0 0 ${SVG_W} ${svgHeight}`}
-          aria-label={`Sous-graphe graphify de ${citySlug} : ${nodeCount} nœuds, ${edgeCount} arêtes`}
+          aria-label={`Sous-graphe engram de ${citySlug} : ${nodeCount} nœuds, ${edgeCount} arêtes`}
           role="img"
           class="block"
         >

@@ -127,7 +127,7 @@ describe("readReglementNumbers", () => {
   });
 
   it("lit reglement_number IMBRIQUÉ sous props.properties (rien au top-level)", () => {
-    // Régression #drawer-vide : graphify range reglement_number sous
+    // Régression #drawer-vide : engram range reglement_number sous
     // props.properties sur 154 villes (ex. delson → "756"). Sans lecture
     // imbriquée, readReglementNumbers renvoyait [] → drawer Règlements vide.
     expect(
