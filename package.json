@@ -40,6 +40,7 @@
       "pdfjs-dist": "npm:empty-npm-package@1.0.0"
     },
     "@sentropic/engram": {
+      "@sentropic/llm-mesh": "0.19.2",
       "csv-parse": "7.0.3"
     },
     "@sentropic/design-system-svelte": "^0.37.2",
@@ -57,7 +58,6 @@
     "@sentropic/engram": false,
     "esbuild": false,
     "fsevents": false,
-    "tesseract.js": false,
     "tree-sitter-c": false,
     "tree-sitter-cpp": false,
     "tree-sitter-go": false,

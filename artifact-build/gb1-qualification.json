@@ -1,12 +1,12 @@
 {
   "v": 1,
-  "lockSha256": "acac6f7e8d601741cac443e7842a444e2fbb0c6da97b86aae21ac34286162625",
+  "lockSha256": "2fa1c48c5c73499ddb84e17fd79597f3bc7407f7c9beb10c37bc5eeeb9928a13",
   "postinstallAllowlist": [],
   "scriptQualification": [
     {
       "package": "@sentropic/engram",
-      "version": "0.21.2",
-      "integrity": "sha512-RtifmT4E9to98b9zW9s0cLL/yajsu5ZQ+PwzjPD4iIXjKn+2dlYyamx5j7yXeCgNKAMoXQTKstdVljwp2nri1A=="
+      "version": "0.36.0",
+      "integrity": "sha512-5+Q+5m1yOjFE19HxP8EMpaZ/s4LcEXmqj0BmZajkDROdEoukPdnucqyVqxQnPYzQFHSmCjHF6MQSu12j7cY6ig=="
     },
     {
       "package": "esbuild",
@@ -27,11 +27,6 @@
       "package": "fsevents",
       "version": "2.3.3",
       "integrity": "sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw=="
-    },
-    {
-      "package": "tesseract.js",
-      "version": "7.0.0",
-      "integrity": "sha512-exPBkd+z+wM1BuMkx/Bjv43OeLBxhL5kKWsz/9JY+DXcXdiBjiAch0V49QR3oAJqCaL5qURE0vx9Eo+G5YE7mA=="
     },
     {
       "package": "tree-sitter-c",
