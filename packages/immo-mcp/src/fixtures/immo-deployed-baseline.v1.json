@@ -51,7 +51,7 @@
   ],
   "receiptSource": "RECU-IMAGE-DEPLOYEE.md supplied by i-cond on 2026-10-16 UTC",
   "toolFixture": "immo-tools.v1.json",
-  "toolFixtureSha256": "2145e05ae003ce567f3f4edf5bd628d0367e38c44d23dad5de1e3e3e331869d3",
+  "toolFixtureSha256": "82226c698e108ee71fb75fd06069160af90bd41c193efeba5e574fc48de6d936",
   "toolCount": 12,
   "normalization": [
     {
@@ -72,10 +72,9 @@
   "gaps": [
     "The deployed image contains only the HTTP entrypoint; no deployed stdio capture exists. In-memory source-server tests are not deployed stdio evidence.",
     "The captures exercise the identified image locally with synthetic data and an ephemeral issuer, not the external production or preproduction ingress.",
-    "The HTTP capture preserves five not_wired_yet stubs and 404 raw-data responses. Simulation results are stored separately and are not evidence of wired production behavior.",
+    "The HTTP capture preserves four not_wired_yet stubs and 404 raw-data responses; list_documents is live. Simulation results are stored separately and are not evidence of wired production behavior.",
     "mcp-auth 0.1.0 advertises /mcp/.well-known/oauth-protected-resource. Its root router alone does not expose /.well-known/oauth-protected-resource/mcp.",
     "The captured server forwards the original bearer for search_signals. API receiver enforcement is implemented separately; MCP exchange/cache and secure live cutover remain pending.",
     "Missing coarse scope immo:read returns HTTP 401 invalid_token with the deployed mcp-auth 0.1.0. With mcp-auth 0.2.x (0.2.2 fix, RFC 6750 section 3.1) the same case becomes HTTP 403 insufficient_scope; after that upgrade the hosted client must not be asked to reconnect (UAT criterion)."
   ]
 }
-

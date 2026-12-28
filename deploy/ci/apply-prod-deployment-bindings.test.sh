@@ -118,8 +118,8 @@ new_state "$S" 'api.env = api.env.filter((e) => !(e.valueFrom && e.valueFrom.con
   api.env.unshift({ name: "LIVE_ONLY_SECRET", valueFrom: { secretKeyRef: { name: "live-only", key: "k" } } });'
 before_image="$(container "$S/radar-api.json" | jq -r .image)"
 if run "$S" \
-  && jq -e 'length == 17 and all(.[]; .op == "add" and (.path | endswith("/env/-")))' "$S/radar-api.patch.json" >/dev/null \
-  && container "$S/radar-api.json" | jq -e --arg img "$before_image" "(.image == \$img) and ([.env[] | select($IS_RECEIVER)] | length == 17)
+  && jq -e 'length == 19 and all(.[]; .op == "add" and (.path | endswith("/env/-")))' "$S/radar-api.patch.json" >/dev/null \
+  && container "$S/radar-api.json" | jq -e --arg img "$before_image" "(.image == \$img) and ([.env[] | select($IS_RECEIVER)] | length == 19)
       and any(.env[]; .name == \"MCP_SIGNAL_SEARCH_ENABLED\") and any(.env[]; .name == \"LIVE_ONLY_SECRET\")" >/dev/null \
   && [[ ! -f "$S/radar-ui.patch.json" && ! -f "$S/radar-immo-mcp.patch.json" ]] \
   && grep -Fq "rollout status deploy/radar-api" "$S/calls.log" \
@@ -158,9 +158,9 @@ fi
 # 4. Container without env and envFrom: one whole-array add each.
 S="$TMP/s4"; new_state "$S" 'delete api.env; delete api.envFrom;'
 if run "$S" \
-  && jq -e 'length == 2 and .[0].op == "add" and (.[0].path | endswith("/containers/0/env")) and (.[0].value | length == 34)
+  && jq -e 'length == 2 and .[0].op == "add" and (.[0].path | endswith("/containers/0/env")) and (.[0].value | length == 36)
       and (.[1].path | endswith("/containers/0/envFrom")) and .[1].value == [{"configMapRef": {"name": "radar-api"}}]' "$S/radar-api.patch.json" >/dev/null \
-  && container "$S/radar-api.json" | jq -e '(.env | length == 34) and (.envFrom | length == 1)' >/dev/null; then
+  && container "$S/radar-api.json" | jq -e '(.env | length == 36) and (.envFrom | length == 1)' >/dev/null; then
   ok "absent env/envFrom heal with whole-array adds (strict fake accepts)"
 else
   bad "absent env ($(cat "$S/out.txt"))"

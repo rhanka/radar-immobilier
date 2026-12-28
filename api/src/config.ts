@@ -205,6 +205,8 @@ const envSchema = z.object({
 
   // Server-only facade activation; deployment qualification must opt in.
   MCP_SIGNAL_SEARCH_ENABLED: z.enum(["0", "1"]).default("0").transform((v) => v === "1"),
+  // Server-only facade activation; deployment qualification must opt in.
+  MCP_DOCUMENT_LIST_ENABLED: z.enum(["0", "1"]).default("0").transform((v) => v === "1"),
 
   // ── H4 P5 strict receiver (exchange-first) — non-secret wiring only ─────
   // Arming needs operator intent (STRICT_RECEIVER_ARMED=1) PLUS the A2
@@ -223,6 +225,8 @@ const envSchema = z.object({
   STRICT_RECEIVER_RECEIPT_WORKLOAD_CLIENT_ID: optStr(z.string().min(1)),
   STRICT_RECEIVER_RECEIPT_ENVIRONMENT: optStr(z.string().min(1)),
   STRICT_RECEIVER_RECEIPT_ROUTE_PROFILE: optStr(z.string().min(1)),
+  // Separate qualification for the documents route; absent keeps it closed.
+  STRICT_RECEIVER_RECEIPT_DOCUMENTS_ROUTE_PROFILE: optStr(z.string().min(1)),
   STRICT_RECEIVER_RECEIPT_SCHEMA_REVISION: optStr(z.string().min(1)),
   STRICT_RECEIVER_RECEIPT_POLICY_REVISION: optStr(z.string().min(1)),
   STRICT_RECEIVER_API_IMAGE: optStr(z.string().min(1)),
@@ -433,9 +437,12 @@ export interface AuthConfig {
 
 /** Delegated scope the strict receiver accepts on the search route. */
 export const STRICT_RECEIVER_REQUIRED_SCOPE = "immo:search";
+/** Delegated scope the strict receiver accepts on the documents route. */
+export const STRICT_RECEIVER_DOCUMENTS_REQUIRED_SCOPE = "immo:documents:read";
 /** Upper bound of an exchanged search-token lifetime, in seconds. */
 export const STRICT_RECEIVER_MAX_LIFETIME_S = 300;
 export const STRICT_RECEIVER_ROUTE_PROFILE = "mcp-signals-search.get.v1";
+export const STRICT_RECEIVER_DOCUMENTS_ROUTE_PROFILE = "mcp-document-list.get.v1";
 export const STRICT_RECEIVER_SCHEMA_REVISION = "scoped-signal-search.v1";
 export const STRICT_RECEIVER_POLICY_REVISION = "a2base-search-v1";
 
@@ -458,6 +465,12 @@ export interface StrictReceiverConfig {
   readonly workloadSub: string;
   readonly workloadClientId: string;
   readonly requiredScope: string;
+  /**
+   * True only when an armed receipt also qualifies the documents route
+   * explicitly. A signals-only receipt leaves it false (closed by default);
+   * hand-built configs without the field are closed too.
+   */
+  readonly documentsQualified?: boolean;
   readonly maxLifetimeS: number;
   readonly environment: string;
 }
@@ -507,6 +520,9 @@ export function resolveStrictReceiverConfig(
     workloadSub,
     workloadClientId,
     requiredScope: STRICT_RECEIVER_REQUIRED_SCOPE,
+    documentsQualified:
+      receiptMatches &&
+      config.STRICT_RECEIVER_RECEIPT_DOCUMENTS_ROUTE_PROFILE === STRICT_RECEIVER_DOCUMENTS_ROUTE_PROFILE,
     maxLifetimeS: STRICT_RECEIVER_MAX_LIFETIME_S,
     environment,
   };

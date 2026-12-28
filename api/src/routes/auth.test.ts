@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import {
   SignJWT,
   generateKeyPair,
@@ -1971,5 +1971,137 @@ describe("strict receiver — forbidden routes, methods and preserved behavior (
     expect((await app.request("/livez")).status).toBe(200);
     expect((await app.request("/api/geo/collections/qc-lots-x/items")).status).toBe(200);
     expect((await app.request("/api/documents/raw?rawRef=raw%2Fabc.pdf")).status).toBe(200);
+  });
+});
+
+describe("strict receiver — documents profile with its own scope (H4 P5)", () => {
+  const ARMED = strictReceiverTestAuth(strictReceiverTestConfig({ documentsQualified: true }));
+  const DISARMED = strictReceiverTestAuth(strictReceiverTestConfig({ enabled: false }));
+  const SIGNALS_ONLY = strictReceiverTestAuth(strictReceiverTestConfig());
+  const CUSTOM_SCOPE = strictReceiverTestAuth({
+    ...strictReceiverTestConfig(), requiredScope: "immo:custom-search",
+  });
+  const SIGNALS = "/api/v1/mcp/facets/signals/search?city=sutton";
+  const DOCUMENTS = "/api/v1/mcp/facets/documents?city=sutton";
+  const call = async (auth: AuthConfig, scope: string | null, path: string) => {
+    const t = await makeExchanged(scope);
+    return receiverApp(auth, t.getKey).request(path, { headers: { authorization: `Bearer ${t.presented}` } });
+  };
+
+  async function makeExchanged(
+    scope: string | null,
+  ): Promise<{ presented: string; getKey: JWTVerifyGetKey }> {
+    const { publicKey, privateKey } = await generateKeyPair("EdDSA", { crv: "Ed25519" });
+    const pubJwk: JWK = await exportJWK(publicKey);
+    pubJwk.kid = "k1";
+    pubJwk.alg = "EdDSA";
+    // scope === null omits the claim entirely (absent, not an empty string).
+    const presented = await new SignJWT({
+      ...(scope === null ? {} : { scope }),
+      client_id: "immo-mcp-workload",
+      act: { sub: "immo-mcp-workload" },
+    })
+      .setProtectedHeader({ alg: "EdDSA", kid: "k1" })
+      .setIssuer(ARMED.issuer)
+      .setAudience("https://immo.example.test")
+      .setSubject("mcp-user")
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(privateKey);
+    return { presented, getKey: createLocalJWKSet({ keys: [pubJwk] }) };
+  }
+
+  type Db = import("../db/client.js").Database;
+  const approvedDb = () =>
+    makeEnrollmentDb([{ sub: "mcp-user", status: "approved", isAdmin: false }]) as unknown as Db;
+
+  function receiverApp(auth: AuthConfig, bearerGetKey?: JWTVerifyGetKey): Hono {
+    const app = new Hono();
+    app.use("*", protect(auth, { db: approvedDb(), ...(bearerGetKey ? { bearerGetKey } : {}) }));
+    const echo = (c: Context) => {
+      const session = c.get("session" as never) as Record<string, unknown>;
+      return c.json({ session });
+    };
+    app.get("/api/v1/mcp/facets/documents", echo);
+    app.get("/api/v1/mcp/facets/signals/search", echo);
+    return app;
+  }
+
+  it("serves the documents path with the documents scope while armed", async () => {
+    const { presented, getKey } = await makeExchanged("immo:documents:read");
+    const res = await receiverApp(ARMED, getKey).request("/api/v1/mcp/facets/documents?city=sutton", {
+      headers: { authorization: `Bearer ${presented}` },
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).session).toEqual({
+      sub: "mcp-user", via: "exchanged", scopes: ["immo:documents:read"],
+    });
+  });
+
+  it("refuses cross-profile scopes without widening either path", async () => {
+    const search = await makeExchanged("immo:search");
+    const onDocuments = await receiverApp(ARMED, search.getKey).request(
+      "/api/v1/mcp/facets/documents?city=sutton",
+      { headers: { authorization: `Bearer ${search.presented}` } },
+    );
+    expect(onDocuments.status).toBe(403);
+    expect((await onDocuments.json()).error).toBe("delegated_scope_refused");
+    const documents = await makeExchanged("immo:documents:read");
+    const onSignals = await receiverApp(ARMED, documents.getKey).request(
+      "/api/v1/mcp/facets/signals/search?city=sutton",
+      { headers: { authorization: `Bearer ${documents.presented}` } },
+    );
+    expect(onSignals.status).toBe(403);
+    expect((await onSignals.json()).error).toBe("delegated_scope_refused");
+  });
+
+  it("keeps the documents path closed while disarmed (no own qualification)", async () => {
+    expect((await call(DISARMED, "immo:documents:read", DOCUMENTS)).status).toBe(403);
+    expect((await call(DISARMED, "immo:search", DOCUMENTS)).status).toBe(403);
+  });
+
+  it("a signals-qualified armed receipt does not arm the documents path", async () => {
+    for (const scope of ["immo:documents:read", "immo:search"]) {
+      const res = await call(SIGNALS_ONLY, scope, DOCUMENTS);
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe("delegated_scope_refused");
+    }
+  });
+
+  describe("signals path is unchanged (armed and disarmed)", () => {
+    it.each([["armed", ARMED], ["armed signals-only", SIGNALS_ONLY], ["disarmed", DISARMED]] as const)(
+      "%s: configured scope accepted, session shape has no scopes", async (_n, auth) => {
+        const res = await call(auth, "immo:search", SIGNALS);
+        expect(res.status).toBe(200);
+        expect((await res.json()).session).toEqual({ sub: "mcp-user", via: "exchanged" });
+      });
+    it.each([["armed", ARMED], ["disarmed", DISARMED]] as const)(
+      "%s: documents token, both scopes and no scope are refused", async (_n, auth) => {
+        for (const scope of ["immo:documents:read", "immo:search immo:documents:read", ""]) {
+          expect((await call(auth, scope, SIGNALS)).status).toBe(403);
+        }
+      });
+    it("uses exactly the configured auth.strict.requiredScope, not a constant", async () => {
+      expect((await call(CUSTOM_SCOPE, "immo:custom-search", SIGNALS)).status).toBe(200);
+      expect((await call(CUSTOM_SCOPE, "immo:search", SIGNALS)).status).toBe(403);
+      expect((await call(CUSTOM_SCOPE, "immo:documents:read", SIGNALS)).status).toBe(403);
+    });
+  });
+
+  it("refuses a token whose scope claim is truly absent on both paths, armed and disarmed", async () => {
+    const t = await makeExchanged(null);
+    const payload = JSON.parse(Buffer.from(t.presented.split(".")[1]!, "base64url").toString("utf8"));
+    expect(Object.hasOwn(payload, "scope")).toBe(false);
+    for (const auth of [ARMED, DISARMED, SIGNALS_ONLY]) {
+      for (const path of [SIGNALS, DOCUMENTS]) {
+        expect((await call(auth, null, path)).status).toBe(403);
+      }
+    }
+  });
+
+  it("documents path: both scopes and no scope are refused", async () => {
+    for (const scope of ["immo:search immo:documents:read", ""]) {
+      expect((await call(ARMED, scope, DOCUMENTS)).status).toBe(403);
+    }
   });
 });

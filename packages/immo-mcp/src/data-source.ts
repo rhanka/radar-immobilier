@@ -4,7 +4,6 @@ import {
   MOCK_LOTS,
   MOCK_OPPORTUNITIES,
   MOCK_SIGNALS,
-  type MockDocument,
   type MockLot,
   type MockOpportunity,
   type MockSignal,
@@ -12,6 +11,8 @@ import {
 import { citySlug } from "./raw-data.js";
 import { decodeSignalReadError, RadarSignalReadError } from "./signal-read-error.js";
 import { parseSignalSearchResponse, SIGNAL_SEARCH_PATH } from "./signal-search-response.js";
+import { decodeDocumentReadError, RadarDocumentReadError } from "./document-read-error.js";
+import { parseDocumentListResponse, DOCUMENT_LIST_PATH, type DocumentSummary } from "./document-list-response.js";
 
 export interface SearchLotsArgs {
   city: string;
@@ -48,6 +49,8 @@ export interface GetOpportunityDossierArgs {
 
 export interface ListDocumentsArgs {
   city?: string | undefined;
+  workspaceId?: string | undefined;
+  cursor?: string | undefined;
   limit: number;
 }
 
@@ -92,6 +95,12 @@ export interface SignalSearchResult {
   workspaceId?: string | undefined;
 }
 
+export interface DocumentListResult {
+  documents: DocumentSummary[];
+  nextCursor: string | null;
+  workspaceId?: string | undefined;
+}
+
 /**
  * The contract every backing source must satisfy. v0 ships `MockDataSource`;
  * phase 2 swaps in `HttpDataSource` (radar API) WITHOUT touching the tool
@@ -103,13 +112,45 @@ export interface ImmoDataSource {
   getLotCard(args: GetLotCardArgs): Promise<LotCard | null>;
   searchSignals(args: SearchSignalsArgs, ctx?: DataSourceCallContext): Promise<SignalSearchResult>;
   getOpportunityDossier(args: GetOpportunityDossierArgs): Promise<OpportunityDossier | null>;
-  listDocuments(args: ListDocumentsArgs): Promise<MockDocument[]>;
+  listDocuments(args: ListDocumentsArgs, ctx?: DataSourceCallContext): Promise<DocumentListResult>;
   /** Returns the RAW document body (redaction is applied by the tool layer). */
   readDocumentBody(documentId: string): Promise<{ title: string; text: string } | null>;
 }
 
 function norm(s: string): string {
   return s.trim().toLowerCase();
+}
+
+interface MockDocumentCursor {
+  publishedAt: string;
+  id: string;
+}
+
+function encodeMockDocumentCursor(cursor: MockDocumentCursor): string {
+  return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+}
+
+function decodeMockDocumentCursor(raw: string): MockDocumentCursor {
+  if (raw.length === 0 || raw.length > 2048) {
+    throw new RadarDocumentReadError("radar_api_bad_payload", 200);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+  } catch {
+    throw new RadarDocumentReadError("radar_api_bad_payload", 200);
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new RadarDocumentReadError("radar_api_bad_payload", 200);
+  }
+  const record = parsed as Record<string, unknown>;
+  if (typeof record.publishedAt !== "string" || typeof record.id !== "string") {
+    throw new RadarDocumentReadError("radar_api_bad_payload", 200);
+  }
+  if (Object.keys(record).length !== 2) {
+    throw new RadarDocumentReadError("radar_api_bad_payload", 200);
+  }
+  return { publishedAt: record.publishedAt, id: record.id };
 }
 
 /** Default v0 source: deterministic in-memory fixtures, zero network, zero PII. */
@@ -161,12 +202,40 @@ export class MockDataSource implements ImmoDataSource {
     return { ...opp, lots, signals };
   }
 
-  async listDocuments(args: ListDocumentsArgs): Promise<MockDocument[]> {
+  async listDocuments(args: ListDocumentsArgs): Promise<DocumentListResult> {
     const city = args.city ? norm(args.city) : null;
-    return MOCK_DOCUMENTS.filter((d) => (city ? norm(d.city) === city : true)).slice(
-      0,
-      args.limit,
-    );
+    const sorted = MOCK_DOCUMENTS
+      .filter((d) => (city ? norm(d.city) === city : true))
+      .slice()
+      .sort((a, b) => {
+        if (a.published_at !== b.published_at) return b.published_at < a.published_at ? -1 : 1;
+        return b.id < a.id ? -1 : b.id > a.id ? 1 : 0;
+      });
+    let start = 0;
+    if (args.cursor !== undefined) {
+      const cursor = decodeMockDocumentCursor(args.cursor);
+      const index = sorted.findIndex(
+        (d) => d.published_at === cursor.publishedAt && d.id === cursor.id,
+      );
+      start = index === -1 ? sorted.length : index + 1;
+    }
+    const page = sorted.slice(start, start + args.limit);
+    const hasMore = start + page.length < sorted.length;
+    const documents: DocumentSummary[] = page.map((d) => ({
+      id: d.id,
+      city: norm(d.city),
+      docType: d.doc_type,
+      title: null,
+      publishedAt: d.published_at,
+      sourceUrl: null,
+      mimeType: "application/pdf",
+    }));
+    let nextCursor: string | null = null;
+    if (hasMore && page.length > 0) {
+      const last = page[page.length - 1]!;
+      nextCursor = encodeMockDocumentCursor({ publishedAt: last.published_at, id: last.id });
+    }
+    return { documents, nextCursor };
   }
 
   async readDocumentBody(documentId: string): Promise<{ title: string; text: string } | null> {
@@ -199,8 +268,8 @@ export interface HttpDataSourceOptions {
  * audience-bounded, approved-account) → per-user end-to-end. A 401/403 upstream
  * is surfaced as a typed authentication or authorization error.
  *
- * The other v0 domain tools (lots, opportunities, documents) are NOT wired yet:
- * they throw `not_wired`. Real lots/zones/PV are already served by the
+ * The other v0 domain tools (lots, opportunities, excerpt read) are NOT wired
+ * yet: they throw `not_wired`. Real lots/zones/PV are already served by the
  * raw-data tools; wiring the remaining domain tools is tracked separately.
  */
 export class HttpDataSource implements ImmoDataSource {
@@ -213,6 +282,8 @@ export class HttpDataSource implements ImmoDataSource {
     this.fetchImpl = opts.fetchImpl ?? fetch;
   }
 
+  // Note: list_documents is also wired (live facade); the message text stays
+  // byte-stable because deployed-baseline fixtures pin it for the other stubs.
   private notWired(endpoint: string): never {
     throw new Error(
       `not_wired:http_data_source ${endpoint} ` +
@@ -260,8 +331,33 @@ export class HttpDataSource implements ImmoDataSource {
   ): Promise<OpportunityDossier | null> {
     return this.notWired("GET /api/opportunites + /api/signals/:city/detail");
   }
-  async listDocuments(_args: ListDocumentsArgs): Promise<MockDocument[]> {
-    return this.notWired("GET /api/documents/raw (list)");
+  /** One request under the exchanged human credential; no retry or fallback. */
+  async listDocuments(
+    args: ListDocumentsArgs,
+    ctx: DataSourceCallContext = {},
+  ): Promise<DocumentListResult> {
+    const params = new URLSearchParams({ limit: String(args.limit) });
+    const slug = args.city !== undefined ? citySlug(args.city) : undefined;
+    if (slug !== undefined) params.set("city", slug);
+    if (args.workspaceId !== undefined) params.set("workspaceId", args.workspaceId);
+    if (args.cursor !== undefined) params.set("cursor", args.cursor);
+    const url = `${this.baseUrl}${DOCUMENT_LIST_PATH}?${params}`;
+    const headers: Record<string, string> = { accept: "application/json" };
+    if (ctx.accessToken) headers.authorization = `Bearer ${ctx.accessToken}`;
+    let res: Response;
+    try {
+      res = await this.fetchImpl(url, { method: "GET", headers, redirect: "error" });
+    } catch {
+      throw new RadarDocumentReadError("radar_api_unreachable");
+    }
+    if (res.status !== 200) throw await decodeDocumentReadError(res);
+    let body: unknown;
+    try { body = await res.json(); } catch { throw new RadarDocumentReadError("radar_api_bad_payload", 200); }
+    return parseDocumentListResponse(body, {
+      ...(slug !== undefined ? { city: slug } : {}),
+      limit: args.limit,
+      workspaceId: args.workspaceId,
+    });
   }
   async readDocumentBody(_documentId: string): Promise<{ title: string; text: string } | null> {
     return this.notWired("GET /api/documents/raw (bounded excerpt)");

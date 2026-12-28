@@ -6,6 +6,7 @@ metadata:
   namespace: radar-immobilier
 data:
   MCP_SIGNAL_SEARCH_ENABLED: "0"
+  MCP_DOCUMENT_LIST_ENABLED: "0"
   STRICT_RECEIVER_ARMED: "0"
   STRICT_RECEIVER_WORKLOAD_SUB: "immo-mcp-workload"
   STRICT_RECEIVER_WORKLOAD_CLIENT_ID: "immo-mcp-workload"

@@ -23,7 +23,7 @@ describe("HttpDataSource.notWired (I1)", () => {
   it("hides the internal base URL and points to the raw-data tools", async () => {
     const http = new HttpDataSource({ baseUrl: BASE });
     for (const call of [
-      () => http.listDocuments({ limit: 1 }),
+      () => http.readDocumentBody("doc-1"),
       () => http.searchLots({ city: "longueuil", limit: 1 }),
       () => http.getLotCard({ city: "longueuil", no_lot: "6 359 591" }),
     ]) {

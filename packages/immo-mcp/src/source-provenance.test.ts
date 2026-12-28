@@ -36,7 +36,6 @@ const NOT_WIRED_TOOLS = [
   "search_lots",
   "get_lot_card",
   "get_opportunity_dossier",
-  "list_documents",
   "read_document_excerpt",
 ] as const;
 
@@ -64,6 +63,18 @@ function liveFeatureCollection(): Response {
 }
 
 async function liveFetch(url: string): Promise<Response> {
+  if (url.includes("/api/v1/mcp/facets/documents")) {
+    return Response.json({
+      ok: true,
+      workspaceId: "12345678-1234-4234-9234-123456789abc",
+      citySlug: "longueuil",
+      nextCursor: null,
+      documents: [{
+        id: "live-doc-1", city: "longueuil", docType: "proces_verbal",
+        title: null, publishedAt: "2026-04-14", sourceUrl: null, mimeType: "application/pdf",
+      }],
+    });
+  }
   if (url.includes("/api/v1/mcp/facets/signals/search")) {
     return Response.json(signalSearchBody("longueuil", [signalSearchItem("longueuil", { id: "live-signal-1" })]));
   }
@@ -181,7 +192,6 @@ describe("source provenance contract (#1063)", () => {
     });
     await expect(data.getLotCard({ city: "longueuil", no_lot: "6 359 591" })).rejects.toThrow(/^not_wired:/);
     await expect(data.searchLots({ city: "longueuil", limit: 1 })).rejects.toThrow(/^not_wired:/);
-    await expect(data.listDocuments({ limit: 1 })).rejects.toThrow(/^not_wired:/);
   });
 
   it("should never leak the internal base URL in unwired errors (I1)", async () => {
@@ -189,7 +199,7 @@ describe("source provenance contract (#1063)", () => {
       baseUrl: "https://api.test.local",
       fetchImpl: liveFetch as typeof fetch,
     });
-    const err = await data.listDocuments({ limit: 1 }).catch((e: Error) => e);
+    const err = await data.readDocumentBody("doc-1").catch((e: Error) => e);
     expect(err.message).toMatch(/^not_wired:/);
     expect(err.message).not.toContain("base=");
     expect(err.message).not.toContain("https://api.test.local");
