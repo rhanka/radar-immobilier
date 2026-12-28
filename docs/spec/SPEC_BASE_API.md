@@ -125,7 +125,7 @@ Moderator-only common archive, same path family as personal facets:
   scope token; invalidations coalesce; an idle stream that stops draining is
   dropped after a bounded number of saturated cycles. Denials (401/403/404)
   close the stream; other failures stay open with a retry frame.
-- Browser session only (see §6); Bearer [REDACTED] rejected even for reads.
+- Browser session only (see §6); Bearer token rejected even for reads.
 
 ### 1.6 `api/src/routes/scoped-lot-facets*.ts`, `scoped-lot-reads.ts`, `scoped-lot-commands.ts`
 
@@ -245,12 +245,12 @@ Moderator-only common archive, same path family as personal facets:
   concurrent source change between reveal and restore (409 + `current`),
   independent archive scopes per workspace.
 
-## 6. Session, Bearer [REDACTED] SSE rules
+## 6. Session, Bearer token and SSE rules
 
 - Writes: browser session only. Any non-GET with `via === "bearer"` →
   `browser_session_required` (403) on all scoped routers.
 - Reads: the same session guard fronts scoped GETs (`unauthenticated`, 401
-  when auth is enabled and no session). A supported Bearer [REDACTED] read does not
+  when auth is enabled and no session). A supported Bearer token read does not
   confer write rights.
 - SSE (`projection-events`): browser session only for both the initial
   request and every re-poll; expiry mid-stream closes the stream; Bearer is

@@ -67,17 +67,17 @@ describe("controlRoute identity guards", () => {
     expect(await res.json()).toEqual({ error: "unauthenticated" });
   });
 
-  it("refuses any Bearer [REDACTED] even with a valid cookie (cookie-only)", async () => {
+  it("refuses any Bearer token even with a valid cookie (cookie-only)", async () => {
     const withCookie = await postEnsure({
       sub: "sub-ok", contentType: "application/json", body: "{}",
-      authorization: "Bearer [REDACTED]",
+      authorization: "Bearer test-token",
     });
     expect(withCookie.status).toBe(401);
     expect(await withCookie.json()).toEqual({ error: "cookie_required" });
 
     const bearerOnly = await postEnsure({
       contentType: "application/json", body: "{}",
-      authorization: "Bearer [REDACTED]",
+      authorization: "Bearer test-token",
     });
     expect(bearerOnly.status).toBe(401);
     expect(await bearerOnly.json()).toEqual({ error: "cookie_required" });

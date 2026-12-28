@@ -4,7 +4,7 @@
  * Adapts a verified H5 grant to the verified API reader context, separately
  * from H4's delegated search token. Effective rights are the intersection of
  * the artifact profile, the reader's current rights and the receiving API's
- * own checks. Fixed Geo/Radar routing: no Radar Bearer [REDACTED] Geo.
+ * own checks. Fixed Geo/Radar routing: no Radar Bearer token is sent to Geo.
  */
 import type { GrantClaims } from "./preview-grant.js";
 import {
