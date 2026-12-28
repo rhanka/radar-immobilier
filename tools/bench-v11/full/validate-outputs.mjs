@@ -187,7 +187,7 @@ function validatedExtraction(text, chunk, context, pageTextsMap) {
   }
   normalizeEntityCitations(parsed, chunk);
   const baseErrors = validateExtraction(parsed);
-  if (baseErrors.length > 0) throw new Error(`Invalid Engram extraction: ${baseErrors.join("; ")}`);
+  if (baseErrors.length > 0) throw new Error(`Invalid Graphify extraction: ${baseErrors.join("; ")}`);
   const profileResult = validateProfileExtraction(parsed, { profile: context.profile,
     registryExtraction: context.registryExtraction });
   if (!profileResult.valid) throw new Error(`Invalid profile extraction: ${profileResult.issues

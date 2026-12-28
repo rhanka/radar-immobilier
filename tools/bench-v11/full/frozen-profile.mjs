@@ -1,5 +1,5 @@
-// bench-v11: read the frozen v9 ontology profile under the engram-era names.
-// The v101b prompts were frozen with @sentropic/engram 0.18.0. engram, its
+// bench-v11: read the frozen v9 ontology profile under the graphify-era names.
+// The v101b prompts were frozen with @sentropic/graphify 0.18.0. engram, its
 // renamed successor, changes only two product strings inside them: the
 // extraction prompt heading, and outputs.ontology.artifact_schema, which
 // profile_hash is derived from. Pinning the artifact schema before
@@ -8,9 +8,9 @@
 // the frozen profile or the prompt layer ever drifts.
 import { readFile } from "node:fs/promises";
 
-const FROZEN_HEADING = "# Engram Ontology Dataprep Extraction Prompt";
+const FROZEN_HEADING = "# Graphify Ontology Dataprep Extraction Prompt";
 const ENGRAM_HEADING = "# Engram Ontology Dataprep Extraction Prompt";
-const FROZEN_ARTIFACT_SCHEMA = "engram_ontology_outputs_v1";
+const FROZEN_ARTIFACT_SCHEMA = "graphify_ontology_outputs_v1";
 const ONTOLOGY_OUTPUTS_ANCHOR = "outputs:\n  ontology:\n    enabled: true\n";
 
 export async function loadFrozenProfile(engram, profilePath) {

@@ -2,7 +2,7 @@
 // manifest.promptFreeze (schemaSha256 / promptSha256 / byte lengths).
 // Ports chunkDocument (frozen refresh-corpus.ts @93994e4) + schemaFor (frozen
 // refresh-profile.ts @93994e4); prompt body via @sentropic/engram, with the
-// frozen engram-era names restored by ./frozen-profile.mjs.
+// frozen graphify-era names restored by ./frozen-profile.mjs.
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { loadFrozenProfile, restoreFrozenNames } from "./frozen-profile.mjs";
@@ -96,7 +96,7 @@ function schemaFor(chunk, context) {
       + "is refused as entity_citation_excerpt_too_short." };
   return JSON.stringify({
     contract_version: CONTRACT,
-    type: "Engram Extraction",
+    type: "Graphify Extraction",
     required: ["nodes", "edges", "input_tokens", "output_tokens"],
     ontology: { profile_id: context.profile.id, profile_version: context.profile.version,
       allowed_node_types: [...allowed], node_properties: properties, relation_signatures: relations },
