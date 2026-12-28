@@ -36,7 +36,7 @@ large-scale LLM work and document its cumulative-input gap.
 - `api/src/services/graph/engram-34-*.test.ts`
 - `api/src/scripts/engram-34-*.ts`
 - `api/tests/fixtures/engram/engram-34/**`
-- `radar/ontology/.engramput-contract.md`
+- `radar/ontology/engram-output-contract.md`
 - `radar/ontology/ontology-profile.yaml`
 - `docs/spec/SPEC_EVOL_FILTRAGE_VIVIER_v2.md`
 - `docs/reports/engram-34-*.md`

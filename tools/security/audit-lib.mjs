@@ -5,6 +5,17 @@ export { checkException, parseRegister } from "./audit-register.mjs";
 const LEVELS = ["info", "low", "moderate", "high", "critical"];
 const blocking = (severity) => ["high", "critical"].includes(severity);
 const normPath = (path) => String(path ?? "").replace(/^\.\//, "").replace(/\/+$/, "");
+// npm audit reports workspace-nested installs (api/node_modules/<pkg>) while
+// register rows carry the canonical node_modules/<pkg> suffix. Collapse any
+// workspace prefix at the first node_modules segment; root-relative paths are
+// unchanged. Returns null when there is no node_modules segment with a package.
+const suffixPath = (path) => {
+  const clean = normPath(path);
+  const index = clean.indexOf("node_modules/");
+  if (index === -1 || (index > 0 && clean[index - 1] !== "/") || clean.startsWith("/") ||
+    clean.split("/").includes("..") || index + "node_modules/".length >= clean.length) return null;
+  return clean.slice(index);
+};
 
 export function collectFindings(audit, packages = {}) {
   const vulns = audit?.vulnerabilities;
@@ -34,13 +45,14 @@ export function collectFindings(audit, packages = {}) {
     const leaves = new Map(advisories(name).map((leaf) => [leaf.advisory, leaf]));
     if (!leaves.size) throw new Error(`npm audit dependency chain has no advisory: ${name}`);
     for (const node of entry.nodes) {
-      if (typeof node !== "string" || !node.startsWith("node_modules/") && !node.startsWith("./node_modules/")) {
-        throw new Error(`invalid audit node: ${name}`);
-      }
-      const path = normPath(node);
+      const path = suffixPath(node);
+      if (path === null) throw new Error(`invalid audit node: ${name}`);
+      // Resolve the installed version at the exact lockfile path (which may be
+      // workspace-nested) before canonicalizing the finding path for matching.
+      const lockPath = normPath(node);
       for (const leaf of leaves.values()) {
         const severity = LEVELS[Math.min(LEVELS.indexOf(entry.severity), LEVELS.indexOf(leaf.severity))];
-        findings.push({ ...leaf, severity, package: name, path, version: packages[path]?.version || "" });
+        findings.push({ ...leaf, severity, package: name, path, version: packages[lockPath]?.version || "" });
       }
     }
   }
@@ -49,7 +61,7 @@ export function collectFindings(audit, packages = {}) {
 
 const sameIdentity = (row, finding) => row.advisory.toUpperCase() === finding.advisory &&
   row.identifier === finding.package && row.version === finding.version &&
-  normPath(row.embedded_path) === finding.path;
+  suffixPath(row.embedded_path) === finding.path;
 
 export function evaluateAudit({ audit, packages = {}, registerRows = [], now }) {
   const day = now || new Date().toISOString().slice(0, 10);

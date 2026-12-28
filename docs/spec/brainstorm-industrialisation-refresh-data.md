@@ -87,7 +87,7 @@ EXPLOITATION      API immo /api/signals, /api/ontology/:city → UI Svelte
 - Scrape : `api/src/scripts/worker-live.ts`, `api/src/services/sources/{recueil,exploit-scrape,live-scrape,run-manifest}.ts`
 - Config villes : `packages/radar-sources/src/sources/proces-verbaux-generic.ts` (`ALL_PV_CITIES`, 563 entrées — config-count)
 - Projection : `api/src/scripts/project-graph-from-s3.ts` + `deploy/k8s/31-graph-projection-job.yaml`
-- Engram (contrat) : `radar/ontology/.engramput-contract.md`, `radar/ontology/reengram-directive.md`, `docs/spec/etape-anticipation-delegation.md`
+- Engram (contrat) : `radar/ontology/engram-output-contract.md`, `radar/ontology/reengram-directive.md`, `docs/spec/etape-anticipation-delegation.md`
 - Storage/config : `api/src/config.ts` (résolution `S3_*` → `SCRAPE_S3_*` → `GRAPH_S3_*`), `api/src/storage/s3-object-store.ts`
 
 ### 1.2 Les buckets S3 (le « contrat de données » de fait)

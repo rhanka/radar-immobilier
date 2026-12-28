@@ -50,7 +50,7 @@ WORKER LIVE → RECUEIL (raw → S3 CAS) → EXPLOITATION (parse pdftotext) → 
 | **Voie HTTP à la demande** | `api/src/routes/sources.ts`, `api/src/routes/ciblage.ts` | POST → RECUEIL ; plan CIBLAGE pilote RECUEIL→EXPLOITATION par ville×source. |
 | **Stockage raw (clé CAS)** | `packages/radar-sources/src/RawDocument.ts` | `rawStorageKey()` → `raw/<source>/cas/<sha256>.<ext>` (ex. `raw/proces-verbaux-<ville>/cas/…`) + sidecar `.meta.json`. |
 | **Boundary S3** | `api/src/storage/s3-object-store.ts`, `api/src/config.ts` | `S3ObjectStore` (AWS SDK v3). Local : `radar-immobilier-raw` (MinIO). **Prod PV bruts** : store `SCRAPE_S3_*` → bucket SCW `radar-immobilier-docs` (`radar-immobilier-docs-pocs` en POC), endpoint `s3.fr-par.scw.cloud`. |
-| **engram** (raw → graphe) | `tools/engram-v23/` (`runner.sh`, `worker.sh`, `gate.sh`) + skill `engram` externe | **Outil bash SÉPARÉ** (pas du code applicatif). `gate.sh` publie `s3://$BUCKET/graph/<CITY>/latest.json` (backup history avant écrasement atomique). Contrat normatif : `radar/ontology/.engramput-contract.md` (v2.3). |
+| **engram** (raw → graphe) | `tools/engram-v23/` (`runner.sh`, `worker.sh`, `gate.sh`) + skill `engram` externe | **Outil bash SÉPARÉ** (pas du code applicatif). `gate.sh` publie `s3://$BUCKET/graph/<CITY>/latest.json` (backup history avant écrasement atomique). Contrat normatif : `radar/ontology/engram-output-contract.md` (v2.3). |
 | **Lecture API du graphe** | `api/src/services/graph/graph-store.ts`, `api/src/routes/graph.ts`, `graph-signals.ts` | Lit `graph/<city>/latest.json`, dérive signaux/étapes/zonage. |
 
 **Conclusion d'ownership** : le scraping PV (collecte → raw → exploitation → graphe) est un pipeline

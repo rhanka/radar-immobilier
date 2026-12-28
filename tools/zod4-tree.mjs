@@ -53,6 +53,6 @@ if (process.argv[2]) {
     const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
     assert.equal(manifest.dependencies.zod, '^4.6.6', directory);
   }
-  assert.equal(lock.packages['node_modules/@sentropic/engram'].version, '0.21.2');
-  log(JSON.stringify({ installedZod: inspectInstalled(), treeProblems: 0, engram: '0.21.2' }, null, 2));
+  assert.equal(lock.packages['api/node_modules/@sentropic/engram'].version, '0.36.0');
+  log(JSON.stringify({ installedZod: inspectInstalled(), treeProblems: 0, engram: '0.36.0' }, null, 2));
 }

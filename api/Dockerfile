@@ -107,6 +107,14 @@ FROM ghcr.io/rhanka/base/node-poppler@sha256:5712027d54199d8d788d250fda1179addb9
 ENV NODE_ENV=production
 WORKDIR /workspace
 COPY --chown=65532:65532 --from=build26 /workspace/node_modules ./node_modules
+# The lockfile nests some api deps under api/node_modules instead of hoisting
+# them to the root (since the @sentropic/engram 0.36.0 bump:
+# @sentropic/engram itself, plus chokidar/commander/entities/readdirp).
+# The bundled api imports them as bare specifiers resolved from
+# /workspace/api/node_modules at runtime, so that tree must ship too —
+# same precedent as packages/immo-mcp/node_modules below. Without it the
+# boot dies with ERR_MODULE_NOT_FOUND '@sentropic/engram' before /livez.
+COPY --chown=65532:65532 --from=build26 /workspace/api/node_modules ./api/node_modules
 COPY --chown=65532:65532 --from=build26 /workspace/package.json ./package.json
 COPY --chown=65532:65532 --from=build26 /workspace/api/dist ./api/dist
 COPY --chown=65532:65532 --from=build26 /workspace/api/package.json ./api/package.json
@@ -151,6 +159,9 @@ USER 0:0
 ENV NODE_ENV=production
 WORKDIR /workspace
 COPY --chown=65532:65532 --from=build26 /workspace/node_modules ./node_modules
+# api-nested deps (lockfile does not hoist @sentropic/engram 0.36.0 to the
+# root): shipped for the same reason as in the `service` stage above.
+COPY --chown=65532:65532 --from=build26 /workspace/api/node_modules ./api/node_modules
 COPY --chown=65532:65532 --from=build26 /workspace/package.json ./package.json
 COPY --chown=65532:65532 --from=build26 /workspace/api/dist ./api/dist
 COPY --chown=65532:65532 --from=build26 /workspace/api/package.json ./api/package.json

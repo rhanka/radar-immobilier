@@ -2,7 +2,7 @@
 
 > **Statut : OPÉRATIONNEL.**  
 > Ce document décrit la méthode complète de migration des 522 villes vers
-> le format canonique v2.0 défini dans `.engramput-contract.md`.
+> le format canonique v2.0 défini dans `engram-output-contract.md`.
 
 ---
 
@@ -272,7 +272,7 @@ jq '.nodes[] | .id' graph/<slug>/latest.json | \
 
 ## 11. Références
 
-- Contrat de sortie normatif : `radar/ontology/.engramput-contract.md`
+- Contrat de sortie normatif : `radar/ontology/engram-output-contract.md`
 - Ontologie v2.0 : `radar/ontology/ontology-profile.yaml`
 - Script de projection SCW→PG : `api/src/scripts/project-graph-from-s3.ts`
 - Tables PG : `graph_nodes`, `graph_edges` (upsert via `upsertGraph`)
