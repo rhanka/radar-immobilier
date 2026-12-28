@@ -17,11 +17,11 @@ describe("GB1 qualification (artifact-build/gb1-qualification.json)", () => {
     expect(committed).toEqual(gb1Qualification(new Uint8Array(repoFile("package-lock.json")), sha256Hex));
   });
 
-  it("declares exactly the 19 install-script entries, sorted by package then version, of the allowScripts packages", () => {
+  it("declares exactly the 18 install-script entries, sorted by package then version, of the allowScripts packages", () => {
     const committed = JSON.parse(repoFile(GB1_QUALIFICATION_PATH).toString("utf8")) as {
       postinstallAllowlist: unknown[]; scriptQualification: { package: string; version: string; integrity: string }[] };
     expect(committed.postinstallAllowlist).toEqual([]);
-    expect(committed.scriptQualification).toHaveLength(19);
+    expect(committed.scriptQualification).toHaveLength(18);
     for (const row of committed.scriptQualification) expect(Object.keys(row)).toEqual(["package", "version", "integrity"]);
     const sorted = [...committed.scriptQualification].sort((a, b) =>
       a.package < b.package ? -1 : a.package > b.package ? 1 : a.version < b.version ? -1 : a.version > b.version ? 1 : 0);
