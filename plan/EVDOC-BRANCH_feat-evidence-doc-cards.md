@@ -35,7 +35,7 @@ Make graph-backed signal cards evidence-complete: preserve source publication da
   - `ui/src/lib/components/maps/DocumentOverlay.svelte`
   - `ui/src/lib/components/maps/SignauxMapView.svelte`
   - `ui/src/lib/components/signals/**`
-  - `radar/ontology/.engramput-contract.md`
+  - `radar/ontology/engram-output-contract.md`
 - **Forbidden Paths (must not change in this branch)**:
   - `Makefile`
   - `docker-compose*.yml`
@@ -107,7 +107,7 @@ Make graph-backed signal cards evidence-complete: preserve source publication da
     - [x] `make typecheck ENV=test-evidence-doc-cards-lot4`
 
 - [x] **Lot 5 — Engram contract and non-regression gate notes**
-  - [x] Update `radar/ontology/.engramput-contract.md` to align v2.3 with the intent spec.
+  - [x] Update `radar/ontology/engram-output-contract.md` to align v2.3 with the intent spec.
   - [x] Document that v2.3 uses existing raw/parsed/manifests, not full rescrape, and must protect the 33 priority detections.
   - [x] Lot gate:
     - [x] `make install ENV=test-evidence-doc-cards-lot5`

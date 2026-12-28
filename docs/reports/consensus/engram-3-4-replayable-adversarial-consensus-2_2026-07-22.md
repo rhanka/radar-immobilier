@@ -214,7 +214,7 @@ The protected manifest must compare, by stable business key and fingerprint rath
 than counts, IDs, node types, endpoint triples, classification/filter/scoring facts,
 stage/history, citations, `rawRef`, source hash, and proof. This strengthens the
 existing v2.3 protected-set direction
-(`radar/ontology/.engramput-contract.md:834-873`).
+(`radar/ontology/engram-output-contract.md:834-873`).
 
 Candidate classifications remain three-state. Missing source evidence, absent GEO
 history, category `null`, and partial GEO proof do not become a positive opportunity
@@ -229,7 +229,7 @@ This report changes none of these files. The smallest coherent implementation se
 
 | Concern | Recommended files | Scope note |
 |---|---|---|
-| Strict graph/InputSet/manifest/comparator/resolver | New focused modules under `api/src/services/{graph,sources}/**`; `radar/ontology/{.engramput-contract.md,reengram-directive.md,ontology-profile.yaml}` | Allowed by the branch plan once consensus is recorded. |
+| Strict graph/InputSet/manifest/comparator/resolver | New focused modules under `api/src/services/{graph,sources}/**`; `radar/ontology/{engram-output-contract.md,reengram-directive.md,ontology-profile.yaml}` | Allowed by the branch plan once consensus is recorded. |
 | Conditional pointer store | `api/src/storage/{object-store,s3-object-store}*` | Add ETag/conditional-write capability and fake-MinIO coverage. |
 | Materialization and consumers | `api/src/scripts/{engram-current,project-graph-from-s3,filet-auto-link-pv}*`; `api/src/services/graph/graph-store.ts` | Inventory all readers/writers before changing `latest.json` semantics. |
 | Raw/graph replay coverage | `api/src/services/sources/{run-manifest,rebuild-from-s3,projection-repo}*` | A strict selected-graph replay must not inherit their current malformed-input skips. |
