@@ -65,7 +65,7 @@ vont sous `tools/bench-v11/full/` (ignorés par git, voir `.gitignore`).
 cd tools/bench-v11/sandbox && npm ci && cd ../../..
 ```
 
-Les prompts gelés de v101b ont été figés avec `@sentropic/engram@0.18.0`.
+Les prompts gelés de v101b ont été figés avec `@sentropic/graphify@0.18.0`.
 `@sentropic/engram` n'en change que deux chaînes produit : le titre du prompt
 d'extraction et `outputs.ontology.artifact_schema`, dont dérive
 `profile_hash`. `full/frozen-profile.mjs` rétablit les valeurs gelées, donc
