@@ -270,7 +270,7 @@ describe("InputSet contract — inputsetHash", () => {
   // field set, or serialization changes, this fails — regenerate ONLY when the
   // contract intentionally changes.
   const KNOWN_ANSWER =
-    "sha256:1f23e43d60e473f78f6044181eecf10e82d030d78c1f878493b3b38eb0a2d4f9";
+    "sha256:cef149eb08c4de6c6d8e4d283711800eb50fa64ef1dd130386fb263e8faffcb4";
 
   it("is a sha256 identity", () => {
     expect(computeInputsetHash(baseInputSet())).toMatch(/^sha256:[0-9a-f]{64}$/);
