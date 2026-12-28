@@ -1,10 +1,10 @@
-# graphify PROJECT for laurierville (VPlus/Portail Citoyen, lot-round11).
+# engram PROJECT for lorrainville (VPlus/Portail Citoyen, lot-round11).
 version: 1
 profile:
   path: ../../ontology/ontology-profile.yaml
 inputs:
   corpus:
-    - raw/proces-verbaux-laurierville
+    - raw/proces-verbaux-lorrainville
   registries:
     - references/municipalities.csv
 dataprep:
@@ -13,6 +13,6 @@ dataprep:
   citation_minimum: page
   preserve_source_structure: true
 outputs:
-  state_dir: .graphify/laurierville
+  state_dir: .engram/lorrainville
   write_html: true
   write_wiki: true

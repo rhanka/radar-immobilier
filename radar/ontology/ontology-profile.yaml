@@ -1,8 +1,8 @@
-# radar-immobilier — graphify ontology profile (v2.2)
+# radar-immobilier — engram ontology profile (v2.2)
 #
-# Authoritative profile consumed by @sentropic/graphify. SHARED by every city
-# (SPEC_ONTOLOGY_DATA_MODEL.md §5.4 D1); only the *projects* (graphify.yaml, see
-# radar/cities/) are per-city. The graphify parser (`validateOntologyProfile`,
+# Authoritative profile consumed by @sentropic/engram. SHARED by every city
+# (SPEC_ONTOLOGY_DATA_MODEL.md §5.4 D1); only the *projects* (engram.yaml, see
+# radar/cities/) are per-city. The engram parser (`validateOntologyProfile`,
 # ontology-profile.ts) reads only: node_types, relation_types, registries,
 # citation_policy, hardening, inference_policy, evidence_policy, hierarchies,
 # outputs. Any other block is silently ignored.
@@ -25,7 +25,7 @@
 #
 # Changements v2.2 vs v2.1 :
 #   - Champs `zone_ref`, `no_lot`, `reglement_number` ajoutés dans Signal et DesignationEvent
-#     comme PROPS structurées — le LLM graphify est guidé pour les extraire directement
+#     comme PROPS structurées — le LLM engram est guidé pour les extraire directement
 #     depuis le texte du PV (via extraction_hints §§ dans ce profil).
 #   - `zone_ref` : code de zone officiel (ex "H-431", "C-512") — extrait quand présent dans le PV.
 #   - `no_lot` : numéro de lot cadastral (ex "6 057 912") — extrait quand mentionné.
@@ -518,7 +518,7 @@ relation_types:
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Synonym mapping — variantes observées → relation canonique v2.0
-# Utilisé lors du re-graphify pour normaliser les relations héritées.
+# Utilisé lors du re-engram pour normaliser les relations héritées.
 # ─────────────────────────────────────────────────────────────────────────────
 synonym_relations:
   has_signal: raises_signal    # 530 arêtes observées → raises_signal
@@ -554,7 +554,7 @@ citation_policy:
   allow_bbox: when_available
 
 # evidence_policy : REALLY parsed/validated (ontology-profile.ts). Requires refs
-# on signal-bearing relations and on Constraint nodes → citation mandatory in graphify.
+# on signal-bearing relations and on Constraint nodes → citation mandatory in engram.
 evidence_policy:
   require_evidence_refs: true
   min_refs: 1
@@ -566,13 +566,13 @@ evidence_policy:
   node_types: [Constraint]
 
 # inference_policy : REALLY parsed/validated. Forbids any inferred relation not
-# listed → graphify never fabricates a relation outside this set.
+# listed → engram never fabricates a relation outside this set.
 inference_policy:
   allow_inferred_relations: false
   allowed_relation_types: [located_in, located_at, assigned_zone, has_source]
   require_evidence_refs: true
 
-# hardening.status_transitions : the ONLY transition mechanic graphify applies
+# hardening.status_transitions : the ONLY transition mechanic engram applies
 # (ontology-patch.ts). `promotion_requires` is re-surfaced to the prompt only —
 # its real enforcement is the radar validator (next lot, §3.5/§4.4).
 hardening:
@@ -647,7 +647,7 @@ etape_enum:
     refusee:  [refusée, refusé, refus, rejeté, rejetée]
 
 # ─────────────────────────────────────────────────────────────────────────────
-# extraction_hints (v2.2) — Directives d'extraction structurée pour le LLM graphify.
+# extraction_hints (v2.2) — Directives d'extraction structurée pour le LLM engram.
 #
 # Ces hints guident le LLM pour peupler les champs structurés zone_ref / no_lot /
 # reglement_number sur les nœuds Signal et DesignationEvent.

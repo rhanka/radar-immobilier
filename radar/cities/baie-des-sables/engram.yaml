@@ -1,10 +1,9 @@
-# graphify PROJECT for bowman (VPlus/Portail Citoyen, lot-round11).
 version: 1
 profile:
   path: ../../ontology/ontology-profile.yaml
 inputs:
   corpus:
-    - raw/proces-verbaux-bowman
+    - raw/proces-verbaux-baie-des-sables
   registries:
     - references/municipalities.csv
 dataprep:
@@ -13,6 +12,6 @@ dataprep:
   citation_minimum: page
   preserve_source_structure: true
 outputs:
-  state_dir: .graphify/bowman
+  state_dir: .engram/baie-des-sables
   write_html: true
   write_wiki: true

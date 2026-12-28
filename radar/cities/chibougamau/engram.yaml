@@ -1,10 +1,10 @@
-# graphify PROJECT for lac-saint-paul (VPlus/Portail Citoyen, lot-round11).
+# engram PROJECT for chibougamau (VPlus/Portail Citoyen, lot-round11).
 version: 1
 profile:
   path: ../../ontology/ontology-profile.yaml
 inputs:
   corpus:
-    - raw/proces-verbaux-lac-saint-paul
+    - raw/proces-verbaux-chibougamau
   registries:
     - references/municipalities.csv
 dataprep:
@@ -13,6 +13,6 @@ dataprep:
   citation_minimum: page
   preserve_source_structure: true
 outputs:
-  state_dir: .graphify/lac-saint-paul
+  state_dir: .engram/chibougamau
   write_html: true
   write_wiki: true

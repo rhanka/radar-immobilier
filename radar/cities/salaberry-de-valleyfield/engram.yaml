@@ -1,8 +1,8 @@
-# graphify PROJECT for Salaberry-de-Valleyfield (the pilot city).
+# engram PROJECT for Salaberry-de-Valleyfield (the pilot city).
 #
 # Per-city project (SPEC_ONTOLOGY §6.1 D1): the SHARED profile +
 # a city-bounded corpus + a per-city state_dir. The corpus partition is what
-# bounds reconciliation candidates to the city (graphify has no municipality
+# bounds reconciliation candidates to the city (engram has no municipality
 # filter); city + active period are also encoded in normalized_terms upstream
 # (extraction stage 3a).
 #
@@ -26,6 +26,6 @@ dataprep:
   citation_minimum: page
   preserve_source_structure: true
 outputs:
-  state_dir: .graphify/salaberry-de-valleyfield         # per-city state_dir (D1)
+  state_dir: .engram/salaberry-de-valleyfield         # per-city state_dir (D1)
   write_html: true
   write_wiki: true

@@ -1,15 +1,15 @@
-# Directive de re-graphify — migration vers l'ontologie canonique v2.0
+# Directive de re-engram — migration vers l'ontologie canonique v2.0
 
 > **Statut : OPÉRATIONNEL.**  
 > Ce document décrit la méthode complète de migration des 522 villes vers
-> le format canonique v2.0 défini dans `graphify-output-contract.md`.
+> le format canonique v2.0 défini dans `engram-output-contract.md`.
 
 ---
 
 ## 1. Principe général
 
 **On ne re-scrape PAS.** Les fichiers `raw/` (PVs téléchargés, 522 villes) sont conservés.
-Le re-graphify consiste à réinterpréter le raw existant au format v2.0 et à écraser
+Le re-engram consiste à réinterpréter le raw existant au format v2.0 et à écraser
 `graph/<ville>/latest.json` avec `ontology_version: "2.0"`.
 
 Toute ville nouvelle (après la migration) suit directement le chemin v2.0 dès la config.
@@ -27,9 +27,9 @@ raw/
 
 parsed/
   <ville>/
-    graphify/
-      <sha256>/                  ← Snapshot par version de graphify
-        graph.json               ← Graphe brut produit par graphify
+    engram/
+      <sha256>/                  ← Snapshot par version de engram
+        graph.json               ← Graphe brut produit par engram
     ...
 
 graph/
@@ -41,22 +41,22 @@ graph/
 
 ---
 
-## 3. Méthode de re-graphify — 522 villes existantes
+## 3. Méthode de re-engram — 522 villes existantes
 
 ### 3.1 Entrée
 
 Pour chaque ville `<slug>` :
 - Source : `raw/proces-verbaux-<slug>/cas/*.pdf` (PVs existants)
-- Config : `radar/cities/<slug>/graphify.yaml` (profil de la ville)
+- Config : `radar/cities/<slug>/engram.yaml` (profil de la ville)
 - Ontologie : `radar/ontology/ontology-profile.yaml` v2.0
 
 ### 3.2 Commande type
 
 ```bash
-# Re-graphify d'une ville depuis son raw
-graphify run \
+# Re-engram d'une ville depuis son raw
+engram run \
   --profile radar/ontology/ontology-profile.yaml \
-  --city-config radar/cities/<slug>/graphify.yaml \
+  --city-config radar/cities/<slug>/engram.yaml \
   --raw-dir "s3://bucket/raw/proces-verbaux-<slug>/cas/" \
   --output "s3://bucket/graph/<slug>/latest.json" \
   --ontology-version 2.0
@@ -65,13 +65,13 @@ graphify run \
 ### 3.3 Sortie
 
 - Écrase `graph/<slug>/latest.json` avec `ontology_version: "2.0"`.
-- Snapshot sauvegardé dans `parsed/<slug>/graphify/<run-sha>/graph.json`.
+- Snapshot sauvegardé dans `parsed/<slug>/engram/<run-sha>/graph.json`.
 
 ---
 
 ## 4. Partition des villes par agent
 
-Pour paralléliser le re-graphify sans collision, partition par initiale du slug normalisé :
+Pour paralléliser le re-engram sans collision, partition par initiale du slug normalisé :
 
 | Agent   | Tranche alphabétique | Critère (slug normalisé, sans accents) |
 |---------|---------------------|----------------------------------------|
@@ -111,7 +111,7 @@ orford, otterburn-park, parisville, rosemere, roxton-pond
 ```
 
 Ces villes ont du `raw/` disponible mais le parseur précédent a produit un résumé
-au lieu d'un graphe. Le re-graphify v2.0 doit produire un `nodes/edges` structuré.
+au lieu d'un graphe. Le re-engram v2.0 doit produire un `nodes/edges` structuré.
 
 **Partition priorité :**
 - `codex` (A–L) : beauceville, becancour, bedford, berthier-sur-mer, berthierville,
@@ -133,10 +133,10 @@ au lieu d'un graphe. Le re-graphify v2.0 doit produire un `nodes/edges` structur
 Le chemin pour une ville nouvelle est :
 
 ```
-1. Créer radar/cities/<slug>/graphify.yaml
-   (depuis radar/cities/graphify.template.yaml)
+1. Créer radar/cities/<slug>/engram.yaml
+   (depuis radar/cities/engram.template.yaml)
 2. Scraper : récupérer les PVs → raw/proces-verbaux-<slug>/cas/
-3. Graphifier : graphify run --ontology-version 2.0 → graph/<slug>/latest.json
+3. Graphifier : engram run --ontology-version 2.0 → graph/<slug>/latest.json
 ```
 
 Toute ville créée après la migration est v2.0 nativement.
@@ -145,7 +145,7 @@ Toute ville créée après la migration est v2.0 nativement.
 
 ## 7. Re-projection SCW → Postgres
 
-Après le re-graphify d'une ville (ou d'un lot de villes), re-projeter dans PG :
+Après le re-engram d'une ville (ou d'un lot de villes), re-projeter dans PG :
 
 ### 7.1 Truncate + rebuild complet (migration initiale)
 
@@ -186,12 +186,12 @@ skippées — elles ne corrompent pas la projection.
 ## 8. Séquençage recommandé
 
 ```
-Phase 1 : Re-graphify des 60 villes sans nœuds (priorité max)
+Phase 1 : Re-engram des 60 villes sans nœuds (priorité max)
   → codex : lot A–L (44 villes)
   → immo  : lot M–Z (16 villes)
   → projection sélective : tsx project-graph-from-s3.ts <slugs-lot>
 
-Phase 2 : Re-graphify des 462 villes avec nœuds (normalisation v2.0)
+Phase 2 : Re-engram des 462 villes avec nœuds (normalisation v2.0)
   → codex : lot A–L (~231 villes)
   → immo  : lot M–Z (~231 villes)
   → projection incrémentale par lots de ~50
@@ -205,7 +205,7 @@ Phase 3 : Validation post-migration
 
 ---
 
-## 9. Mapping de normalisation lors du re-graphify
+## 9. Mapping de normalisation lors du re-engram
 
 Le parseur v2.0 doit appliquer automatiquement les normalisations suivantes sur
 les graphes hérités v1 :
@@ -239,7 +239,7 @@ les graphes hérités v1 :
 
 ---
 
-## 10. Contrôle de qualité post-re-graphify
+## 10. Contrôle de qualité post-re-engram
 
 Avant de projeter une ville dans PG, vérifier :
 
@@ -272,7 +272,7 @@ jq '.nodes[] | .id' graph/<slug>/latest.json | \
 
 ## 11. Références
 
-- Contrat de sortie normatif : `radar/ontology/graphify-output-contract.md`
+- Contrat de sortie normatif : `radar/ontology/engram-output-contract.md`
 - Ontologie v2.0 : `radar/ontology/ontology-profile.yaml`
 - Script de projection SCW→PG : `api/src/scripts/project-graph-from-s3.ts`
 - Tables PG : `graph_nodes`, `graph_edges` (upsert via `upsertGraph`)

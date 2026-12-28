@@ -1,6 +1,6 @@
-# graphify PROJECT TEMPLATE for a new city (SPEC_ONTOLOGY §5.4, §6.1 D1).
+# engram PROJECT TEMPLATE for a new city (SPEC_ONTOLOGY §5.4, §6.1 D1).
 #
-# Adding a city = copy this file to radar/cities/<slug>/graphify.yaml, replace
+# Adding a city = copy this file to radar/cities/<slug>/engram.yaml, replace
 # <slug>, and register a CityProfile + SourceBinding[] (see @radar/domain
 # CityProfile schema). The shared profile and the relational schema do NOT change.
 #
@@ -22,6 +22,6 @@ dataprep:
   citation_minimum: page
   preserve_source_structure: true
 outputs:
-  state_dir: .graphify/<slug>                           # per-city state_dir (D1)
+  state_dir: .engram/<slug>                           # per-city state_dir (D1)
   write_html: true
   write_wiki: true

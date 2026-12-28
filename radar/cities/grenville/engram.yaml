@@ -1,10 +1,10 @@
-# graphify PROJECT for boileau (VPlus/Portail Citoyen, lot-round11).
+# engram PROJECT for grenville (VPlus/Portail Citoyen, lot-round11).
 version: 1
 profile:
   path: ../../ontology/ontology-profile.yaml
 inputs:
   corpus:
-    - raw/proces-verbaux-boileau
+    - raw/proces-verbaux-grenville
   registries:
     - references/municipalities.csv
 dataprep:
@@ -13,6 +13,6 @@ dataprep:
   citation_minimum: page
   preserve_source_structure: true
 outputs:
-  state_dir: .graphify/boileau
+  state_dir: .engram/grenville
   write_html: true
   write_wiki: true

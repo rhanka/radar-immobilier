@@ -1,10 +1,9 @@
-# graphify PROJECT for batiscan (VPlus/Portail Citoyen, lot-round11).
 version: 1
 profile:
   path: ../../ontology/ontology-profile.yaml
 inputs:
   corpus:
-    - raw/proces-verbaux-batiscan
+    - raw/proces-verbaux-beaupre
   registries:
     - references/municipalities.csv
 dataprep:
@@ -13,6 +12,6 @@ dataprep:
   citation_minimum: page
   preserve_source_structure: true
 outputs:
-  state_dir: .graphify/batiscan
+  state_dir: .engram/beaupre
   write_html: true
   write_wiki: true

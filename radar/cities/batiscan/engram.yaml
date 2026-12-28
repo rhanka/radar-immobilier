@@ -1,9 +1,10 @@
+# engram PROJECT for batiscan (VPlus/Portail Citoyen, lot-round11).
 version: 1
 profile:
   path: ../../ontology/ontology-profile.yaml
 inputs:
   corpus:
-    - raw/proces-verbaux-lac-frontiere
+    - raw/proces-verbaux-batiscan
   registries:
     - references/municipalities.csv
 dataprep:
@@ -12,6 +13,6 @@ dataprep:
   citation_minimum: page
   preserve_source_structure: true
 outputs:
-  state_dir: .graphify/lac-frontiere
+  state_dir: .engram/batiscan
   write_html: true
   write_wiki: true

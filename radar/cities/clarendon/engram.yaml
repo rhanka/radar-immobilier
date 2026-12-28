@@ -3,7 +3,7 @@ profile:
   path: ../../ontology/ontology-profile.yaml
 inputs:
   corpus:
-    - raw/proces-verbaux-grand-remous
+    - raw/proces-verbaux-clarendon
   registries:
     - references/municipalities.csv
 dataprep:
@@ -12,6 +12,6 @@ dataprep:
   citation_minimum: page
   preserve_source_structure: true
 outputs:
-  state_dir: .graphify/grand-remous
+  state_dir: .engram/clarendon
   write_html: true
   write_wiki: true

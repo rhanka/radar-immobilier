@@ -1,10 +1,9 @@
-# graphify PROJECT for grenville (VPlus/Portail Citoyen, lot-round11).
 version: 1
 profile:
   path: ../../ontology/ontology-profile.yaml
 inputs:
   corpus:
-    - raw/proces-verbaux-grenville
+    - raw/proces-verbaux-grand-remous
   registries:
     - references/municipalities.csv
 dataprep:
@@ -13,6 +12,6 @@ dataprep:
   citation_minimum: page
   preserve_source_structure: true
 outputs:
-  state_dir: .graphify/grenville
+  state_dir: .engram/grand-remous
   write_html: true
   write_wiki: true

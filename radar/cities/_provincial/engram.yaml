@@ -1,4 +1,4 @@
-# graphify PROVINCIAL PROJECT (one only, SPEC_ONTOLOGY §6.1 D1).
+# engram PROVINCIAL PROJECT (one only, SPEC_ONTOLOGY §6.1 D1).
 #
 # Holds the province-wide keys (Lot / Adresse, and CPTAQ in V2) that span cities.
 # Same SHARED profile; a single cross-city corpus + the authoritative registries.
@@ -20,4 +20,4 @@ dataprep:
   pdf_ocr: auto
   citation_minimum: page
 outputs:
-  state_dir: .graphify/_provincial
+  state_dir: .engram/_provincial

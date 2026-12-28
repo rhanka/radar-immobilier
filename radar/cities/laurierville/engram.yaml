@@ -1,10 +1,10 @@
-# graphify PROJECT for brigham (brigham.ca WordPress, Brome-Missisquoi).
+# engram PROJECT for laurierville (VPlus/Portail Citoyen, lot-round11).
 version: 1
 profile:
   path: ../../ontology/ontology-profile.yaml
 inputs:
   corpus:
-    - raw/proces-verbaux-brigham
+    - raw/proces-verbaux-laurierville
   registries:
     - references/municipalities.csv
 dataprep:
@@ -13,6 +13,6 @@ dataprep:
   citation_minimum: page
   preserve_source_structure: true
 outputs:
-  state_dir: .graphify/brigham
+  state_dir: .engram/laurierville
   write_html: true
   write_wiki: true

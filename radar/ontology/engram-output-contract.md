@@ -1,7 +1,7 @@
-# Contrat de sortie graphify — ontologie canonique v2.3
+# Contrat de sortie engram — ontologie canonique v2.3
 
 > **Statut : NORMATIF.**  
-> Tout graphe produit par graphify (re-graphify ou nouvelle ville) DOIT se conformer
+> Tout graphe produit par engram (re-engram ou nouvelle ville) DOIT se conformer
 > à ce contrat. Toute variante listée en section [INTERDIT](#interdit--variantes-bannies)
 > est invalide et doit être corrigée avant ingestion dans le pipeline SCW→PG.
 >
@@ -17,7 +17,7 @@
 > enrichies, dates distinctes (`publishedAt`, `meetingDate`, `etape_date`) et
 > gates de non-régression des 33 détections prioritaires `z|m|p`. Voir §10.
 
-### Graphify 3.4 pass mapping (non-breaking)
+### Engram 3.4 pass mapping (non-breaking)
 
 `graphify_pass: "3.4"` identifies the deterministic enrichment pass and does
 not replace the ontology line. Every output of this pass MUST retain
@@ -340,7 +340,7 @@ Scénario : ville de Saint-Constant — rezonage d'un lot de résidentiel (RA) v
 ## 6. INTERDIT — variantes bannies
 
 Les variantes suivantes ont été observées dans le corpus v1 et sont **bannies** en v2.0.
-Chaque occurrence doit être normalisée lors du re-graphify.
+Chaque occurrence doit être normalisée lors du re-engram.
 
 ### 6.1 Endpoints d'arête : `from`/`to` et `src`/`tgt`
 
@@ -647,7 +647,7 @@ jq --argjson enum "$ETAPE_ENUM" '
 
 ### 9.1 Contexte
 
-Ces trois champs peuplent les données structurées à la source (dans graphify) pour que
+Ces trois champs peuplent les données structurées à la source (dans engram) pour que
 le mapper géo (`api/src/services/geo/extract-refs.ts` + `resolve-refs.ts`) puisse
 faire une simple jointure PG au lieu d'une extraction regex post-hoc sur texte libre.
 
@@ -879,7 +879,7 @@ Blocking failures for the 33 protected detections:
 
 Every accepted v2.3 run must record:
 
-- graphify package/runtime version;
+- engram package/runtime version;
 - CLI/runtime path used;
 - model and reasoning mode;
 - prompt version;
