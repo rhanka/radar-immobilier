@@ -38,7 +38,7 @@
   "Précision: nœuds Signal/DE soutenus par la source, avec preuve identifiable et sans erreur substantielle de décision/date/lot/zone, divisés par tous les nœuds Signal/DE. Rappel: unités gold couvertes sur 40. Une absence de graphe est un échec opérationnel, pas une extraction vide réussie.",
   "Les deux ordres du jour (Valcourt, Lac-des-Seize-Îles) attestent des points prévus et non des décisions acquises. Les refus doivent rester des refus. Les matricules de Saint-Barthélemy ne sont pas des lots cadastraux. Les contraintes permanentes et de pente ne doivent pas être contredites.",
   "Inclusions: urbanisme, petits PIIA et actes fonciers, même non résidentiels. Exclusions du rappel: simples nominations, comptes, marchés de services, loisirs, entretiens de voirie sans développement explicite. Un fait complémentaire valable hors gold reste à signaler séparément, sans retoucher le dénominateur.",
-  "Accord référence: Jaccard des unités couvertes uniquement pour les références dont la provenance Engram/Sonnet 4.6 et le document sont vérifiables. Baseline historique de juin ou extraction maison CAS ne constitue pas une référence comparable du document 2026.",
+  "Accord référence: Jaccard des unités couvertes uniquement pour les références dont la provenance Graphify/Sonnet 4.6 et le document sont vérifiables. Baseline historique de juin ou extraction maison CAS ne constitue pas une référence comparable du document 2026.",
   "Temps extraction: lancement h2a inclus jusqu’au résultat terminal observé; conversion déterministe séparée. p95 au rang supérieur (maximum pour cinq). Total lot: dernier achèvement moins premier lancement; somme des durées publiée à part. Quotas et coûts sans source restent N-A."
  ],
  "units": [
