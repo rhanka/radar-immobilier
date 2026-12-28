@@ -162,7 +162,7 @@ If no supported fact is grounded in the PDF, return empty nodes, edges, and evid
 
 const manifest = JSON.parse(await readFile(`${DIR}/harness/manifest-v101b.json`, "utf8"));
 const frozenSystem = manifest.promptFreeze.systemPrompt;
-if (sha256Hex(frozenSystem) !== "bdc1327904ac4c5a36b91dfdbe887a6f1a900b8fe5f1427249e54d83c250d461") {
+if (sha256Hex(frozenSystem) !== "33d6331b9b50142671f73b4fe1ab7e4667758aec5bc0fd79a3e4090efa95c331") {
   throw new Error("system prompt hash mismatch");
 }
 const profile = await loadFrozenProfile(engram, `${DIR}/t1/frozen-ontology-profile.yaml`);

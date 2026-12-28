@@ -31,7 +31,7 @@ aucun chemin absolu d'une machine n'est requis.
 
 - `harness/manifest-v101b.json` — manifeste gelé v101b (100 documents,
   `promptFreeze` ; prompt système sha256
-  `bdc1327904ac4c5a36b91dfdbe887a6f1a900b8fe5f1427249e54d83c250d461`).
+  `33d6331b9b50142671f73b4fe1ab7e4667758aec5bc0fd79a3e4090efa95c331`).
 - `harness/score-oracle-v2.mjs`, `score-oracle-v3.mjs`, `oracle-v3-lib.mjs`,
   `oracle-v3-soft.mjs`, `o3l.mjs`, `precision-cascade.mjs` — scoreur oracle
   v3 (strict, R4 aliases) et cascades.
