@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# runner.sh — runner central déterministe graphify v2.3
+# runner.sh — runner central déterministe engram v2.3
 # Usage: runner.sh [--dry-run] [--sample <n>] [--run-dir <path>]
 #
 # --dry-run         : valide tout, skip l'upload final vers graph/<city>/latest.json
 # --sample <n>      : limite à n premières villes (test)
-# --run-dir <path>  : chemin du run (défaut: tmp/graphify-v23-runner-<timestamp>)
+# --run-dir <path>  : chemin du run (défaut: tmp/engram-v23-runner-<timestamp>)
 #
 # Architecture:
 #   1. Preflight (fail fast)
@@ -14,12 +14,12 @@
 #   5. Rapport final
 set -euo pipefail
 
-echo '[object-storage] retired: legacy graphify runner disabled after the OVH cutover' >&2
+echo '[object-storage] retired: legacy engram runner disabled after the OVH cutover' >&2
 exit 1
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # ROOT : répertoire d'invocation du script (PWD), ou --root <path> si fourni.
-# Cela permet d'appeler: cd /repo && bash tools/graphify-v23/runner.sh
+# Cela permet d'appeler: cd /repo && bash tools/engram-v23/runner.sh
 ROOT="${PWD}"
 
 # ── Parsing args ─────────────────────────────────────────────────────────────
@@ -46,11 +46,11 @@ TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 if [ -n "$RUN_DIR_OVERRIDE" ]; then
   RUN_DIR="$RUN_DIR_OVERRIDE"
 else
-  RUN_DIR="$ROOT/tmp/graphify-v23-runner-$TIMESTAMP"
+  RUN_DIR="$ROOT/tmp/engram-v23-runner-$TIMESTAMP"
 fi
 
-RERUN_TARGETS="${TARGETS_OVERRIDE:-$ROOT/tmp/graphify-v23-headless-20260618T131516/rerun-targets-final.tsv}"
-BASELINE_DIR="$ROOT/tmp/graphify-v23-rerun-sessions-20260618T173454/parts/lane-01-baselines"
+RERUN_TARGETS="${TARGETS_OVERRIDE:-$ROOT/tmp/engram-v23-headless-20260618T131516/rerun-targets-final.tsv}"
+BASELINE_DIR="$ROOT/tmp/engram-v23-rerun-sessions-20260618T173454/parts/lane-01-baselines"
 STATUS_FILE="$RUN_DIR/status/central.jsonl"
 METRICS_FILE="$RUN_DIR/metrics.json"
 REPORT_FILE="$RUN_DIR/report.md"
@@ -61,7 +61,7 @@ PREFLIGHT_SH="$SCRIPT_DIR/preflight.sh"
 
 mkdir -p "$RUN_DIR/status" "$RUN_DIR/logs" "$RUN_DIR/workers" "$RUN_DIR/lanes"
 
-echo "=== Runner graphify v2.3 ==="
+echo "=== Runner engram v2.3 ==="
 echo "Run dir    : $RUN_DIR"
 echo "Dry-run    : $DRY_RUN"
 echo "Sample     : ${SAMPLE:-all}"
@@ -267,7 +267,7 @@ fi
 
 # ── 5. Rapport final ─────────────────────────────────────────────────────────
 cat > "$REPORT_FILE" << EOF_REPORT
-# Graphify v2.3 runner — rapport $TIMESTAMP
+# Engram v2.3 runner — rapport $TIMESTAMP
 
 - dry_run: $DRY_RUN
 - sample: ${SAMPLE:-all}
@@ -281,14 +281,14 @@ $(cat "$METRICS_FILE" 2>/dev/null || echo "N/A")
 
 \`\`\`bash
 cd $ROOT
-bash tools/graphify-v23/runner.sh
+bash tools/engram-v23/runner.sh
 \`\`\`
 
 ## Commande dry-run
 
 \`\`\`bash
 cd $ROOT
-bash tools/graphify-v23/runner.sh --dry-run
+bash tools/engram-v23/runner.sh --dry-run
 \`\`\`
 EOF_REPORT
 

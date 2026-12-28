@@ -7,7 +7,7 @@
 #
 # Le gate utilisé est le wrapper grounding (gate-grounding.sh) : il applique le
 # check 7bis (citation verbatim obligatoire) AVANT de déléguer au gate canonique
-# tools/graphify-v23/gate.sh pour la publication atomique S3.
+# tools/engram-v23/gate.sh pour la publication atomique S3.
 set -uo pipefail
 
 echo '[object-storage] retired: legacy grounding driver disabled after the OVH cutover' >&2

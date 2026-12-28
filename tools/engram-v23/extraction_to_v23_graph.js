@@ -3,7 +3,7 @@
  * extraction_to_v23_graph.js
  *
  * Transform: validated extraction format → final graph JSON (ontology_version 2.3).
- * This is step 7 of worker.sh, run after graphify validate-extraction passes.
+ * This is step 7 of worker.sh, run after engram validate-extraction passes.
  *
  * Usage: node extraction_to_v23_graph.js <extraction.json> <municipality> <pv_count> <output.json>
  */

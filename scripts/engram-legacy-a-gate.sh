@@ -1,28 +1,28 @@
 #!/usr/bin/env bash
 #
-# Graphify 3.4 — legacy Filter A anti-regression GATE (foundation lot).
+# Engram 3.4 — legacy Filter A anti-regression GATE (foundation lot).
 #
 # Runs the frozen golden tests that pin the pre-3.4 HEAD behaviour of the legacy
 # Filter A (z|m|p) at the THREE layers it actually crosses — server authority,
 # route TRANSPORT payload, UI DISPLAY path — plus the InputSet contract tests.
 # Exits non-zero if ANY golden diverges — a release NO-GO per
-# docs/reports/consensus/graphify-3.4-legacy-filter-a-addendum.md
+# docs/reports/consensus/engram-3.4-legacy-filter-a-addendum.md
 #
 # Make-only / Docker-first: this gate delegates to the OFFICIAL `make test-api`
 # and `make test-ui` targets (scoped). It NEVER calls host `npx` / node_modules
 # directly — same execution path as CI, no drift.
 #
 # Usage:
-#   ENV=test-<slug> bash scripts/graphify-legacy-a-gate.sh
-#   (ENV defaults to test-graphify34foundation; pass ENV as usual for isolation)
+#   ENV=test-<slug> bash scripts/engram-legacy-a-gate.sh
+#   (ENV defaults to test-engram34foundation; pass ENV as usual for isolation)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-ENV="${ENV:-test-graphify34foundation}"
+ENV="${ENV:-test-engram34foundation}"
 
-echo "[gate] Graphify 3.4 legacy Filter A — golden anti-regression (ENV=$ENV)"
+echo "[gate] Engram 3.4 legacy Filter A — golden anti-regression (ENV=$ENV)"
 
 # Server goldens (computeLegacySubsetCounts / buildLegacyZmpProjection / aggregate
 # parity), the ROUTE TRANSPORT golden (the payload GET /api/graph-signals/:city

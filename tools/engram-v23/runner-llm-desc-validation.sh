@@ -6,10 +6,10 @@
 # Usage: runner-llm-desc-validation.sh [--dry-run] [--run-dir <path>] [--root <path>]
 #
 # Cibles hardcodées : les 12 villes missing_signal_description identifiées en étape (a)
-# Source des candidats : tmp/graphify-v23-v23a-publish-20260619T005818Z/workers/<city>/latest.v23.json
+# Source des candidats : tmp/engram-v23-v23a-publish-20260619T005818Z/workers/<city>/latest.v23.json
 set -euo pipefail
 
-echo '[object-storage] retired: legacy graphify LLM runner disabled after the OVH cutover' >&2
+echo '[object-storage] retired: legacy engram LLM runner disabled after the OVH cutover' >&2
 exit 1
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -33,11 +33,11 @@ TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 if [ -n "$RUN_DIR_OVERRIDE" ]; then
   RUN_DIR="$RUN_DIR_OVERRIDE"
 else
-  RUN_DIR="$ROOT/tmp/graphify-v23-llm-desc-validation-$TIMESTAMP"
+  RUN_DIR="$ROOT/tmp/engram-v23-llm-desc-validation-$TIMESTAMP"
 fi
 
 # Source des candidats v23a (run précédent : 64/76 publishés, 12 bloqués missing_desc)
-CANDIDATES_BASE="$ROOT/tmp/graphify-v23-v23a-publish-20260619T005818Z/workers"
+CANDIDATES_BASE="$ROOT/tmp/engram-v23-v23a-publish-20260619T005818Z/workers"
 
 GATE_SH="$SCRIPT_DIR/gate.sh"
 WORKER_LLM_SH="$SCRIPT_DIR/worker-llm-descriptions.sh"

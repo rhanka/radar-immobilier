@@ -12,7 +12,7 @@
 # from the SELECT — the column is ABSENT on OVH graph_nodes (drizzle 0002 drift);
 # a `select *`/created_at would fail (cf. #450). Ordered by id for determinism.
 #
-# component MUST be graph-projection (NOT graphify34/anything else): the postgres
+# component MUST be graph-projection (NOT engram34/anything else): the postgres
 # ingress NetworkPolicy `allow-graph-projection-to-postgres` (70-networkpolicy.yaml)
 # only admits component:{api,graph-projection} on :5432. A pod outside that set is
 # default-denied → the pg Pool never connects → 3s connect-timeout (the PASS-1
@@ -103,7 +103,7 @@ spec:
                 // dump filters type in (Signal,DesignationEvent); these 28 add 0 of those (row
                 // count stayed 7263 post-projection), so their nodes are Source/City/legacy. This
                 // GROUP BY surfaces the REAL type names to distinguish N-A (Source present +
-                // 0 DesEvent = graphify read docs, found 0) from stub/legacy (City-only = still gap).
+                // 0 DesEvent = engram read docs, found 0) from stub/legacy (City-only = still gap).
                 const diagSlugs = ['beauharnois','la-presentation','lacolle','lepiphanie','lile-cadieux','mont-saint-gregoire','napierville','oka','rougemont','saint-antoine-sur-richelieu','saint-bernard-de-lacolle','saint-clet','saint-cyprien-de-napierville','saint-edouard','saint-etienne-de-beauharnois','saint-lambert','saint-lazare','saint-liguori','saint-placide','saint-roch-ouest','saint-sulpice','sainte-anne-de-sabrevois','sainte-madeleine','sainte-marie-madeleine','saint-barnabe-sud','terrebonne','tres-saint-sacrement','noyan'];
                 const diag = await pool.query("select city_slug, type, count(*)::int as n from graph_nodes where city_slug = any($1::text[]) group by city_slug, type order by city_slug, type", [diagSlugs]);
                 console.error('DIAG-TYPECOUNTS ' + JSON.stringify(diag.rows));

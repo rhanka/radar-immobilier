@@ -29,8 +29,8 @@ FILES=(
   deploy/k8s/kustomization.yaml deploy/k8s/70-networkpolicy.yaml
   deploy/k8s/31-graph-projection-job.yaml deploy/k8s/32-graph-projection-only-job.yaml
   deploy/k8s/33-scrape-job.yaml deploy/k8s/33b-scrape-cities-job.yaml
-  deploy/k8s/36-db-migrate-job.yaml deploy/k8s/37-graphify34-apply-job.yaml
-  deploy/k8s/38-graphify34-emit-candidates-job.yaml deploy/k8s/39-export-graph-nodes-job.yaml
+  deploy/k8s/36-db-migrate-job.yaml deploy/k8s/37-engram34-apply-job.yaml
+  deploy/k8s/38-engram34-emit-candidates-job.yaml deploy/k8s/39-export-graph-nodes-job.yaml
   deploy/k8s/40-export-gt-designation-events-job.yaml
   deploy/k8s/41-document-date-recovery-job.yaml
   deploy/k8s/42-graph-city-key-repair-job.yaml
@@ -39,8 +39,8 @@ FILES=(
   deploy/k8s/10-rbac.yaml deploy/k8s/11-ci-deployer-preprod-rbac.yaml
   deploy/k8s/object-storage-docs-prod/kustomization.yaml
   deploy/k8s/object-storage-inventory-preprod/kustomization.yaml deploy/k8s/secrets.example.yaml
-  tools/graphify-v23/preflight.sh tools/graphify-v23/gate.sh tools/graphify-v23/runner.sh
-  tools/graphify-v23/runner-llm-desc-validation.sh tools/grounding/stage-candidate.sh
+  tools/engram-v23/preflight.sh tools/engram-v23/gate.sh tools/engram-v23/runner.sh
+  tools/engram-v23/runner-llm-desc-validation.sh tools/grounding/stage-candidate.sh
   tools/grounding/gate-grounding.sh tools/grounding/worker-grounding.sh
   tools/grounding/drive-grounding.sh docs/spec/reports/2.3-completude-1105.md
   docs/spec/reports/2.3-completude-1105.json
@@ -57,8 +57,8 @@ run_ok "$ROOT" 'accepts the released manifests'
 # (a file missing from FILES would otherwise make every negative case pass vacuously).
 fixture; run_ok "$CASE_ROOT" 'accepts the untouched fixture'; rm -rf "$CASE_ROOT"
 for retired_tool in \
-  tools/graphify-v23/preflight.sh tools/graphify-v23/gate.sh tools/graphify-v23/runner.sh \
-  tools/graphify-v23/runner-llm-desc-validation.sh tools/grounding/stage-candidate.sh \
+  tools/engram-v23/preflight.sh tools/engram-v23/gate.sh tools/engram-v23/runner.sh \
+  tools/engram-v23/runner-llm-desc-validation.sh tools/grounding/stage-candidate.sh \
   tools/grounding/gate-grounding.sh tools/grounding/worker-grounding.sh \
   tools/grounding/drive-grounding.sh \
   object-storage-docs-preprod-fence object-storage-minio-preprod-remove; do
@@ -113,10 +113,10 @@ run_bad "$CASE_ROOT" 'rejects restored legacy registry guidance'; rm -rf "$CASE_
 fixture; echo 'READ_S3_ENDPOINT=https://s3.fr-par.scw.cloud' >>"$CASE_ROOT/tools/grounding/drive-grounding.sh"
 run_bad "$CASE_ROOT" 'rejects a restored grounding storage client'; rm -rf "$CASE_ROOT"
 
-fixture; sed -i '0,/^exit 1$/{s/^exit 1$/true/}' "$CASE_ROOT/tools/graphify-v23/gate.sh"
+fixture; sed -i '0,/^exit 1$/{s/^exit 1$/true/}' "$CASE_ROOT/tools/engram-v23/gate.sh"
 run_bad "$CASE_ROOT" 'rejects a rearmed legacy storage tool'; rm -rf "$CASE_ROOT"
 
-fixture; echo 'bash tools/graphify-v23/runner.sh' >>"$CASE_ROOT/docs/spec/reports/2.3-completude-1105.md"
+fixture; echo 'bash tools/engram-v23/runner.sh' >>"$CASE_ROOT/docs/spec/reports/2.3-completude-1105.md"
 run_bad "$CASE_ROOT" 'rejects restored legacy launch instructions'; rm -rf "$CASE_ROOT"
 
 fixture; echo 'REFRESH_DIAG_ENABLED' >>"$CASE_ROOT/.github/workflows/build-push-images.yml"

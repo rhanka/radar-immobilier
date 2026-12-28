@@ -4,7 +4,7 @@
 # DÉJÀ à jour (migrations + backfill 0004 déjà appliqués une fois). N'exécute que
 # l'étape 3 : lire graph/<ville>/latest.json depuis le stockage objet et upsert dans PG.
 #
-# C'EST LE JOB À UTILISER POUR LES REPROJECTIONS RÉPÉTÉES (re-graphify v2.x, etc.) :
+# C'EST LE JOB À UTILISER POUR LES REPROJECTIONS RÉPÉTÉES (re-engram v2.x, etc.) :
 # upsert ON CONFLICT → 100 % idempotent, aucune mutation de schéma, aucun risque
 # de re-jeu de migration. Plus court, plus sûr, plus léger.
 #

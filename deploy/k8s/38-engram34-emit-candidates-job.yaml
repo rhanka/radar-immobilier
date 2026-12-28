@@ -1,7 +1,7 @@
-# 38-graphify34-emit-candidates-job.yaml — Graphify v3.4 Phase A EMIT (PASS-1).
+# 38-engram34-emit-candidates-job.yaml — Engram v3.4 Phase A EMIT (PASS-1).
 #
-# One-shot Job that runs `emit-graphify34-candidates.js`, which is READ-ONLY on
-# Postgres: for every v2.3 city in SET-167 B' (ConfigMap radar-graphify34-set167,
+# One-shot Job that runs `emit-engram34-candidates.js`, which is READ-ONLY on
+# Postgres: for every v2.3 city in SET-167 B' (ConfigMap radar-engram34-set167,
 # mounted at /config/set-167.tsv) it reads the existing PG projection and writes,
 # under --out-dir, an enriched `<city>/latest.json` plus — with --emit-preenrich —
 # a `preenrich/<city>/latest.json`, so recette can diff enriched vs pre-enriched
@@ -18,12 +18,12 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: radar-graphify34-emit-candidates
+  name: radar-engram34-emit-candidates
   namespace: radar-immobilier
   labels:
     app.kubernetes.io/name: radar-immobilier
     app.kubernetes.io/part-of: sentropic
-    # component: graph-projection (NOT graphify34) — see the pod-template note below.
+    # component: graph-projection (NOT engram34) — see the pod-template note below.
     app.kubernetes.io/component: graph-projection
 spec:
   backoffLimit: 0
@@ -33,10 +33,10 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: radar-immobilier
-        # component MUST be graph-projection (NOT graphify34): the postgres ingress
+        # component MUST be graph-projection (NOT engram34): the postgres ingress
         # NetworkPolicy `allow-graph-projection-to-postgres` (70-networkpolicy.yaml)
         # only admits component:{api,graph-projection} on :5432. Under the namespace
-        # default-deny, a graphify34 pod is DROPPED → the pg Pool never connects →
+        # default-deny, a engram34 pod is DROPPED → the pg Pool never connects →
         # 3s connect-timeout → a plain (non-pg) Error → every city aborts (the
         # PASS-1 emitted=0/144 blocage, 2026-08-02). This job is a projection reader.
         app.kubernetes.io/component: graph-projection
@@ -53,11 +53,11 @@ spec:
       volumes:
         - name: set167
           configMap:
-            name: radar-graphify34-set167
+            name: radar-engram34-set167
         - name: candidates
           emptyDir: {}
       containers:
-        - name: graphify34-emit-candidates
+        - name: engram34-emit-candidates
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: false
@@ -70,7 +70,7 @@ spec:
           command: ["sh", "-c"]
           args:
             - |
-              node dist/scripts/emit-graphify34-candidates.js \
+              node dist/scripts/emit-engram34-candidates.js \
                 --tsv /config/set-167.tsv \
                 --out-dir /tmp/candidates \
                 --emit-preenrich \

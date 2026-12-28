@@ -54,8 +54,8 @@ on:
           - snapshot
           - projection
           - scrape
-          - graphify34-apply
-          - graphify34-emit-candidates
+          - engram34-apply
+          - engram34-emit-candidates
           - export-graph-nodes
           - export-gt
           - document-date-recovery
@@ -71,7 +71,7 @@ on:
           - preprod
         default: prod
       backup_id:
-        description: "Optional --backup-id for graphify34-apply (empty ⇒ date-based default phaseA-144-<UTC>)"
+        description: "Optional --backup-id for engram34-apply (empty ⇒ date-based default phaseA-144-<UTC>)"
         required: false
         type: string
         default: ""
@@ -265,14 +265,14 @@ jobs:
                 echo "file=deploy/k8s/32-graph-projection-only-job.yaml" >> "$GITHUB_OUTPUT"
               fi
               echo "name=radar-graph-projection-only" >> "$GITHUB_OUTPUT" ;;
-            graphify34-apply)
-              echo "file=deploy/k8s/37-graphify34-apply-job.yaml" >> "$GITHUB_OUTPUT"
-              echo "configmap=deploy/k8s/37-graphify34-slugs-configmap.yaml" >> "$GITHUB_OUTPUT"
-              echo "name=radar-graphify34-apply" >> "$GITHUB_OUTPUT" ;;
-            graphify34-emit-candidates)
-              echo "file=deploy/k8s/38-graphify34-emit-candidates-job.yaml" >> "$GITHUB_OUTPUT"
-              echo "configmap=deploy/k8s/38-graphify34-set167-configmap.yaml" >> "$GITHUB_OUTPUT"
-              echo "name=radar-graphify34-emit-candidates" >> "$GITHUB_OUTPUT" ;;
+            engram34-apply)
+              echo "file=deploy/k8s/37-engram34-apply-job.yaml" >> "$GITHUB_OUTPUT"
+              echo "configmap=deploy/k8s/37-engram34-slugs-configmap.yaml" >> "$GITHUB_OUTPUT"
+              echo "name=radar-engram34-apply" >> "$GITHUB_OUTPUT" ;;
+            engram34-emit-candidates)
+              echo "file=deploy/k8s/38-engram34-emit-candidates-job.yaml" >> "$GITHUB_OUTPUT"
+              echo "configmap=deploy/k8s/38-engram34-set167-configmap.yaml" >> "$GITHUB_OUTPUT"
+              echo "name=radar-engram34-emit-candidates" >> "$GITHUB_OUTPUT" ;;
             scrape)
               echo "file=deploy/k8s/33b-scrape-cities-job.yaml" >> "$GITHUB_OUTPUT"
               echo "configmap=deploy/k8s/33-scrape-chunk-loop-configmap.yaml" >> "$GITHUB_OUTPUT"
@@ -282,7 +282,7 @@ jobs:
               echo "name=radar-export-graph-nodes" >> "$GITHUB_OUTPUT" ;;
             export-gt)
               echo "file=deploy/k8s/40-export-gt-designation-events-job.yaml" >> "$GITHUB_OUTPUT"
-              echo "configmap=deploy/k8s/38-graphify34-set167-configmap.yaml" >> "$GITHUB_OUTPUT"
+              echo "configmap=deploy/k8s/38-engram34-set167-configmap.yaml" >> "$GITHUB_OUTPUT"
               echo "name=radar-export-gt-designation-events" >> "$GITHUB_OUTPUT" ;;
             document-date-recovery)
               if [ "${TARGET}" = "preprod" ]; then

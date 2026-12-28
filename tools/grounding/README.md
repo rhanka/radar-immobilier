@@ -26,7 +26,7 @@ les résultats du pilote mont-tremblant.
    + scalaires `properties.citation/page/sourceUrl/rawRef`, purge les refs
    `generated://`/`synthetic`, bump `ontology_version`→`2.3`.
 6. **Gate + publish** : `gate-grounding.sh` (check 7bis, voir ci-dessous) qui
-   délègue au gate canonique `tools/graphify-v23/gate.sh` (publish atomique SCW +
+   délègue au gate canonique `tools/engram-v23/gate.sh` (publish atomique SCW +
    backup `graph/<city>/history/`).
 
 ## Scripts
@@ -55,8 +55,8 @@ les résultats du pilote mont-tremblant.
 portant un `docSha` DOIT porter une `citation` verbatim non vide (et il faut au
 moins une citation). Sinon le LLM a échoué et on publierait un ancrage sans preuve.
 
-⚠️ Ce check n'est **PAS** dans le gate canonique `tools/graphify-v23/gate.sh` :
-celui-ci sert aussi au flux re-graphify où des signaux 2.1/2.2 légitimes n'ont pas
+⚠️ Ce check n'est **PAS** dans le gate canonique `tools/engram-v23/gate.sh` :
+celui-ci sert aussi au flux re-engram où des signaux 2.1/2.2 légitimes n'ont pas
 encore de citation. L'y mettre casserait ce flux. Le check vit donc ici uniquement.
 
 ## Durcissements (fix conservés)

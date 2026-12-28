@@ -2,15 +2,15 @@
 # gate-grounding.sh — wrapper de publication SPÉCIFIQUE au grounding verbatim.
 #
 # Usage: gate-grounding.sh <city> <candidate_json> <baseline_json> <run_dir> <lane_id>
-# (signature identique à tools/graphify-v23/gate.sh)
+# (signature identique à tools/engram-v23/gate.sh)
 #
 # Rôle : ajouter un check « gate 7bis » PROPRE AU GROUNDING — tout nœud-cible
 #        (Signal/DesignationEvent) qui porte un docSha DOIT porter une citation
 #        verbatim non vide, sinon le LLM a échoué et on publierait un ancrage
 #        sans preuve textuelle. On exige aussi qu'au moins une citation existe.
 #
-# ⚠️ Ce check N'EST PAS dans le gate canonique tools/graphify-v23/gate.sh :
-#    le gate partagé sert aussi au flux re-graphify où des signaux 2.1/2.2
+# ⚠️ Ce check N'EST PAS dans le gate canonique tools/engram-v23/gate.sh :
+#    le gate partagé sert aussi au flux re-engram où des signaux 2.1/2.2
 #    légitimes n'ont pas encore de citation — l'y mettre casserait ce flux.
 #    Le check vit donc ici, en local grounding uniquement.
 #
@@ -31,7 +31,7 @@ LANE_ID="${5:-central}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-CANON_GATE="$ROOT/tools/graphify-v23/gate.sh"
+CANON_GATE="$ROOT/tools/engram-v23/gate.sh"
 
 STATUS_FILE="$RUN_DIR/status/central.jsonl"
 mkdir -p "$RUN_DIR/status"

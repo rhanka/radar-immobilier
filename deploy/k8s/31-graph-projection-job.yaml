@@ -1,4 +1,4 @@
-# graph-projection-job.yaml — projects graphify graphs from object storage into Postgres.
+# graph-projection-job.yaml — projects engram graphs from object storage into Postgres.
 #
 # Trois étapes dans le même Job (initContainers exécutés dans l'ordre, puis le
 # conteneur principal) :

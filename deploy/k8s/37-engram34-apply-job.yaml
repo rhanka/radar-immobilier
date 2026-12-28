@@ -1,7 +1,7 @@
-# 37-graphify34-apply-job.yaml — Graphify v3.4 Phase A APPLY (PASS-2).
+# 37-engram34-apply-job.yaml — Engram v3.4 Phase A APPLY (PASS-2).
 #
-# One-shot Job that runs `graphify-34-enrich.js --apply` over the 144 Phase A
-# cities (from ConfigMap radar-graphify34-slugs, mounted at /config/slugs.txt).
+# One-shot Job that runs `engram-34-enrich.js --apply` over the 144 Phase A
+# cities (from ConfigMap radar-engram34-slugs, mounted at /config/slugs.txt).
 # The script reads the existing PG projection per city, enriches the snapshot
 # (etape / instrument / effet_densifiant), and — under --apply — takes a
 # REQUIRED S3 backup per city THEN upserts the snapshot back to PG atomically.
@@ -10,7 +10,7 @@
 # the same --backup-id and --resume finishes an interrupted batch.
 #
 # Fire it through the run-job CD channel (preferred — templates BACKUP_ID):
-#   gh workflow run run-job.yaml -f job=graphify34-apply -f backup_id=<id>
+#   gh workflow run run-job.yaml -f job=engram34-apply -f backup_id=<id>
 # run-job.yaml sed-replaces the __BACKUP_ID__ placeholder below; when no
 # backup_id is supplied it becomes empty and the command's date-based default
 # (phaseA-144-<UTC>) kicks in. A raw `kubectl apply -f` of this file MUST go
@@ -22,12 +22,12 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: radar-graphify34-apply
+  name: radar-engram34-apply
   namespace: radar-immobilier
   labels:
     app.kubernetes.io/name: radar-immobilier
     app.kubernetes.io/part-of: sentropic
-    # component: graph-projection (NOT graphify34) — see the pod-template note below.
+    # component: graph-projection (NOT engram34) — see the pod-template note below.
     app.kubernetes.io/component: graph-projection
 spec:
   backoffLimit: 0
@@ -37,10 +37,10 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: radar-immobilier
-        # component MUST be graph-projection (NOT graphify34): the postgres ingress
+        # component MUST be graph-projection (NOT engram34): the postgres ingress
         # NetworkPolicy `allow-graph-projection-to-postgres` (70-networkpolicy.yaml)
         # only admits component:{api,graph-projection} on :5432. Under the namespace
-        # default-deny, a graphify34 pod is DROPPED → the pg Pool never connects →
+        # default-deny, a engram34 pod is DROPPED → the pg Pool never connects →
         # 3s connect-timeout → every city aborts. This job rewrites the projection.
         app.kubernetes.io/component: graph-projection
     spec:
@@ -56,9 +56,9 @@ spec:
       volumes:
         - name: slugs
           configMap:
-            name: radar-graphify34-slugs
+            name: radar-engram34-slugs
       containers:
-        - name: graphify34-apply
+        - name: engram34-apply
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: false
@@ -71,7 +71,7 @@ spec:
           command: ["sh", "-c"]
           args:
             - |
-              node dist/scripts/graphify-34-enrich.js --apply \
+              node dist/scripts/engram-34-enrich.js --apply \
                 --backup-id="${BACKUP_ID:-phaseA-144-$(date -u +%Y%m%dT%H%M%SZ)}" \
                 $(tr '\n' ' ' < /config/slugs.txt)
           volumeMounts:

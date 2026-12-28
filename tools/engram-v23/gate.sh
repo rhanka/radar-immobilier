@@ -5,7 +5,7 @@
 # Exit 0 si published, 1 sinon
 set -euo pipefail
 
-echo '[object-storage] retired: legacy graphify publisher disabled after the OVH cutover' >&2
+echo '[object-storage] retired: legacy engram publisher disabled after the OVH cutover' >&2
 exit 1
 
 CITY="${1:?city requis}"
@@ -154,7 +154,7 @@ if [ "${DRY_RUN:-false}" = "true" ]; then
 fi
 
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
-parsed_key="s3://$BUCKET/parsed/$CITY/graphify-v2.3/$LANE_ID/latest.candidate.json"
+parsed_key="s3://$BUCKET/parsed/$CITY/engram-v2.3/$LANE_ID/latest.candidate.json"
 graph_key="s3://$BUCKET/graph/$CITY/latest.json"
 backup_key="s3://$BUCKET/graph/$CITY/history/pre-v23-${LANE_ID}-${timestamp}.json"
 

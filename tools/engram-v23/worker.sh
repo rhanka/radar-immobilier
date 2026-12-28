@@ -5,7 +5,7 @@
 #
 # NOTE: Ce worker est DÉTERMINISTE (transformation de baseline sans LLM).
 # Pour enrichir les descriptions manquantes via Sonnet 4.6 CLI claude,
-# utiliser: tools/graphify-v23/worker-llm-descriptions.sh
+# utiliser: tools/engram-v23/worker-llm-descriptions.sh
 # Commande LLM headless: echo "$PROMPT" | claude -p --model claude-sonnet-4-6
 set -euo pipefail
 
@@ -14,16 +14,16 @@ BASELINE="${2:?baseline_json requis}"
 WORK_DIR="${3:?work_dir requis}"
 ROOT="${4:?root_dir requis}"
 
-GRAPHIFY_CLI="$ROOT/node_modules/.bin/graphify"
-SCRIPT_BASE="$ROOT/tmp/graphify-v23-cli-20260618-1155/worker/agent-04/test-aguanish/references"
+ENGRAM_CLI="$ROOT/node_modules/.bin/engram"
+SCRIPT_BASE="$ROOT/tmp/engram-v23-cli-20260618-1155/worker/agent-04/test-aguanish/references"
 ONTOLOGY_PROFILE="$ROOT/radar/ontology/ontology-profile.yaml"
 
-GRAPHIFY_TO_EXTRACTION="$ROOT/tools/graphify-v23/graphify_to_extraction_v23.js"
-EXTRACTION_TO_GRAPH="$ROOT/tools/graphify-v23/extraction_to_v23_graph.js"
+ENGRAM_TO_EXTRACTION="$ROOT/tools/engram-v23/engram_to_extraction_v23.js"
+EXTRACTION_TO_GRAPH="$ROOT/tools/engram-v23/extraction_to_v23_graph.js"
 
 # Fallback: utiliser les versions dans /tmp si absentes du repo
-if [ ! -f "$GRAPHIFY_TO_EXTRACTION" ]; then
-  GRAPHIFY_TO_EXTRACTION="/tmp/graphify_to_extraction_v23.js"
+if [ ! -f "$ENGRAM_TO_EXTRACTION" ]; then
+  ENGRAM_TO_EXTRACTION="/tmp/engram_to_extraction_v23.js"
 fi
 if [ ! -f "$EXTRACTION_TO_GRAPH" ]; then
   EXTRACTION_TO_GRAPH="/tmp/extraction_to_v23_graph.js"
@@ -33,7 +33,7 @@ mkdir -p "$WORK_DIR/raw/proces-verbaux-$CITY" "$WORK_DIR/raw/$CITY" "$WORK_DIR/p
 
 local_extraction="$WORK_DIR/extraction.v23.json"
 local_validation="$WORK_DIR/validation.json"
-local_graphify_yaml="$WORK_DIR/graphify.yaml"
+local_engram_yaml="$WORK_DIR/engram.yaml"
 latest_candidate_raw="$WORK_DIR/latest.generated.v23.json"
 latest_candidate="$WORK_DIR/latest.v23.json"
 clean_script="$WORK_DIR/clean-generated-refs.mjs"
@@ -55,8 +55,8 @@ if [ -n "$ontology_version" ] && [ "$ontology_version" != "2.1" ] && [ "$ontolog
   exit 1
 fi
 
-# ── 2. Écrire graphify.yaml ───────────────────────────────────────────────────
-cat > "$local_graphify_yaml" << EOF_YML
+# ── 2. Écrire engram.yaml ───────────────────────────────────────────────────
+cat > "$local_engram_yaml" << EOF_YML
 version: 1
 profile:
   path: ${ONTOLOGY_PROFILE}
@@ -73,26 +73,26 @@ dataprep:
   pdf_ocr: auto
   citation_minimum: page
 outputs:
-  state_dir: .graphify
+  state_dir: .engram
   write_html: false
 EOF_YML
 
 # ── 3. Transform baseline → extraction v2.3 ───────────────────────────────────
-if ! node "$GRAPHIFY_TO_EXTRACTION" "$WORK_DIR/latest.old.json" "$CITY" "$local_extraction" >> "$LOG" 2>&1; then
+if ! node "$ENGRAM_TO_EXTRACTION" "$WORK_DIR/latest.old.json" "$CITY" "$local_extraction" >> "$LOG" 2>&1; then
   echo "[worker] $CITY: extraction_transform_failed" >&2
   exit 1
 fi
 
 # ── 4. Build profile (non-LLM) ────────────────────────────────────────────────
-if ! "$GRAPHIFY_CLI" profile build "$WORK_DIR" --config "$local_graphify_yaml" --out-dir ".graphify" --all >> "$LOG" 2>&1; then
+if ! "$ENGRAM_CLI" profile build "$WORK_DIR" --config "$local_engram_yaml" --out-dir ".engram" --all >> "$LOG" 2>&1; then
   echo "[worker] $CITY: build_failed" >&2
   exit 1
 fi
 
 # ── 5. Validate extraction ────────────────────────────────────────────────────
 # Note: validate-extraction retourne exit 1 si valid=false ; on capture quand même le JSON
-"$GRAPHIFY_CLI" profile validate-extraction \
-    --profile-state "$WORK_DIR/.graphify/profile/profile-state.json" \
+"$ENGRAM_CLI" profile validate-extraction \
+    --profile-state "$WORK_DIR/.engram/profile/profile-state.json" \
     --input "$local_extraction" \
     --json > "$local_validation" 2>>"$LOG" || true
 
@@ -112,10 +112,10 @@ if jq -e '.issues[] | select(.severity=="error")' "$local_validation" >/dev/null
 fi
 
 # ── 6. Ontology output ────────────────────────────────────────────────────────
-if ! "$GRAPHIFY_CLI" profile ontology-output \
-    --profile-state "$WORK_DIR/.graphify/profile/profile-state.json" \
+if ! "$ENGRAM_CLI" profile ontology-output \
+    --profile-state "$WORK_DIR/.engram/profile/profile-state.json" \
     --input "$local_extraction" \
-    --out-dir "$WORK_DIR/.graphify/ontology" >> "$LOG" 2>&1; then
+    --out-dir "$WORK_DIR/.engram/ontology" >> "$LOG" 2>&1; then
   echo "[worker] $CITY: ontology_output_failed" >&2
   exit 1
 fi

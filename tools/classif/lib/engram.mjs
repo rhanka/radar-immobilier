@@ -43,7 +43,7 @@ export function buildProfileState(work) {
   ]) {
     if (r.status !== 0) throw new Error(`engram ${label} failed: ${(r.stderr || r.stdout).slice(-800)}`);
   }
-  const state = '.graphify/profile/profile-state.json';
+  const state = '.engram/profile/profile-state.json';
   const p = skillRuntime(work, ['profile-prompt', '--profile-state', state, '--out', 'profile-prompt.md']);
   if (p.status !== 0) throw new Error(`engram profile-prompt failed: ${(p.stderr || p.stdout).slice(-800)}`);
   return { state: path.join(work, state), prompt: readFileSync(path.join(work, 'profile-prompt.md'), 'utf8') };
@@ -51,6 +51,6 @@ export function buildProfileState(work) {
 
 /** Validates one extraction file (path relative to the workspace). Returns Engram's JSON result. */
 export function validateExtraction(work, relInput) {
-  const r = engram(work, ['profile', 'validate-extraction', '--profile-state', '.graphify/profile/profile-state.json', '--input', relInput, '--json']);
+  const r = engram(work, ['profile', 'validate-extraction', '--profile-state', '.engram/profile/profile-state.json', '--input', relInput, '--json']);
   try { return JSON.parse(r.stdout); } catch { return { valid: false, issues: [{ severity: 'error', code: 'engram_failed', message: (r.stderr || r.stdout).slice(-400) }] }; }
 }

@@ -47,7 +47,7 @@ spec:
       volumes:
         - name: set167
           configMap:
-            name: radar-graphify34-set167
+            name: radar-engram34-set167
       containers:
         - name: export-gt
           securityContext:

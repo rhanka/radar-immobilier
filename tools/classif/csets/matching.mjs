@@ -13,7 +13,7 @@ export function pairAct(input,text,acts){
  const stage=input.match(/étape = ([^;\n]+)/)?.[1]?.trim();
  const human={page:1,stage,anchor:text.slice(0,20),citation:text};
  const candidates=acts.flatMap(node=>(node.citations??[]).map(cite=>{
-  // Native Graphify JSON is flat; some archived representations nest properties.
+  // Native Engram JSON is flat; some archived representations nest properties.
   // This is exactly the properties fallback used by bench-v11 scoreValidV2.
   const properties=node.properties??node;
   return {page:cite.page,stage:stage?(properties.etape??properties.stage??properties.stade):undefined,

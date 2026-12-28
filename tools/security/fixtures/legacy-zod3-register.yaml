@@ -6,14 +6,14 @@ exceptions:
     cve: CVE-2026-8769
     scanner: npm-audit
     scanner_input: package-lock.json
-    component: api image (dependency of @sentropic/graphify 0.18.0)
+    component: api image (dependency of @sentropic/engram 0.18.0)
     finding_kind: direct-advisory
     affected: { identifier: "@ai-sdk/provider-utils", version: 2.2.8 }
     embedded_path: node_modules/ollama-ai-provider/node_modules/@ai-sdk/provider-utils
     severity: low
     severity_source: GitHub advisory (CVSS 4.3)
     rationale: >-
-      Unbounded response-body read from a provider endpoint. graphify imports
+      Unbounded response-body read from a provider endpoint. engram imports
       ollama-ai-provider only on its Ollama branch, which the API does not select
       (refresh uses llm-mesh runtime clients). ollama-ai-provider 1.2.0 is the
       latest release (2025-01) and only provider-utils 3.0.28 is patched
@@ -25,8 +25,8 @@ exceptions:
     accepted_on: null
     review_by: "2026-11-09"
     removal_plan:
-      target: graphify release without ollama-ai-provider (graphify 0.19.x / engram migration) or a maintained provider
-      action: Migrate graphify, regenerate the root lockfile through Make, rescan, delete these rows.
+      target: engram release without ollama-ai-provider (engram 0.19.x / engram migration) or a maintained provider
+      action: Migrate engram, regenerate the root lockfile through Make, rescan, delete these rows.
 
   - id: EXC-2026-10-25-zod
     advisory: GHSA-mrhx-c7xc-m3w5

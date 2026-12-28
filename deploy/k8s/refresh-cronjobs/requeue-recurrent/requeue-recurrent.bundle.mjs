@@ -39,7 +39,7 @@ var envSchema = z.object({
   SCRAPE_S3_FORCE_PATH_STYLE: z.enum(["true", "false"]).optional().transform((v) => v === void 0 ? void 0 : v === "true"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
   /**
-   * Graph object store — OVH bucket that holds graphify `graph/{city}/latest.json`
+   * Graph object store — OVH bucket that holds engram `graph/{city}/latest.json`
    * outputs (`radar-immobilier-docs` in prod). Falls back to the SCRAPE_S3_*
    * values when absent; those in turn fall back to S3_* (MinIO locally).
    * In production, point these at the same bucket as SCRAPE_S3_* (both targets
@@ -1308,7 +1308,7 @@ var JobStepStatus = z13.enum(["succeeded", "failed", "skipped"]);
 var JobStep = z13.object({
   /** Real source-binding id from the prioritySources catalogue. */
   sourceId: z13.string().min(1),
-  /** City slug the step ran for (per-city graphify project). */
+  /** City slug the step ran for (per-city engram project). */
   city: z13.string().min(1),
   status: JobStepStatus,
   /** Raw documents collected by RECUEIL (sha256-keyed, idempotent). */
@@ -1371,7 +1371,7 @@ var OntologyStatus = z15.enum([
   "superseded"
 ]);
 var ReconBridge = z15.object({
-  /** Stable graphify canonical_id, e.g. "zone::salaberry::2026::H-609-4". */
+  /** Stable engram canonical_id, e.g. "zone::salaberry::2026::H-609-4". */
   canonicalId: z15.string().min(1),
   /** Reconciliation status; default "validated" since only validated rows materialise. */
   reconStatus: OntologyStatus.default("validated"),

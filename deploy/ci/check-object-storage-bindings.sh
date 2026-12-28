@@ -5,8 +5,8 @@ ROOT="${1:-$(cd "$(dirname "$0")/../.." && pwd)}"
 GRAPH_FILES=(
   deploy/k8s/31-graph-projection-job.yaml
   deploy/k8s/32-graph-projection-only-job.yaml
-  deploy/k8s/37-graphify34-apply-job.yaml
-  deploy/k8s/38-graphify34-emit-candidates-job.yaml
+  deploy/k8s/37-engram34-apply-job.yaml
+  deploy/k8s/38-engram34-emit-candidates-job.yaml
   deploy/k8s/39-export-graph-nodes-job.yaml
   deploy/k8s/40-export-gt-designation-events-job.yaml
 )
@@ -48,10 +48,10 @@ RETIRED_LAUNCHERS=(
   'deploy/ci/object-storage-prod.mk|object-storage-docs-prod-start'
 )
 RETIRED_STORAGE_TOOLS=(
-  tools/graphify-v23/preflight.sh
-  tools/graphify-v23/gate.sh
-  tools/graphify-v23/runner.sh
-  tools/graphify-v23/runner-llm-desc-validation.sh
+  tools/engram-v23/preflight.sh
+  tools/engram-v23/gate.sh
+  tools/engram-v23/runner.sh
+  tools/engram-v23/runner-llm-desc-validation.sh
   tools/grounding/stage-candidate.sh
   tools/grounding/gate-grounding.sh
   tools/grounding/worker-grounding.sh
@@ -223,11 +223,11 @@ for expected in \
 done
 grep -Fq 'SCW_TEM_API_BASE_URL: "https://api.scaleway.com"' "$ROOT/deploy/k8s/30-api.yaml" || fail 'TEM configuration changed'
 grep -Fq 'name: radar-tem-credentials' "$ROOT/deploy/k8s/30-api.yaml" || fail 'TEM Secret reference changed'
-grep -Eq '^[[:space:]]*bash tools/graphify-v23/(preflight|runner)\.sh' \
+grep -Eq '^[[:space:]]*bash tools/engram-v23/(preflight|runner)\.sh' \
   "$ROOT/docs/spec/reports/2.3-completude-1105.md" &&
-  fail 'the graphify completeness report still exposes a retired launcher'
+  fail 'the engram completeness report still exposes a retired launcher'
 jq -e '.rerunCommand == null' "$ROOT/docs/spec/reports/2.3-completude-1105.json" >/dev/null ||
-  fail 'the graphify completeness receipt still exposes a retired launcher'
+  fail 'the engram completeness receipt still exposes a retired launcher'
 
 if [ "$FAIL" -ne 0 ]; then
   echo "object-storage binding check: $FAIL failure(s)" >&2

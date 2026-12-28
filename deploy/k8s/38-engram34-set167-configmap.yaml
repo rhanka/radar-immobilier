@@ -1,17 +1,17 @@
-# ConfigMap — SET-167 B' TSV for the graphify v3.4 Phase A EMIT job (PASS-1).
-# Consumed by deploy/k8s/38-graphify34-emit-candidates-job.yaml, mounted at
+# ConfigMap — SET-167 B' TSV for the engram v3.4 Phase A EMIT job (PASS-1).
+# Consumed by deploy/k8s/38-engram34-emit-candidates-job.yaml, mounted at
 # /config/set-167.tsv. docs/ is NOT in the runtime image, so the emit script's
 # --tsv input must be provided this way. Generated verbatim from
 # docs/spec/reports/set-167-bprime.tsv (#436, canonical SET-167 B').
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: radar-graphify34-set167
+  name: radar-engram34-set167
   namespace: radar-immobilier
   labels:
     app.kubernetes.io/name: radar-immobilier
     app.kubernetes.io/part-of: sentropic
-    app.kubernetes.io/component: graphify34
+    app.kubernetes.io/component: engram34
 data:
   set-167.tsv: |
     # SET 167 B′ canonique — priorityRank<=167 (figé conducteur 2026-08-02, source wp1-atome-par-ville.tsv)

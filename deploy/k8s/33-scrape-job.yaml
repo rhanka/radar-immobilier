@@ -10,8 +10,8 @@
 # ontology/<city>/project-state.json, la clé que lit la vue Signaux). Laissé à 1
 # ici car parse/exploit sont déterministes et idempotents (HEAD-skip parsed/).
 #
-# Ce Job NE graphifie PAS (graphify = maillon agentique, Vague B). Il prépare
-# seulement raw/ + parsed/ + ontology/ pour que graphify ait du frais à traiter.
+# Ce Job NE graphifie PAS (engram = maillon agentique, Vague B). Il prépare
+# seulement raw/ + parsed/ + ontology/ pour que engram ait du frais à traiter.
 #
 # Usage one-shot (toutes les villes) :
 #   kubectl apply -f deploy/k8s/33-scrape-job.yaml -n radar-immobilier

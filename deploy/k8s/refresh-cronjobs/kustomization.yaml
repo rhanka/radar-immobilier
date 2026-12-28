@@ -57,7 +57,7 @@ images:
     newTag: PINNED-BY-CI-AT-RELEASE-DO-NOT-APPLY-UNEDITED
 
 patches:
-  # One causally ordered acquisition -> Graphify -> publish -> PG workload is
+  # One causally ordered acquisition -> Engram -> publish -> PG workload is
   # the only preprod refresh (legacy scrape/projection CronJobs removed 2026-09-18).
   # Preprod runs once a day on the hour, one hour after the 05:00 prod pass:
   # 06:00 UTC. Intended divergence n°4 (refresh-contract.awk): only the HOUR

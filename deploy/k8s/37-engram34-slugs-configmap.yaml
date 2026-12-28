@@ -1,16 +1,16 @@
-# ConfigMap — 144 city slugs for the graphify v3.4 Phase A APPLY job (PASS-2).
-# Consumed by deploy/k8s/37-graphify34-apply-job.yaml, mounted at /config/slugs.txt.
-# The Job passes them as positional args to graphify-34-enrich.js. Generated from
+# ConfigMap — 144 city slugs for the engram v3.4 Phase A APPLY job (PASS-2).
+# Consumed by deploy/k8s/37-engram34-apply-job.yaml, mounted at /config/slugs.txt.
+# The Job passes them as positional args to engram-34-enrich.js. Generated from
 # tmp/handoff/apply-144-slugs.txt (Phase A apply cohort, 144 cities).
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: radar-graphify34-slugs
+  name: radar-engram34-slugs
   namespace: radar-immobilier
   labels:
     app.kubernetes.io/name: radar-immobilier
     app.kubernetes.io/part-of: sentropic
-    app.kubernetes.io/component: graphify34
+    app.kubernetes.io/component: engram34
 data:
   slugs.txt: |
     westmount

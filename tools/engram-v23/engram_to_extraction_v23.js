@@ -1,8 +1,8 @@
 /* global process */
 /**
- * graphify_to_extraction_v23.js
+ * engram_to_extraction_v23.js
  *
- * Transform: baseline graph (v2.1/v2.2/v2.3) → extraction format for graphify validate-extraction.
+ * Transform: baseline graph (v2.1/v2.2/v2.3) → extraction format for engram validate-extraction.
  *
  * Fix v2.3 (2026-06-18):
  *   - Builds a node-type index from input nodes (id → node_type).
@@ -14,7 +14,7 @@
  *   - Preserves etape/etape_date (v2.1) and zone_ref/no_lot/reglement_number (v2.2) on Signal and DesignationEvent.
  *   - Normalises has_signal → raises_signal (ontology synonym_relations).
  *
- * Usage: node graphify_to_extraction_v23.js <input_graph.json> <city> <output_extraction.json>
+ * Usage: node engram_to_extraction_v23.js <input_graph.json> <city> <output_extraction.json>
  */
 
 import fs from 'node:fs';
@@ -24,7 +24,7 @@ const city       = process.argv[3] || '';
 const outputPath = process.argv[4];
 
 if (!inputPath || !outputPath) {
-  process.stderr.write('Usage: node graphify_to_extraction_v23.js <input> <city> <output>\n');
+  process.stderr.write('Usage: node engram_to_extraction_v23.js <input> <city> <output>\n');
   process.exit(1);
 }
 
