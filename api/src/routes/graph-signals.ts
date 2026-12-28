@@ -2,7 +2,7 @@
  * WP A.3.x — Graph-signals read routes.
  *
  * Expose Signal and DesignationEvent nodes from graph_nodes as a T1 signal
- * feed — the REAL graphify pipeline (1 141 nodes / ~197 villes), NOT the old
+ * feed — the REAL engram pipeline (1 141 nodes / ~197 villes), NOT the old
  * ontology project-state (9 pilot cities only).
  *
  * GET /api/graph-signals/by-city
@@ -123,7 +123,7 @@ export interface GraphSignalDocRef {
   bbox?: unknown;
   /**
    * `true` quand le PV a été rattaché AUTOMATIQUEMENT par le filet Radar
-   * (`linkSource === "radar-auto-link"`), à distinguer d'une citation graphify
+   * (`linkSource === "radar-auto-link"`), à distinguer d'une citation engram
    * vérifiée. Voir `linkSource` pour la provenance brute.
    */
   provisional?: boolean;
@@ -647,7 +647,7 @@ export interface SignalEvidence {
   /**
    * `true` quand la preuve provient d'un rattachement AUTOMATIQUE du filet
    * Radar (`linkSource === "radar-auto-link"`) plutôt que d'une citation
-   * graphify vérifiée. Pilote l'affichage du badge « source liée
+   * engram vérifiée. Pilote l'affichage du badge « source liée
    * automatiquement » côté UI.
    */
   provisional: boolean;

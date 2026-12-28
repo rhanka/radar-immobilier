@@ -8,7 +8,7 @@
  * `legacySubset` mapping (graph-signals.ts, the `c.json(...)` at the end of the
  * per-city handler) — as read back from the response BYTES, plus its 404 shape.
  *
- * The frozen bytes live in `tests/fixtures/graphify/legacy-filter-a/
+ * The frozen bytes live in `tests/fixtures/engram/legacy-filter-a/
  * route-transport.golden.json` and are CONSUMED by the UI test
  * `ui/src/lib/signals/legacy-filter-a-transport.test.ts`, which replays them
  * through the real client + the real display projection. So a rename, a drop, or
@@ -41,7 +41,7 @@ import type { ObjectInfo, ObjectStore } from "../storage/object-store.js";
 const CITY = "alpha";
 
 function readFixture<T>(name: string): T {
-  const url = new URL(`../../tests/fixtures/graphify/legacy-filter-a/${name}`, import.meta.url);
+  const url = new URL(`../../tests/fixtures/engram/legacy-filter-a/${name}`, import.meta.url);
   return JSON.parse(readFileSync(fileURLToPath(url), "utf8")) as T;
 }
 

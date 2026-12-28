@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { subgraphForCity, upsertGraphAtomic } from "./graph-store.js";
 import {
-  enrichGraphify34Snapshot,
-} from "./graphify-34-enrichment.js";
-import { snapshotFromExistingCity } from "./graphify-34-snapshot.js";
+  enrichEngram34Snapshot,
+} from "./engram-34-enrichment.js";
+import { snapshotFromExistingCity } from "./engram-34-snapshot.js";
 
 const DB_AVAILABLE = process.env.NODE_ENV === "test" || process.env.GRAPH_DB_TESTS === "1";
 
-describe.skipIf(!DB_AVAILABLE)("Graphify 3.4 test-city projection", () => {
+describe.skipIf(!DB_AVAILABLE)("Engram 3.4 test-city projection", () => {
   async function getDb() {
     const { createDb } = await import("../../db/client.js");
     const { loadConfig } = await import("../../config.js");
@@ -47,7 +47,7 @@ describe.skipIf(!DB_AVAILABLE)("Graphify 3.4 test-city projection", () => {
       const seeded = await upsertGraphAtomic(db, city, initial);
       expect(seeded.aborted).toBe(false);
 
-      const before = enrichGraphify34Snapshot(
+      const before = enrichEngram34Snapshot(
         snapshotFromExistingCity(await subgraphForCity(db, city)),
         city,
       );
@@ -59,7 +59,7 @@ describe.skipIf(!DB_AVAILABLE)("Graphify 3.4 test-city projection", () => {
       const projected = await upsertGraphAtomic(db, city, before.snapshot);
       expect(projected.aborted).toBe(false);
 
-      const after = enrichGraphify34Snapshot(
+      const after = enrichEngram34Snapshot(
         snapshotFromExistingCity(await subgraphForCity(db, city)),
         city,
       );
@@ -93,7 +93,7 @@ describe.skipIf(!DB_AVAILABLE)("Graphify 3.4 test-city projection", () => {
       )).toBe(true);
       const reprojected = await upsertGraphAtomic(db, city, after.snapshot);
       expect(reprojected.aborted).toBe(false);
-      const after2 = enrichGraphify34Snapshot(
+      const after2 = enrichEngram34Snapshot(
         snapshotFromExistingCity(await subgraphForCity(db, city)),
         city,
       );

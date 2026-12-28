@@ -89,7 +89,7 @@ const DESIGNATION_DOC_TYPES = (dt: string): boolean =>
 function reconOf(ev: ZoningEventT, canonicalId: string) {
   return {
     canonicalId,
-    // projected from a geo emission (not a graphify reconciliation patch): no patch id.
+    // projected from a geo emission (not a engram reconciliation patch): no patch id.
     reconStatus: "validated" as const,
     reconPatchId: null,
     knownFrom: ev.provenance.retrieved_at,

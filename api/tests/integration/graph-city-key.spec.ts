@@ -1,7 +1,7 @@
 /**
  * GH #812 — graph city key `(city_slug, id)` (spec docs/spec/SPEC_FIX_GRAPH_CITY_KEY.md).
  *
- * Reproduction first: graphify node ids are unique inside ONE city only
+ * Reproduction first: engram node ids are unique inside ONE city only
  * (`bylaw-242` exists in gore AND barkmere). With the old primary key `(id)` the
  * second city overwrote the first city's row (contamination), and with the
  * interim guard of #820 the second city silently did not receive its node.

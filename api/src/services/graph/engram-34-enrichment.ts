@@ -1,34 +1,34 @@
 import {
   deriveEtape,
-  type GraphifyGraph,
-  type GraphifyNode,
+  type EngramGraph,
+  type EngramNode,
 } from "./graph-store.js";
 import { instrumentFromSignal } from "./vivier-v2.js";
 
-export const GRAPHIFY34_PASS = "3.4" as const;
-export const GRAPHIFY34_ONTOLOGY_VERSION = "2.3" as const;
+export const ENGRAM34_PASS = "3.4" as const;
+export const ENGRAM34_ONTOLOGY_VERSION = "2.3" as const;
 
 const SIGNAL_NODE_TYPES = new Set(["Signal", "DesignationEvent"]);
 
-export interface Graphify34Snapshot extends GraphifyGraph {
+export interface Engram34Snapshot extends EngramGraph {
   municipality: string;
-  ontology_version: typeof GRAPHIFY34_ONTOLOGY_VERSION;
-  graphify_pass: typeof GRAPHIFY34_PASS;
+  ontology_version: typeof ENGRAM34_ONTOLOGY_VERSION;
+  graphify_pass: typeof ENGRAM34_PASS;
 }
 
-export interface Graphify34FieldStats {
+export interface Engram34FieldStats {
   before_missing: number;
   after_present: number;
   added_or_canonicalized: number;
 }
 
-export interface Graphify34EnrichmentStats {
+export interface Engram34EnrichmentStats {
   node_count: number;
   signal_node_count: number;
   fields: {
-    effet_densifiant: Graphify34FieldStats;
-    etape: Graphify34FieldStats;
-    instrument: Graphify34FieldStats;
+    effet_densifiant: Engram34FieldStats;
+    etape: Engram34FieldStats;
+    instrument: Engram34FieldStats;
   };
 }
 
@@ -55,18 +55,18 @@ function sortedRecord(properties: Record<string, unknown>): Record<string, unkno
   );
 }
 
-function emptyFieldStats(): Graphify34FieldStats {
+function emptyFieldStats(): Engram34FieldStats {
   return { before_missing: 0, after_present: 0, added_or_canonicalized: 0 };
 }
 
-function graphNodeProperties(node: GraphifyNode): Record<string, unknown> {
+function graphNodeProperties(node: EngramNode): Record<string, unknown> {
   return record(node.properties);
 }
 
 function enrichNode(
-  node: GraphifyNode,
-  fields: Graphify34EnrichmentStats["fields"],
-): GraphifyNode {
+  node: EngramNode,
+  fields: Engram34EnrichmentStats["fields"],
+): EngramNode {
   if (!SIGNAL_NODE_TYPES.has(node.type ?? node.file_type ?? "")) return node;
 
   const properties = graphNodeProperties(node);
@@ -109,10 +109,10 @@ function enrichNode(
  * reads raw documents and never derives a density effect. A missing density
  * effect remains missing until its dedicated Geo artifact supplies the value.
  */
-export function enrichGraphify34Snapshot(
-  graph: GraphifyGraph,
+export function enrichEngram34Snapshot(
+  graph: EngramGraph,
   municipality: string,
-): { snapshot: Graphify34Snapshot; stats: Graphify34EnrichmentStats } {
+): { snapshot: Engram34Snapshot; stats: Engram34EnrichmentStats } {
   const fields = {
     effet_densifiant: emptyFieldStats(),
     etape: emptyFieldStats(),
@@ -124,13 +124,13 @@ export function enrichGraphify34Snapshot(
   const nodes = graph.nodes
     .map((node) => enrichNode(node, fields))
     .sort((left, right) => left.id.localeCompare(right.id));
-  const snapshot: Graphify34Snapshot = {
+  const snapshot: Engram34Snapshot = {
     nodes,
     ...(graph.links !== undefined ? { links: graph.links } : {}),
     ...(graph.edges !== undefined ? { edges: graph.edges } : {}),
     municipality,
-    ontology_version: GRAPHIFY34_ONTOLOGY_VERSION,
-    graphify_pass: GRAPHIFY34_PASS,
+    ontology_version: ENGRAM34_ONTOLOGY_VERSION,
+    graphify_pass: ENGRAM34_PASS,
   };
   return {
     snapshot,

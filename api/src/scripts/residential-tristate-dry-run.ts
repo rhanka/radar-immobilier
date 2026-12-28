@@ -10,14 +10,14 @@
  * Signal/DesignationEvent node, the classification with the PREVIOUS predicate
  * (`oui` ∪ unstated rezoning/reform) and the CURRENT one (tri-state: an
  * early-stage unknown is not non-residential), and reports every node whose
- * eligibility changes, plus the Graphify 3.4 persisted fields (`instrument`,
+ * eligibility changes, plus the Engram 3.4 persisted fields (`instrument`,
  * `etape`) that a re-enrichment would add.
  *
  * WHY THERE IS NO WRITE MODE. Re-tagging data cannot change the verdict: the
  * classifier reads text evidence, and the reclassification comes from the code
  * predicate alone, effective once the API is deployed. Persisting `instrument`
  * or `etape` is already done by the recurring refresh (`refresh-run.ts`,
- * `enrichGraphify34Snapshot`) and, for a backfill, by `graphify-34-enrich.ts`
+ * `enrichEngram34Snapshot`) and, for a backfill, by `engram-34-enrich.ts`
  * (dry-run by default, archive + S3-first + projection). Writing PG alone would
  * diverge from `graph/<city>/latest.json` and be overwritten by the next
  * projection. `--apply` is therefore refused (exit 2). Idempotent by
@@ -51,7 +51,7 @@ import {
   buildNodeRow,
   classifyGraphNodeVivierV2,
   mergeNodeRows,
-  type GraphifyNode,
+  type EngramNode,
 } from "../services/graph/graph-store.js";
 
 const SIGNAL_TYPES = new Set(["Signal", "DesignationEvent"]);
@@ -186,7 +186,7 @@ export function summarize(audits: readonly NodeAudit[], exampleCount = 10): TriS
  * Rows of a canonical `latest.json`, projected with the writer's own row builder
  * and merged by id exactly as `upsertGraph` / `upsertGraphAtomic` do.
  */
-export function rowsFromCanonicalGraph(citySlug: string, graph: { nodes?: GraphifyNode[] }): ProjectedSignalRow[] {
+export function rowsFromCanonicalGraph(citySlug: string, graph: { nodes?: EngramNode[] }): ProjectedSignalRow[] {
   return mergeNodeRows((graph.nodes ?? []).map((node) => buildNodeRow(node, citySlug)))
     .filter((row) => SIGNAL_TYPES.has(row.type))
     .map((row) => ({ id: row.id, citySlug, type: row.type, label: row.label, props: row.props,
@@ -232,8 +232,8 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   if (args.includes("--apply")) {
     console.error("[residential-tristate] --apply refused: the residential verdict is derived at read time; "
-      + "no persisted field to write. Deploy the predicate fix. Missing Graphify 3.4 fields are backfilled "
-      + "by graphify-34-enrich.ts (dry-run by default, S3-first).");
+      + "no persisted field to write. Deploy the predicate fix. Missing Engram 3.4 fields are backfilled "
+      + "by engram-34-enrich.ts (dry-run by default, S3-first).");
     process.exit(2);
   }
   const option = (name: string) => args.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);

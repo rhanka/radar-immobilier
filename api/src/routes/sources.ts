@@ -51,7 +51,7 @@ const ADAPTERS: Record<string, () => SourceAdapter> = {
     }),
 };
 
-/** City scope per source id (per-city graphify project, D1). */
+/** City scope per source id (per-city engram project, D1). */
 const SOURCE_CITY: Record<string, string> = {
   [AVIS_PUBLICS_SOURCE_ID]: AVIS_PUBLICS_CITY,
   [REGLEMENTS_URBANISME_SOURCE_ID]: REGLEMENTS_URBANISME_CITY,
@@ -105,7 +105,7 @@ export function sourcesRoute(deps: SourcesDeps): Hono {
   /**
    * POST /api/sources/collect-and-exploit/:source — end-to-end on REAL data:
    * RECUEIL (collect raw docs to S3) then EXPLOITATION (re-read bytes → modeled
-   * mentions → graphify reconciliation → persisted per-city project state). The
+   * mentions → engram reconciliation → persisted per-city project state). The
    * resulting state is served read-only at GET /api/ontology/:city/*.
    */
   app.post("/api/sources/collect-and-exploit/:source", async (c) => {

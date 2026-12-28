@@ -1,5 +1,5 @@
 /**
- * Graphify 3.4 — canonical JSON + content hashing (contract primitive only).
+ * Engram 3.4 — canonical JSON + content hashing (contract primitive only).
  *
  * FOUNDATION LOT scope: this module is a PURE, deterministic serializer used to
  * derive the content identities the 3.4 replay contract depends on (notably

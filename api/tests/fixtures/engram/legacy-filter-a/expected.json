@@ -1,5 +1,5 @@
 {
-  "_note": "FROZEN legacy Filter A baseline (server layer) at pre-3.4 HEAD. These are regression inputs, NOT examples to update after a run. A change here is NO-GO per docs/reports/consensus/graphify-3.4-legacy-filter-a-addendum.md unless the legacy z|m|p contract is deliberately and separately re-ratified.",
+  "_note": "FROZEN legacy Filter A baseline (server layer) at pre-3.4 HEAD. These are regression inputs, NOT examples to update after a run. A change here is NO-GO per docs/reports/consensus/engram-3.4-legacy-filter-a-addendum.md unless the legacy z|m|p contract is deliberately and separately re-ratified.",
   "memberships": {
     "alpha-s1": { "z": true, "m": true, "p": true },
     "alpha-s2": { "z": false, "m": false, "p": false },

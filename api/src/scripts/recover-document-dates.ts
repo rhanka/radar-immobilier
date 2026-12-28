@@ -41,7 +41,7 @@ import {
   type CanonicalReadAnchor,
 } from "../services/graph/canonical-graph-writer.js";
 import { subgraphForCity, upsertGraphAtomic } from "../services/graph/graph-store.js";
-import { snapshotFromExistingCity } from "../services/graph/graphify-34-snapshot.js";
+import { snapshotFromExistingCity } from "../services/graph/engram-34-snapshot.js";
 import { loadDocumentMetadata, type DocumentMetadata } from "../services/sources/document-resolver.js";
 import {
   addRecoveryStats,

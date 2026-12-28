@@ -1,9 +1,9 @@
 import { createServer } from "node:http";
 
 import {
-  createRefreshRoutedMesh as createGraphifyMesh,
+  createRefreshRoutedMesh as createEngramMesh,
   refreshTextJsonClient as meshTextJsonClient,
-  type RefreshRoutedMesh as GraphifyMesh,
+  type RefreshRoutedMesh as EngramMesh,
 } from "./refresh-routed-mesh.js";
 import {
   CloudCodeRuntimeClient,
@@ -28,7 +28,7 @@ import {
   bindRefreshAbortSignal, bindRefreshFetchSignal, createRefreshMesh,
   createRefreshRoutePolicyProfiles, priorityFailoverPolicyFields, refreshErrorDiagnostic, refreshRouteReasoning,
 } from "./refresh-mesh.js";
-import { Graphify34ApplyInterrupted } from "./graphify-34-snapshot.js";
+import { Engram34ApplyInterrupted } from "./engram-34-snapshot.js";
 
 const response = {
   id: "response-1",
@@ -87,7 +87,7 @@ function runtimeHarness(generate: (request: GenerateRequest) => Promise<Generate
     rebindAffinity() { throw new Error("not used"); },
     resetAffinity: () => false,
   };
-  const mesh = createGraphifyMesh({
+  const mesh = createEngramMesh({
     routingSubject: subject,
     createRoutePlanner(runtime) {
       expect(typeof runtime.generate).toBe("function");
@@ -227,7 +227,7 @@ describe("refresh mesh", () => {
       seen.push(request);
       return { ...response, providerId: "muse" as const, modelId: "muse-wonder-1.0" };
     } } as never });
-    const museMesh: GraphifyMesh = {
+    const museMesh: EngramMesh = {
       listProviders: () => [],
       listModels: () => [],
       generate: (request) => museAdapter.generate(request),
@@ -250,7 +250,7 @@ describe("refresh mesh", () => {
   it("should propagate the run signal through validated generation", async () => {
     const seen: AbortSignal[] = [];
     const efforts: unknown[] = [];
-    const fake: GraphifyMesh = {
+    const fake: EngramMesh = {
       listProviders: () => [],
       listModels: () => [],
       async generate(request) { seen.push(request.signal!); efforts.push(request.reasoning?.effort); return response; },
@@ -313,11 +313,11 @@ describe("refresh mesh", () => {
     // as "Error", no code) -> apply wrapper.
     const database = Object.assign(new Error(secret), { name: "error", code: "23505" });
     const query = Object.assign(new Error(`Failed query: ${secret}`), { cause: database });
-    const error = new Graphify34ApplyInterrupted({ backupId: "refresh-018-test", applied: [],
+    const error = new Engram34ApplyInterrupted({ backupId: "refresh-018-test", applied: [],
       interruptedCity: "mont-tremblant", restoreFrom: "graph-backups/test/", stage: "projection",
       remaining: [], cause: query });
     const diagnostic = refreshErrorDiagnostic(error);
-    expect(diagnostic).toMatchObject({ errorName: "Graphify34ApplyInterrupted", stage: "projection",
+    expect(diagnostic).toMatchObject({ errorName: "Engram34ApplyInterrupted", stage: "projection",
       causeName: "Error", rootCauseName: "error", rootCauseCode: "23505" });
     expect(diagnostic.causeCode).toBeUndefined();
     expect(JSON.stringify(diagnostic)).not.toContain(secret);
@@ -459,7 +459,7 @@ describe("refresh priority account executor", () => {
   const request = { providerId: "muse", modelId: "m", messages: [] } as unknown as GenerateRequest;
 
   function priorityMesh(planner: RoutePlanner, onAccountServed?: (event: AccountServedEvent) => void) {
-    return createGraphifyMesh({ routingSubject: subject, ...(onAccountServed ? { onAccountServed } : {}),
+    return createEngramMesh({ routingSubject: subject, ...(onAccountServed ? { onAccountServed } : {}),
       createRoutePlanner: () => planner });
   }
 

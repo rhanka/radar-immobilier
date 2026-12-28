@@ -29,7 +29,7 @@
  * ## Sources de texte (levier A/B — d'où viennent les références)
  * Au-delà du label+description, les références propres vivent souvent dans les
  * champs STRUCTURÉS (`zone_ref`, `no_lot`) et la `citation`/`excerpt` extraite
- * du PV par graphify. `extractRefsFromFields` couvre toutes ces sources.
+ * du PV par engram. `extractRefsFromFields` couvre toutes ces sources.
  *
  * ## Loi 25
  * Aucune PII : le texte source peut contenir des numéros de lot et des adresses
@@ -438,7 +438,7 @@ export function extractAddresses(text: string): ExtractedAddress[] {
  * Concatène label + description (séparés par un espace) pour un seul passage
  * regex, ce qui évite de dupliquer les hits présents dans les deux champs.
  *
- * @param label       - Champ `label` du noeud graphify.
+ * @param label       - Champ `label` du noeud engram.
  * @param description - Champ `props.properties.description` (peut être undefined/null).
  */
 export function extractRefsFromNode(

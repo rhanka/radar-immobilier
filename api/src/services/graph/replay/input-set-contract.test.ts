@@ -77,7 +77,7 @@ function baseInputSet(): InputSet {
     patchLogHash: EMPTY_PATCH_LOG_HASH,
     versions: {
       parser: "pv-parser@3.4.0",
-      prompt: "graphify-desc@1",
+      prompt: "engram-desc@1",
       model: "claude-x",
       ontology: "2.2",
       materializer: "replay@3.4.0",
@@ -270,7 +270,7 @@ describe("InputSet contract — inputsetHash", () => {
   // field set, or serialization changes, this fails — regenerate ONLY when the
   // contract intentionally changes.
   const KNOWN_ANSWER =
-    "sha256:1f23e43d60e473f78f6044181eecf10e82d030d78c1f878493b3b38eb0a2d4f9";
+    "sha256:cef149eb08c4de6c6d8e4d283711800eb50fa64ef1dd130386fb263e8faffcb4";
 
   it("is a sha256 identity", () => {
     expect(computeInputsetHash(baseInputSet())).toMatch(/^sha256:[0-9a-f]{64}$/);
@@ -329,7 +329,7 @@ describe("InputSet contract — inputsetHash", () => {
     ["tombstone.rawSha256", (b) => withTombstone0(b, { rawSha256: H(77) })],
     ["patchLogHash", (b) => ({ ...b, patchLogHash: H(7) })],
     ["versions.parser", (b) => withVersions(b, { parser: "pv-parser@3.5.0" })],
-    ["versions.prompt", (b) => withVersions(b, { prompt: "graphify-desc@2" })],
+    ["versions.prompt", (b) => withVersions(b, { prompt: "engram-desc@2" })],
     ["versions.model", (b) => withVersions(b, { model: "claude-y" })],
     ["versions.ontology", (b) => withVersions(b, { ontology: "2.3" })],
     ["versions.materializer", (b) => withVersions(b, { materializer: "replay@3.5.0" })],

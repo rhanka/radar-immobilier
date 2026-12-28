@@ -2,7 +2,7 @@ import { DocumentDateSchema, RawDocumentRecordSchema, rawMetaKey, resolveDocumen
   type DocumentDate, type RawDocumentRecord } from "@radar/sources";
 
 import type { ObjectStore } from "../../storage/object-store.js";
-import type { GraphifyGraph, GraphifyNode } from "../graph/graph-store.js";
+import type { EngramGraph, EngramNode } from "../graph/graph-store.js";
 import { loadDocumentMetadata, normalizeRawRef, type DocumentMetadata } from "./document-resolver.js";
 
 export function applyDocumentDate(record: RawDocumentRecord, date: DocumentDate): RawDocumentRecord {
@@ -63,7 +63,7 @@ export function previewDocumentDateRecovery(record: RawDocumentRecord, manifestD
 }
 
 /** Existing refresh publication owns the resulting graph; no separate index or writer. */
-export async function hydrateGraphDocumentDates(store: ObjectStore, graph: GraphifyGraph): Promise<GraphifyGraph> {
+export async function hydrateGraphDocumentDates(store: ObjectStore, graph: EngramGraph): Promise<EngramGraph> {
   const metadataByRef = new Map<string, Promise<DocumentMetadata | null>>();
   async function metadataFor(rawRef: string): Promise<DocumentMetadata | null> {
     let pending = metadataByRef.get(rawRef);
@@ -72,7 +72,7 @@ export async function hydrateGraphDocumentDates(store: ObjectStore, graph: Graph
     return metadata?.rawRef === rawRef ? metadata : null;
   }
   /** A previously undated native Source takes the same day-precision date as its metadata. */
-  async function hydrateSource(node: GraphifyNode): Promise<GraphifyNode> {
+  async function hydrateSource(node: EngramNode): Promise<EngramNode> {
     if ((node.type ?? node.file_type) !== "Source" || !node.properties) return node;
     const properties = node.properties;
     if (properties["date"] !== undefined) return node;

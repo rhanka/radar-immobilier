@@ -2,8 +2,8 @@ import type { Database } from "../../db/client.js";
 import type { ObjectStore } from "../../storage/object-store.js";
 import type { RefreshDocumentModels, RefreshModel, RefreshModelReceipt } from "./refresh-model-policy.js";
 import type { RefreshRunBudget } from "./refresh-run-budget.js";
-import { buildNodeRow, graphifyGraphSchema, type GraphifyGraph } from "./graph-store.js";
-import { applyPlanKey } from "./graphify-34-snapshot.js";
+import { buildNodeRow, engramGraphSchema, type EngramGraph } from "./graph-store.js";
+import { applyPlanKey } from "./engram-34-snapshot.js";
 import { withinReannotationDeadline } from "./reannotate-deadline.js";
 import type { RefreshProfileChunk } from "./refresh-profile.js";
 import { createReannotationRepository, createUnclassifiedCityRepository } from "./reannotate-repository.js";
@@ -31,7 +31,7 @@ export interface RefreshClassification {
 export async function classifyPublishedRefresh(options: {
   classification: RefreshClassification;
   db: Database; store: ObjectStore; handle: RefreshStateHandle;
-  snapshot: GraphifyGraph;
+  snapshot: EngramGraph;
   citySlug: string; pipelineRunId: string; now: Date; signal?: AbortSignal;
   attemptedNodeIds?: Set<string>;
   onNote?: (note: string, detail?: Record<string, unknown>) => void;
@@ -43,13 +43,13 @@ export async function classifyPublishedRefresh(options: {
     signal.throwIfAborted();
     // The immutable pre-publication archive also survives a projection resume.
     const backupId = `refresh-018-${options.handle.state.identityHash.slice(7)}`;
-    const baseline = graphifyGraphSchema.parse(JSON.parse(new TextDecoder().decode(
+    const baseline = engramGraphSchema.parse(JSON.parse(new TextDecoder().decode(
       await withinReannotationDeadline(options.store.get(applyPlanKey(backupId)
         .replace("_apply-plan.json", `graph/${options.citySlug}/latest.json`)), signal))));
     if (canonicalHash(baseline) !== options.handle.state.identity.baselineHash) {
       throw new Error("Classification baseline hash mismatch");
     }
-    const inputHash = (node: GraphifyGraph["nodes"][number]) => {
+    const inputHash = (node: EngramGraph["nodes"][number]) => {
       const { id, type, label, props, sourceRef } = buildNodeRow(node, options.citySlug);
       return reannotationInputSha256({ citySlug: options.citySlug, id, type, label, props, sourceRef });
     };

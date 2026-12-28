@@ -10,7 +10,7 @@ import { projectionRowFromGraphNode } from "./bprime-recette.fixture.js";
 
 /**
  * HARNAIS DE REJEU RECETTE — rejoue la classification vivier/B′ sur les nœuds
- * RÉELS de production (snapshots graphify `graph/<slug>/latest.json` tirés de
+ * RÉELS de production (snapshots engram `graph/<slug>/latest.json` tirés de
  * SCW, la source de vérité documentée), via le VRAI chemin serveur
  * (`projectionRowFromGraphNode` → `aggregateGraphSignalProjectionRows`).
  *

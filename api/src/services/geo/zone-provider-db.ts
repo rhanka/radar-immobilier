@@ -4,7 +4,7 @@
  * ## Situation actuelle (2026-06-12)
  *
  * La table `zone_versions` existe et peut être peuplée depuis le pipeline
- * d'exploitation (graphify → projection). Cependant, la résolution
+ * d'exploitation (engram → projection). Cependant, la résolution
  * `noLot → zoneId` nécessite la table `lot_zone_resolution` (SPEC_DESIGN_DATA_MODEL
  * §1.5), qui n'est pas encore projetée.
  *

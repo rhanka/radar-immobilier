@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { FakeGraphStore } from "./canonical-graph-store.fixture.js";
 import { captureCanonicalReadAnchor } from "./canonical-graph-writer.js";
-import type { Graphify34Snapshot } from "./graphify-34-enrichment.js";
+import type { Engram34Snapshot } from "./engram-34-enrichment.js";
 import {
   appliedMarkerKey,
-  applyGraphify34Snapshots,
+  applyEngram34Snapshots,
   applyPlanKey,
-  buildGraphify34Manifest,
-  Graphify34ApplyInterrupted,
-  type Graphify34SnapshotTarget,
-} from "./graphify-34-snapshot.js";
+  buildEngram34Manifest,
+  Engram34ApplyInterrupted,
+  type Engram34SnapshotTarget,
+} from "./engram-34-snapshot.js";
 
 const decoder = new TextDecoder();
 
@@ -21,9 +21,9 @@ async function targetFor(
   store: FakeGraphStore,
   city: string,
   marker = "v2",
-): Promise<Graphify34SnapshotTarget> {
+): Promise<Engram34SnapshotTarget> {
   const readAnchor = await captureCanonicalReadAnchor(store, city);
-  const snapshot: Graphify34Snapshot = {
+  const snapshot: Engram34Snapshot = {
     municipality: city,
     graphify_pass: "3.4",
     ontology_version: "2.3",
@@ -32,12 +32,12 @@ async function targetFor(
   return {
     municipality: city,
     snapshot,
-    manifest: buildGraphify34Manifest(city, snapshot),
+    manifest: buildEngram34Manifest(city, snapshot),
     readAnchor,
   };
 }
 
-describe("Graphify 3.4 S3 snapshot backup", () => {
+describe("Engram 3.4 S3 snapshot backup", () => {
   it("refuses canonical snapshot writes when the pre-apply backup is unavailable", async () => {
     const project = vi.fn(async () => undefined);
     const store = new FakeGraphStore();
@@ -45,7 +45,7 @@ describe("Graphify 3.4 S3 snapshot backup", () => {
     vi.spyOn(store, "getWithEtag").mockRejectedValue(new Error("backup source unavailable"));
 
     await expect(
-      applyGraphify34Snapshots(store, [await targetFor(store, "witness")], "b1", project),
+      applyEngram34Snapshots(store, [await targetFor(store, "witness")], "b1", project),
     ).rejects.toThrow("backup source unavailable");
 
     expect(decoder.decode(store.objects.get("graph/witness/latest.json")!.body))
@@ -67,7 +67,7 @@ describe("Graphify 3.4 S3 snapshot backup", () => {
       },
     );
 
-    const report = await applyGraphify34Snapshots(
+    const report = await applyEngram34Snapshots(
       store,
       [await targetFor(store, "a"), await targetFor(store, "b")],
       "b1",
@@ -102,8 +102,8 @@ describe("Graphify 3.4 S3 snapshot backup", () => {
     });
 
     const project = vi.fn(async () => undefined);
-    await expect(applyGraphify34Snapshots(store, [target], "b1", project))
-      .rejects.toThrow(Graphify34ApplyInterrupted);
+    await expect(applyEngram34Snapshots(store, [target], "b1", project))
+      .rejects.toThrow(Engram34ApplyInterrupted);
 
     expect(decoder.decode(await store.get("graph/a/latest.json"))).toBe('{"version":"RIVAL"}');
     expect(project).not.toHaveBeenCalled();
@@ -113,14 +113,14 @@ describe("Graphify 3.4 S3 snapshot backup", () => {
   it("refuses a second run under an already-used backup id", async () => {
     const store = new FakeGraphStore();
     store.seed("graph/a/latest.json", '{"version":"A0"}');
-    await applyGraphify34Snapshots(store, [await targetFor(store, "a")], "b1", async () => undefined);
+    await applyEngram34Snapshots(store, [await targetFor(store, "a")], "b1", async () => undefined);
 
-    await expect(applyGraphify34Snapshots(store, [await targetFor(store, "a")], "b1", async () => undefined))
+    await expect(applyEngram34Snapshots(store, [await targetFor(store, "a")], "b1", async () => undefined))
       .rejects.toThrow(/already used/);
   });
 });
 
-describe("Graphify 3.4 apply is resumable, not atomic", () => {
+describe("Engram 3.4 apply is resumable, not atomic", () => {
   it("names the applied cities, the half-written one and the resume command", async () => {
     const store = new FakeGraphStore();
     store.seed("graph/a/latest.json", '{"version":"A0"}');
@@ -129,7 +129,7 @@ describe("Graphify 3.4 apply is resumable, not atomic", () => {
 
     let caught: unknown;
     try {
-      await applyGraphify34Snapshots(
+      await applyEngram34Snapshots(
         store,
         [await targetFor(store, "a"), await targetFor(store, "b"), await targetFor(store, "c")],
         "b1",
@@ -141,8 +141,8 @@ describe("Graphify 3.4 apply is resumable, not atomic", () => {
       caught = error;
     }
 
-    expect(caught).toBeInstanceOf(Graphify34ApplyInterrupted);
-    const failure = caught as Graphify34ApplyInterrupted;
+    expect(caught).toBeInstanceOf(Engram34ApplyInterrupted);
+    const failure = caught as Engram34ApplyInterrupted;
     expect(failure.applied).toEqual(["a"]);
     expect(failure.interruptedCity).toBe("b");
     expect(failure.stage).toBe("projection");
@@ -161,12 +161,12 @@ describe("Graphify 3.4 apply is resumable, not atomic", () => {
     store.seed("graph/b/latest.json", '{"version":"B0"}');
     const targets = [await targetFor(store, "a"), await targetFor(store, "b")];
 
-    await applyGraphify34Snapshots(store, targets, "b1", async (target) => {
+    await applyEngram34Snapshots(store, targets, "b1", async (target) => {
       if (target.municipality === "b") throw new Error("interrupted");
     }).catch(() => undefined);
 
     const projected: string[] = [];
-    const report = await applyGraphify34Snapshots(
+    const report = await applyEngram34Snapshots(
       store,
       targets,
       "b1",
@@ -189,7 +189,7 @@ describe("Graphify 3.4 apply is resumable, not atomic", () => {
     store.seed("graph/a/latest.json", '{"version":"A0"}');
     const targets = [await targetFor(store, "a")];
 
-    await applyGraphify34Snapshots(store, targets, "b1", async () => {
+    await applyEngram34Snapshots(store, targets, "b1", async () => {
       throw new Error("interrupted before the applied marker");
     }).catch(() => undefined);
 
@@ -199,7 +199,7 @@ describe("Graphify 3.4 apply is resumable, not atomic", () => {
     });
 
     await expect(
-      applyGraphify34Snapshots(store, targets, "b1", async () => undefined, { resume: true }),
+      applyEngram34Snapshots(store, targets, "b1", async () => undefined, { resume: true }),
     ).rejects.toThrow(/changed since it was read/);
     expect(decoder.decode(await store.get("graph/a/latest.json"))).toBe('{"version":"FILET"}');
   });
@@ -209,7 +209,7 @@ describe("Graphify 3.4 apply is resumable, not atomic", () => {
     store.seed("graph/a/latest.json", '{"version":"A0"}');
 
     await expect(
-      applyGraphify34Snapshots(store, [await targetFor(store, "a")], "never", async () => undefined, {
+      applyEngram34Snapshots(store, [await targetFor(store, "a")], "never", async () => undefined, {
         resume: true,
       }),
     ).rejects.toThrow(/cannot resume/);

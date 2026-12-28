@@ -1,7 +1,7 @@
-import type { GraphifyNode } from "./graph-store.js";
+import type { EngramNode } from "./graph-store.js";
 
 /** Real signal from graph/coaticook/latest.json (2026-07-15). */
-export const COATICOOK_LEGACY_GRAPH_NODES: GraphifyNode[] = [
+export const COATICOOK_LEGACY_GRAPH_NODES: EngramNode[] = [
   {
     id: "signal-coaticook-densification-ppcmoi-rd104",
     type: "Signal",

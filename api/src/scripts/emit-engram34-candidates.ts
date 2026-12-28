@@ -1,4 +1,4 @@
-/** Emit read-only Graphify 3.4 Phase A candidates from the local projection. */
+/** Emit read-only Engram 3.4 Phase A candidates from the local projection. */
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import { setDefaultResultOrder } from "node:dns";
@@ -6,16 +6,16 @@ import { loadConfig, resolveGraphS3Config } from "../config.js";
 import { createDb } from "../db/client.js";
 import { createScrapeS3Client, S3ObjectStore } from "../storage/s3-object-store.js";
 import { subgraphForCity } from "../services/graph/graph-store.js";
-import { enrichGraphify34Snapshot } from "../services/graph/graphify-34-enrichment.js";
-import { snapshotFromExistingCity } from "../services/graph/graphify-34-snapshot.js";
-import type { Graphify34EnrichmentStats, Graphify34FieldStats } from "../services/graph/graphify-34-enrichment.js";
+import { enrichEngram34Snapshot } from "../services/graph/engram-34-enrichment.js";
+import { snapshotFromExistingCity } from "../services/graph/engram-34-snapshot.js";
+import type { Engram34EnrichmentStats, Engram34FieldStats } from "../services/graph/engram-34-enrichment.js";
 setDefaultResultOrder("ipv4first");
 const DEFAULT_TSV = "docs/spec/reports/set-167-bprime.tsv";
-const DEFAULT_OUT_DIR = "scratch/graphify34-candidates";
+const DEFAULT_OUT_DIR = "scratch/engram34-candidates";
 type Options = { tsv: string; outDir: string; limit: number | null; preenrich: boolean; s3Prefix: string | null };
 type Set167Row = { graphCitySlug: string };
-type FieldName = keyof Graphify34EnrichmentStats["fields"];
-type FieldAggregate = Graphify34FieldStats;
+type FieldName = keyof Engram34EnrichmentStats["fields"];
+type FieldAggregate = Engram34FieldStats;
 type FieldAggregates = Record<FieldName, FieldAggregate>;
 type AggregateStats = {
   requested: number; emitted: number; fields: FieldAggregates;
@@ -114,7 +114,7 @@ function createAggregateStats(requested: number): AggregateStats {
     aborted_cities: [],
   };
 }
-function addCityStats(aggregate: AggregateStats, stats: Graphify34EnrichmentStats): void {
+function addCityStats(aggregate: AggregateStats, stats: Engram34EnrichmentStats): void {
   for (const field of ["effet_densifiant", "etape", "instrument"] as const) {
     const target = aggregate.fields[field];
     const source = stats.fields[field];
@@ -136,7 +136,7 @@ async function emitCity(db: Parameters<typeof subgraphForCity>[0], city: string,
   // Émettre les deux permet à recette un diff bit-fidèle intra-cluster (enrichi vs pré-enrichi,
   // même instant/cluster), indépendant de toute baseline externe ou du cluster de recette.
   const base = snapshotFromExistingCity(existing);
-  const { snapshot, stats } = enrichGraphify34Snapshot(base, city);
+  const { snapshot, stats } = enrichEngram34Snapshot(base, city);
   addCityStats(aggregate, stats);
   const cityDir = resolve(outDir, city);
   await mkdir(cityDir, { recursive: true });
@@ -189,7 +189,7 @@ async function main(): Promise<void> {
       await store.put(key, await readFile(resolve(outDir, entry)), "application/json");
       uploaded++;
     }
-    process.stderr.write(`emit-graphify34-candidates: ${uploaded} fichiers uploadés vers s3://${s3Config.bucket}/${options.s3Prefix}/\n`);
+    process.stderr.write(`emit-engram34-candidates: ${uploaded} fichiers uploadés vers s3://${s3Config.bucket}/${options.s3Prefix}/\n`);
   }
   const missingOrAborted = [
     ...aggregate.empty_cities,
@@ -208,6 +208,6 @@ async function main(): Promise<void> {
   if (missingOrAborted.length > 0) process.exitCode = 1;
 }
 main().catch((error: unknown) => {
-  console.error(`emit-graphify34-candidates: ${error instanceof Error ? error.message : String(error)}`);
+  console.error(`emit-engram34-candidates: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 1;
 });

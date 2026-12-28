@@ -1,4 +1,4 @@
-import type { GraphifyNode, GraphSignalProjectionRow } from "./graph-store.js";
+import type { EngramNode, GraphSignalProjectionRow } from "./graph-store.js";
 import { buildNodeRow } from "./graph-store.js";
 import { SUTTON_LEGACY_GRAPH_NODES } from "./sutton-legacy.fixture.js";
 import { COATICOOK_LEGACY_GRAPH_NODES } from "./coaticook-legacy.fixture.js";
@@ -48,7 +48,7 @@ function jsonbText(value: unknown): string | null {
 }
 
 export function projectionRowFromGraphNode(
-  node: GraphifyNode,
+  node: EngramNode,
   citySlug: string,
 ): GraphSignalProjectionRow {
   const nodeRow = buildNodeRow(node, citySlug);

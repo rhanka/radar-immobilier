@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it, expect } from "vitest";
-import { snapshotFromExistingCity } from "./graphify-34-snapshot.js";
+import { snapshotFromExistingCity } from "./engram-34-snapshot.js";
 
 /**
  * Producteur de latest.json ≥prod pour le fix S3-régression (3 villes).

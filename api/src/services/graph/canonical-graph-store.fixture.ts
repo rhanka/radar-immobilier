@@ -1,6 +1,6 @@
 /**
  * In-memory stand-in for the S3 store, used by the canonical-writer and
- * Graphify 3.4 apply tests.
+ * Engram 3.4 apply tests.
  *
  * It reproduces the two behaviours the guard depends on: `put()` refuses the
  * canonical key exactly like `S3ObjectStore.put()`, and `putCanonicalGraph()`

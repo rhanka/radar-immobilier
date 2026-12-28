@@ -262,7 +262,7 @@ export async function runCiblagePlan(
 
   // EXPLOITATION — ONE pass per city over its COMBINED corpus (mirrors
   // seed-ontology). The accumulated project state reflects EVERY source that
-  // collected, which is also what unblocks cross-source `entity_match`: graphify
+  // collected, which is also what unblocks cross-source `entity_match`: engram
   // now sees ≥2 sources together, so a shared identifier can become a candidate.
   for (const [city, bucket] of cityCorpus) {
     try {

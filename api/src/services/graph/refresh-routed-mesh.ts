@@ -1,7 +1,7 @@
 /**
  * Routed mesh for the refresh pipeline, built on the refresh llm-mesh alias.
  *
- * Port of `createGraphifyMesh` / `meshTextJsonClient` from
+ * Port of `createEngramMesh` / `meshTextJsonClient` from
  * `@sentropic/engram/llm-mesh` (engram 0.21.2). engram declares
  * `@sentropic/llm-mesh` ^0.19 as a peer dependency, so its helpers cannot run
  * the refresh alias (llm-mesh 0.38.x, which adds the seat-backed `muse`

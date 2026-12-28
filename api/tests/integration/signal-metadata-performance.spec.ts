@@ -11,7 +11,7 @@ import { lockCityGraph, type GraphSignalProjectionRow } from "../../src/services
 
 it("should serve uncached unlimited metadata within one second on a representative local population", async () => {
   const f = await workspaceFixture();
-  const corpus = JSON.parse(readFileSync(new URL("../fixtures/graphify/legacy-filter-a/rows.json", import.meta.url), "utf8")) as GraphSignalProjectionRow[];
+  const corpus = JSON.parse(readFileSync(new URL("../fixtures/engram/legacy-filter-a/rows.json", import.meta.url), "utf8")) as GraphSignalProjectionRow[];
   const count = 21615;
   const cities = 763;
   // Real classifier corpus, repeated across the measured preprod city/population cardinalities.

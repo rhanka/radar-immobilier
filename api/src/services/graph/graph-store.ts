@@ -1,7 +1,7 @@
 /**
  * WP A.3.1 — Graph store service.
  *
- * Persists graphify graph.json output (nodes + links) into the Postgres
+ * Persists engram graph.json output (nodes + links) into the Postgres
  * `graph_nodes` / `graph_edges` tables. Node ids are unique inside ONE city
  * only (GH #812), so every key carries the city. All writes are idempotent:
  *   - nodes   → INSERT … ON CONFLICT (city_slug, id) DO UPDATE SET (label, type, props)
@@ -40,48 +40,48 @@ export {
 } from "./vivier-v2.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Zod schema for graphify graph.json
+// Zod schema for engram graph.json
 // ─────────────────────────────────────────────────────────────────────────────
 
 const passthroughPropsSchema = z.record(z.string(), z.unknown());
 
-/** A single node as emitted by graphify. */
-export const graphifyNodeSchema = z.object({
+/** A single node as emitted by engram. */
+export const engramNodeSchema = z.object({
   id: z.string(),
   /**
-   * graphify v1 always emits `label`. graphify v2 Source nodes sometimes omit
+   * engram v1 always emits `label`. engram v2 Source nodes sometimes omit
    * it (e.g. `{ id: "src:abc...", type: "Source" }`). We coerce null/undefined
    * to the empty string so the DB NOT NULL constraint is satisfied.
    */
   label: z.string().optional().default(""),
   /**
-   * graphify v1 (old) emits `file_type`; graphify v2 emits `type`.
+   * engram v1 (old) emits `file_type`; engram v2 emits `type`.
    * Both are accepted and mapped to the DB `type` column.
    */
   file_type: z.string().optional(),
-  /** graphify v2: node type (e.g. "Signal", "DesignationEvent", "Bylaw", …). */
+  /** engram v2: node type (e.g. "Signal", "DesignationEvent", "Bylaw", …). */
   type: z.string().optional(),
   source_file: z.string().optional(),
   community: z.number().optional(),
   community_name: z.string().optional(),
-  /** graphify v2: reconciliation status ("candidate", "validated", …). */
+  /** engram v2: reconciliation status ("candidate", "validated", …). */
   status: z.string().optional(),
-  /** graphify v2: textual description of the node. */
+  /** engram v2: textual description of the node. */
   description: z.string().optional(),
   /**
-   * graphify v2: evidence refs list.
+   * engram v2: evidence refs list.
    * Shape varies across snapshots; kept as passthrough for props.
    * Some variants emit refs as string[] — strings are wrapped in { ref: s }.
    */
   refs: z
     .array(z.union([z.record(z.string(), z.unknown()), z.string().transform((s) => ({ ref: s }))]))
     .optional(),
-  /** Manual graphify extraction metadata kept nested in DB props. */
+  /** Manual engram extraction metadata kept nested in DB props. */
   properties: passthroughPropsSchema.optional(),
 });
 
-/** A single link / edge as emitted by graphify. */
-export const graphifyLinkSchema = z.preprocess(
+/** A single link / edge as emitted by engram. */
+export const engramLinkSchema = z.preprocess(
   (value) => {
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
       return value;
@@ -103,20 +103,20 @@ export const graphifyLinkSchema = z.preprocess(
     source: z.string(),
     target: z.string(),
     /**
-     * graphify v1 (old) emits `relation`; graphify v2 emits `type` on
+     * engram v1 (old) emits `relation`; engram v2 emits `type` on
      * edges. We coerce both: `relation` takes priority when present (v1),
      * otherwise `type` is used (v2). At least one of the two is required.
      * Some v2 variants use `rel` which is normalised to `relation` in the
      * preprocess above.
      */
     relation: z.string().optional(),
-    /** graphify v2: edge type field (used when `relation` is absent). */
+    /** engram v2: edge type field (used when `relation` is absent). */
     type: z.string().optional(),
     confidence: z.string().optional(),
     confidence_score: z.number().optional(),
     source_file: z.string().optional(),
     /**
-     * graphify v2: evidence refs on edges.
+     * engram v2: evidence refs on edges.
      * Some v2 variants emit refs as string[] (citation strings) instead of
      * object[]. We accept both: strings are wrapped in `{ ref: s }` for
      * uniform storage.
@@ -124,7 +124,7 @@ export const graphifyLinkSchema = z.preprocess(
     refs: z
       .array(z.union([z.record(z.string(), z.unknown()), z.string().transform((s) => ({ ref: s }))]))
       .optional(),
-    /** Manual graphify extraction metadata kept nested in DB props. */
+    /** Manual engram extraction metadata kept nested in DB props. */
     properties: passthroughPropsSchema.optional(),
   }).refine(
     (v) => v.relation !== undefined || v.type !== undefined,
@@ -133,24 +133,24 @@ export const graphifyLinkSchema = z.preprocess(
 );
 
 /**
- * The top-level graphify graph.json structure.
+ * The top-level engram graph.json structure.
  *
- * graphify may emit `edges` or `links` depending on version; we accept both.
+ * engram may emit `edges` or `links` depending on version; we accept both.
  * Extra top-level keys (graph, topology_signature, directed, multigraph) are
  * silently ignored.
  */
-export const graphifyGraphSchema = z.object({
+export const engramGraphSchema = z.object({
   municipality: z.string().optional(),
   ontology_version: z.enum(["2.0", "2.1", "2.2", "2.3"]).optional(),
   graphify_pass: z.literal("3.4").optional(),
-  nodes: z.array(graphifyNodeSchema),
-  links: z.array(graphifyLinkSchema).optional(),
-  edges: z.array(graphifyLinkSchema).optional(),
+  nodes: z.array(engramNodeSchema),
+  links: z.array(engramLinkSchema).optional(),
+  edges: z.array(engramLinkSchema).optional(),
 });
 
-export type GraphifyGraph = z.infer<typeof graphifyGraphSchema>;
-export type GraphifyNode = z.infer<typeof graphifyNodeSchema>;
-export type GraphifyLink = z.infer<typeof graphifyLinkSchema>;
+export type EngramGraph = z.infer<typeof engramGraphSchema>;
+export type EngramNode = z.infer<typeof engramNodeSchema>;
+export type EngramLink = z.infer<typeof engramLinkSchema>;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Row builders (pure — unit-testable without DB)
@@ -175,8 +175,8 @@ export interface EdgeRow {
   props: Record<string, unknown>;
 }
 
-/** Build a DB-shaped node row from a graphify node. */
-export function buildNodeRow(node: GraphifyNode, citySlug?: string | null): NodeRow {
+/** Build a DB-shaped node row from a engram node. */
+export function buildNodeRow(node: EngramNode, citySlug?: string | null): NodeRow {
   const { id, label, file_type, type: nodeType, source_file, community, community_name, status, description, refs, properties } = node;
   // v1: file_type; v2: type; fallback: "concept"
   const type = file_type ?? nodeType ?? "concept";
@@ -215,8 +215,8 @@ export function buildNodeRow(node: GraphifyNode, citySlug?: string | null): Node
   };
 }
 
-/** Build a DB-shaped edge row from a graphify link. */
-export function buildEdgeRow(link: GraphifyLink): EdgeRow {
+/** Build a DB-shaped edge row from a engram link. */
+export function buildEdgeRow(link: EngramLink): EdgeRow {
   // v1 emits `relation`; v2 emits `type` for the edge kind. Non-null assert is
   // safe here because the Zod refine above guarantees at least one is present.
   const kind = link.relation ?? link.type!;
@@ -271,7 +271,7 @@ const RAISES_SIGNAL_KIND = "raises_signal";
 const EVENT_SOURCE_KINDS = new Set(["derived_from", "supports"]);
 
 /** The edge kind (v1 `relation` wins, else v2 `type`), mirroring buildEdgeRow. */
-function edgeKind(l: GraphifyLink): string | undefined {
+function edgeKind(l: EngramLink): string | undefined {
   return l.relation ?? l.type;
 }
 
@@ -344,8 +344,8 @@ export interface SourceMaterializationResult {
  */
 export function materializeSeveredSources(
   nodeRows: NodeRow[],
-  links: GraphifyLink[],
-  _rawNodes: GraphifyNode[],
+  links: EngramLink[],
+  _rawNodes: EngramNode[],
 ): SourceMaterializationResult {
   // Each node's own source locator (from its derived_from/supports edges) + the
   // signal→raising-event map (raises_signal edges).
@@ -549,10 +549,10 @@ function firstNonEmptyString(
 /**
  * Une ref « provisional » est un lien posé AUTOMATIQUEMENT par le filet Radar
  * (`provisional: true` et/ou `linkSource: "radar-auto-link"`). Elle ne constitue
- * PAS une preuve graphify vérifiée : on l'exclut du calcul anti-régression
+ * PAS une preuve engram vérifiée : on l'exclut du calcul anti-régression
  * (cf. `countCompleteSignals(..., { ignoreProvisional: true })`) afin qu'un lien
  * provisional n'élève jamais le seuil de complétude et donc ne bloque jamais une
- * reprojection graphify légitime. En revanche, hors anti-régression, un
+ * reprojection engram légitime. En revanche, hors anti-régression, un
  * provisional avec citation+rawRef compte bien comme « complet » (il rend la
  * preuve affichable au client).
  */
@@ -586,7 +586,7 @@ export function isCompleteSignalProps(
       const r = item as Record<string, unknown>;
       // Anti-régression : une ref provisional (filet Radar) ne compte pas comme
       // preuve « dure » — sinon elle élèverait le seuil et bloquerait une
-      // reprojection graphify ultérieure sans rawRef.
+      // reprojection engram ultérieure sans rawRef.
       if (ignoreProvisional && isProvisionalRef(r)) continue;
       if (firstNonEmptyString(r, REF_CITATION_KEYS) && firstNonEmptyString(r, REF_RAWREF_KEYS)) {
         return true;
@@ -607,7 +607,7 @@ export function isCompleteSignalProps(
  *
  * Avec `{ ignoreProvisional: true }` (calcul anti-régression du gate), les liens
  * provisional du filet Radar sont exclus : ils n'élèvent pas le seuil et ne
- * peuvent donc jamais faire aborter une reprojection graphify légitime.
+ * peuvent donc jamais faire aborter une reprojection engram légitime.
  */
 export function countCompleteSignals(
   nodeRows: ReadonlyArray<{ type: string; props: Record<string, unknown> }>,
@@ -640,7 +640,7 @@ function businessProperties(props: Record<string, unknown>): Record<string, unkn
 }
 
 /**
- * The classified fields Graphify 3.4 phase A writes. ONLY these keys get the
+ * The classified fields Engram 3.4 phase A writes. ONLY these keys get the
  * degradation check below.
  *
  * The check must not be universal. `autre` and `""` are legitimate DOMAIN
@@ -858,13 +858,13 @@ export interface CityProjection {
 }
 
 /**
- * Turn a graphify `latest.json` into the rows a projection of `citySlug` writes:
+ * Turn a engram `latest.json` into the rows a projection of `citySlug` writes:
  * schema parse, node/edge row builders, duplicate collapse and the severed-source
  * materialization. Pure, shared by the projection (`upsertGraphAtomic`) and the
  * city-key repair, so a repair preview simulates exactly what the projection does.
  */
 export function prepareCityProjection(citySlug: string, graphJson: unknown): CityProjection {
-  const parsed = graphifyGraphSchema.parse(graphJson);
+  const parsed = engramGraphSchema.parse(graphJson);
   const links = [...(parsed.links ?? []), ...(parsed.edges ?? [])];
   const nodeRows = mergeNodeRows(parsed.nodes.map((n) => buildNodeRow(n, citySlug)));
   const edgeRows = mergeEdgeRows(links.map(buildEdgeRow));
@@ -1015,7 +1015,7 @@ export interface UpsertResult {
 }
 
 /**
- * Ingest a city-scoped graphify graph.json into Postgres (idempotent).
+ * Ingest a city-scoped engram graph.json into Postgres (idempotent).
  *
  * Nodes are upserted by `(city_slug, id)`, edges by `(city_slug, src_id, dst_id,
  * kind)` (GH #812: ids are unique inside one city only). One transaction under
@@ -1024,14 +1024,14 @@ export interface UpsertResult {
  *
  * @param db       Drizzle database handle
  * @param citySlug City whose graph this is (every node and edge is written under it)
- * @param graphJson Raw parsed object (validated via graphifyGraphSchema)
+ * @param graphJson Raw parsed object (validated via engramGraphSchema)
  */
 export async function upsertGraph(
   db: Database,
   citySlug: string,
   graphJson: unknown,
 ): Promise<UpsertResult> {
-  const parsed = graphifyGraphSchema.parse(graphJson);
+  const parsed = engramGraphSchema.parse(graphJson);
   const links = [...(parsed.links ?? []), ...(parsed.edges ?? [])];
 
   const nodeRows = mergeNodeRows(parsed.nodes.map((n) => buildNodeRow(n, citySlug)));
@@ -1440,7 +1440,7 @@ export async function projectCityInTransaction(
  *
  * @param db       Drizzle database handle
  * @param citySlug City whose graph this is
- * @param graphJson Objet brut (validé via graphifyGraphSchema)
+ * @param graphJson Objet brut (validé via engramGraphSchema)
  */
 export async function upsertGraphAtomic(
   db: Database,
@@ -1463,7 +1463,7 @@ export async function upsertGraphAtomic(
   const projection = prepareCityProjection(citySlug, graphJson);
   // §521-ét observability (gates b/c/d): emit the denominators + closed-enumeration shrinkage
   // counter UNCONDITIONALLY (even at zero) so "ran, 0 to do" ≠ "step never ran"; a high
-  // `materialized` rate signals a graphify producer gap to fix upstream.
+  // `materialized` rate signals a engram producer gap to fix upstream.
   const severedSource = projection.severedSource;
   console.info(
     `[graph-store] severed-source materialization ${citySlug}: ` +

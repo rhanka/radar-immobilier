@@ -11,21 +11,21 @@ import {
   writeCanonicalCityGraph,
 } from "./canonical-graph-writer.js";
 import {
-  type GraphifyGraph,
-  type GraphifyLink,
-  type GraphifyNode,
+  type EngramGraph,
+  type EngramLink,
+  type EngramNode,
   type Subgraph,
 } from "./graph-store.js";
 import {
-  GRAPHIFY34_ONTOLOGY_VERSION,
-  GRAPHIFY34_PASS,
-  type Graphify34Snapshot,
-} from "./graphify-34-enrichment.js";
+  ENGRAM34_ONTOLOGY_VERSION,
+  ENGRAM34_PASS,
+  type Engram34Snapshot,
+} from "./engram-34-enrichment.js";
 
-export interface Graphify34Manifest {
+export interface Engram34Manifest {
   municipality: string;
-  graphify_pass: typeof GRAPHIFY34_PASS;
-  ontology_version: typeof GRAPHIFY34_ONTOLOGY_VERSION;
+  graphify_pass: typeof ENGRAM34_PASS;
+  ontology_version: typeof ENGRAM34_ONTOLOGY_VERSION;
   snapshot_key: string;
   snapshot_mode: "complete-city";
   source: "graph_nodes";
@@ -34,12 +34,12 @@ export interface Graphify34Manifest {
 }
 
 /** The store surface phase A needs: the guarded canonical writer's, unchanged. */
-export type Graphify34SnapshotStore = CanonicalGraphStore;
+export type Engram34SnapshotStore = CanonicalGraphStore;
 
-export interface Graphify34SnapshotTarget {
+export interface Engram34SnapshotTarget {
   municipality: string;
-  snapshot: Graphify34Snapshot;
-  manifest: Graphify34Manifest;
+  snapshot: Engram34Snapshot;
+  manifest: Engram34Manifest;
   /**
    * Version of `graph/<city>/latest.json` observed when this city's SOURCE was
    * read from Postgres — captured by the producer, before `subgraphForCity`.
@@ -55,21 +55,21 @@ export interface Graphify34SnapshotTarget {
 }
 
 /** Written once, before the first canonical byte, so a run can be resumed. */
-export interface Graphify34ApplyPlan {
+export interface Engram34ApplyPlan {
   backup_id: string;
   created_at: string;
   cities: string[];
 }
 
 /** Written after a city is fully applied (canonical + manifest + projection). */
-export interface Graphify34AppliedMarker {
+export interface Engram34AppliedMarker {
   city: string;
   applied_at: string;
   snapshot_sha256: string;
   backup_prefix: string;
 }
 
-export interface Graphify34ApplyReport {
+export interface Engram34ApplyReport {
   backup_id: string;
   archives: CanonicalArchiveReceipt[];
   applied: string[];
@@ -95,7 +95,7 @@ function sortedRecord(properties: Record<string, unknown>): Record<string, unkno
   );
 }
 
-function nodeFromDb(row: Subgraph["nodes"][number]): GraphifyNode {
+function nodeFromDb(row: Subgraph["nodes"][number]): EngramNode {
   const stored = record(row.props);
   const properties = record(stored.properties);
   return {
@@ -111,12 +111,12 @@ function nodeFromDb(row: Subgraph["nodes"][number]): GraphifyNode {
     ...(stringValue(stored.description) !== null
       ? { description: stringValue(stored.description)! }
       : {}),
-    ...(Array.isArray(stored.refs) ? { refs: stored.refs as GraphifyNode["refs"] } : {}),
+    ...(Array.isArray(stored.refs) ? { refs: stored.refs as EngramNode["refs"] } : {}),
     properties: sortedRecord(properties),
   };
 }
 
-function edgeFromDb(row: Subgraph["edges"][number]): GraphifyLink {
+function edgeFromDb(row: Subgraph["edges"][number]): EngramLink {
   const stored = record(row.props);
   return {
     source: row.srcId,
@@ -127,13 +127,13 @@ function edgeFromDb(row: Subgraph["edges"][number]): GraphifyLink {
       ? { confidence_score: stored.confidence_score }
       : {}),
     ...(typeof stored.source_file === "string" ? { source_file: stored.source_file } : {}),
-    ...(Array.isArray(stored.refs) ? { refs: stored.refs as GraphifyLink["refs"] } : {}),
+    ...(Array.isArray(stored.refs) ? { refs: stored.refs as EngramLink["refs"] } : {}),
     properties: sortedRecord(record(stored.properties)),
   };
 }
 
 /** Build the complete city snapshot from the existing graph projection. */
-export function snapshotFromExistingCity(subgraph: Subgraph): GraphifyGraph {
+export function snapshotFromExistingCity(subgraph: Subgraph): EngramGraph {
   return {
     nodes: subgraph.nodes.map(nodeFromDb).sort((left, right) => left.id.localeCompare(right.id)),
     edges: subgraph.edges
@@ -146,14 +146,14 @@ export function snapshotFromExistingCity(subgraph: Subgraph): GraphifyGraph {
   };
 }
 
-export function buildGraphify34Manifest(
+export function buildEngram34Manifest(
   municipality: string,
-  snapshot: Graphify34Snapshot,
-): Graphify34Manifest {
+  snapshot: Engram34Snapshot,
+): Engram34Manifest {
   return {
     municipality,
-    graphify_pass: GRAPHIFY34_PASS,
-    ontology_version: GRAPHIFY34_ONTOLOGY_VERSION,
+    graphify_pass: ENGRAM34_PASS,
+    ontology_version: ENGRAM34_ONTOLOGY_VERSION,
     snapshot_key: `graph/${municipality}/latest.json`,
     snapshot_mode: "complete-city",
     source: "graph_nodes",
@@ -177,7 +177,7 @@ export function appliedMarkerKey(backupId: string, municipality: string): string
  * stopped, and this error names the one city that may be half-written along
  * with the archive prefix to restore it from.
  */
-export class Graphify34ApplyInterrupted extends Error {
+export class Engram34ApplyInterrupted extends Error {
   readonly backupId: string;
   readonly applied: string[];
   readonly interruptedCity: string | null;
@@ -199,7 +199,7 @@ export class Graphify34ApplyInterrupted extends Error {
         `${params.restoreFrom} back over graph/${params.interruptedCity}/ ` +
         "(only needed for a stage at or after canonical-write)";
     super(
-      `graphify-3.4 apply interrupted (backup ${params.backupId}): ${String(params.cause)}\n` +
+      `engram-3.4 apply interrupted (backup ${params.backupId}): ${String(params.cause)}\n` +
         `  fully applied : ${params.applied.join(", ") || "none"}\n` +
         `  interrupted   : ${restore}\n` +
         `  not started   : ${params.remaining.join(", ") || "none"}\n` +
@@ -207,7 +207,7 @@ export class Graphify34ApplyInterrupted extends Error {
         `${[...(params.interruptedCity ? [params.interruptedCity] : []), ...params.remaining].join(" ")}`,
       { cause: params.cause },
     );
-    this.name = "Graphify34ApplyInterrupted";
+    this.name = "Engram34ApplyInterrupted";
     this.backupId = params.backupId;
     this.applied = params.applied;
     this.interruptedCity = params.interruptedCity;
@@ -217,13 +217,13 @@ export class Graphify34ApplyInterrupted extends Error {
 }
 
 async function readAppliedMarker(
-  store: Graphify34SnapshotStore,
+  store: Engram34SnapshotStore,
   backupId: string,
   municipality: string,
-): Promise<Graphify34AppliedMarker | null> {
+): Promise<Engram34AppliedMarker | null> {
   const key = appliedMarkerKey(backupId, municipality);
   if ((await store.head(key)) === null) return null;
-  return JSON.parse(decoder.decode(await store.get(key))) as Graphify34AppliedMarker;
+  return JSON.parse(decoder.decode(await store.get(key))) as Engram34AppliedMarker;
 }
 
 /**
@@ -244,13 +244,13 @@ async function readAppliedMarker(
  * archive after verifying it object by object, and skips the cities already
  * marked applied.
  */
-export async function applyGraphify34Snapshots(
-  store: Graphify34SnapshotStore,
-  targets: readonly Graphify34SnapshotTarget[],
+export async function applyEngram34Snapshots(
+  store: Engram34SnapshotStore,
+  targets: readonly Engram34SnapshotTarget[],
   backupId: string,
-  project: (target: Graphify34SnapshotTarget) => Promise<void>,
+  project: (target: Engram34SnapshotTarget) => Promise<void>,
   options: { resume?: boolean; now?: () => Date } = {},
-): Promise<Graphify34ApplyReport> {
+): Promise<Engram34ApplyReport> {
   const now = options.now ?? (() => new Date());
   const planKey = applyPlanKey(backupId);
   const planExists = (await store.head(planKey)) !== null;
@@ -291,7 +291,7 @@ export async function applyGraphify34Snapshots(
   }
 
   if (!planExists) {
-    const plan: Graphify34ApplyPlan = {
+    const plan: Engram34ApplyPlan = {
       backup_id: backupId,
       created_at: now().toISOString(),
       cities: targets.map((target) => target.municipality),
@@ -333,7 +333,7 @@ export async function applyGraphify34Snapshots(
       stage = "projection";
       await project(target);
       stage = "applied-marker";
-      const marker: Graphify34AppliedMarker = {
+      const marker: Engram34AppliedMarker = {
         city: target.municipality,
         applied_at: now().toISOString(),
         snapshot_sha256: createHash("sha256").update(body).digest("hex"),
@@ -346,7 +346,7 @@ export async function applyGraphify34Snapshots(
       );
       applied.push(target.municipality);
     } catch (cause) {
-      throw new Graphify34ApplyInterrupted({
+      throw new Engram34ApplyInterrupted({
         backupId,
         applied,
         interruptedCity: target.municipality,

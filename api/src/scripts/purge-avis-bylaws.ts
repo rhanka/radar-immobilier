@@ -52,7 +52,7 @@ import {
   type CanonicalReadAnchor,
 } from "../services/graph/canonical-graph-writer.js";
 import { subgraphForCity, upsertGraphAtomic } from "../services/graph/graph-store.js";
-import { snapshotFromExistingCity } from "../services/graph/graphify-34-snapshot.js";
+import { snapshotFromExistingCity } from "../services/graph/engram-34-snapshot.js";
 
 // ── Helpers PURS (extraction props / n° A1-safe / etape) ──────────────────────
 
@@ -268,7 +268,7 @@ const DEFAULT_ORACLE_PATH = resolve(
  *    régresserait les survivants. On lit la vérité enrichie (PG), on purge, on
  *    ré-écrit latest.json depuis PG-minus-Bylaw (drift soigné) ; le reproject
  *    PG-vs-PG-minus-Bylaw est lossless (survivants identiques) + #551 exempte le
- *    Bylaw retiré. Mirroite le round-trip graphify-34 phase A.
+ *    Bylaw retiré. Mirroite le round-trip engram-34 phase A.
  *
  * ⚠ En `--heal`, le CONTENU vient de PG mais l'`readAnchor` est capturé sur le
  * latest.json COURANT (`captureCanonicalReadAnchor`) : il protège l'écriture S3

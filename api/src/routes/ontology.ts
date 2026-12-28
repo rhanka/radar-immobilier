@@ -39,7 +39,7 @@ export const WRITE_TOKEN_HEADER = "x-radar-write-token";
 
 /**
  * Read-only ontology project-state API (EXPLOITATION output → reconciliation
- * studio). Serves the per-city graphify project state persisted by the
+ * studio). Serves the per-city engram project state persisted by the
  * exploitation service (D1): canonical entities, reconciliation candidates, and
  * raw mentions — the exact data a reconciliation screen renders. Mutation
  * (accept/reject patches) is deferred to the studio's write-guarded core.
@@ -253,7 +253,7 @@ export function ontologyRoute(deps: OntologyDeps): Hono {
 
   /**
    * POST /api/ontology/:city/patch — the WRITE-CORE mutation (token-gated). Body
-   * is ONE `graphify_ontology_patch_v1` op (accept_match / reject_match /
+   * is ONE `engram_ontology_patch_v1` op (accept_match / reject_match /
    * set_status). The op is persisted to the city's append-only patch log and
    * re-applied, returning the updated read-model `{ entities, candidates }`.
    *

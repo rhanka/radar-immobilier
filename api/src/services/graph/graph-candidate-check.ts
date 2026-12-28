@@ -64,7 +64,7 @@ export interface CandidatePreflightResult {
  * would abort — read-only, no DB write. Mirrors the guard's two gates exactly by
  * reusing its exported functions.
  *
- * Throws (like upsertGraphAtomic) if the candidate fails `graphifyGraphSchema`:
+ * Throws (like upsertGraphAtomic) if the candidate fails `engramGraphSchema`:
  * a structurally invalid candidate would fail projection with an ERROR, not an
  * abort — the caller distinguishes the two.
  *

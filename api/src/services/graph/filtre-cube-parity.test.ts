@@ -16,7 +16,7 @@ import { BPRIME_RECETTE_ROWS } from "./bprime-recette.fixture.js";
 import { computeVivierV2, type VivierSignalInput } from "./vivier-v2.js";
 
 const goldenRows = JSON.parse(readFileSync(fileURLToPath(new URL(
-  "../../../tests/fixtures/graphify/legacy-filter-a/rows.json", import.meta.url)), "utf8")) as GraphSignalProjectionRow[];
+  "../../../tests/fixtures/engram/legacy-filter-a/rows.json", import.meta.url)), "utf8")) as GraphSignalProjectionRow[];
 
 const refs = [{ publishedAt: "2026-09-29" }];
 const base = {

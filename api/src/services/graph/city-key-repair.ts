@@ -1,7 +1,7 @@
 /**
  * GH #812 — repair of the graph rows contaminated by the old `graph_nodes` key `(id)`.
  *
- * Before migration 0013 a node id was a global key while graphify ids are unique
+ * Before migration 0013 a node id was a global key while engram ids are unique
  * inside one city only, so the projection of city D overwrote the row of city C
  * holding the same id (`bylaw-242` of gore carried barkmere's evidence). After the
  * key change each city owns its id space, but the rows already contaminated stay

@@ -13,10 +13,10 @@ import {
 import type { RecueilSetAsideDocument } from "../sources/recueil.js";
 import { hydrateGraphDocumentDates, persistDocumentDate } from "../sources/document-date-metadata.js";
 import { readCanonicalCityGraph, type CanonicalReadAnchor } from "./canonical-graph-writer.js";
-import { graphifyGraphSchema, upsertGraphAtomic, type GraphifyGraph } from "./graph-store.js";
-import { enrichGraphify34Snapshot, type Graphify34Snapshot } from "./graphify-34-enrichment.js";
-import { applyGraphify34Snapshots, applyPlanKey, buildGraphify34Manifest,
-  type Graphify34SnapshotStore } from "./graphify-34-snapshot.js";
+import { engramGraphSchema, upsertGraphAtomic, type EngramGraph } from "./graph-store.js";
+import { enrichEngram34Snapshot, type Engram34Snapshot } from "./engram-34-enrichment.js";
+import { applyEngram34Snapshots, applyPlanKey, buildEngram34Manifest,
+  type Engram34SnapshotStore } from "./engram-34-snapshot.js";
 import { materializeRefreshCorpus, refreshCorpusInputHash, type RefreshCorpus,
   type RefreshCorpusDocument } from "./refresh-corpus.js";
 import { coverRefreshDocument, failRefreshDocument, planRefreshCoverage, readRefreshCoverage,
@@ -240,7 +240,7 @@ export async function writeRefreshPdfManifest(
 export interface RunPvRefreshOptions {
   readonly cycleId?: string;
   readonly citySlug: string;
-  readonly store: Graphify34SnapshotStore & ObjectStore;
+  readonly store: Engram34SnapshotStore & ObjectStore;
   readonly db: Database;
   readonly profileContext: RefreshProfileContext;
   readonly textClient?: TextJsonGenerationClient;
@@ -312,14 +312,14 @@ function requireRunning(signal: AbortSignal | undefined, where: string): void {
 }
 
 async function publishSnapshot(options: RunPvRefreshOptions, initial: RefreshStateHandle,
-  snapshot: Graphify34Snapshot, readAnchor: CanonicalReadAnchor, now: () => Date) {
+  snapshot: Engram34Snapshot, readAnchor: CanonicalReadAnchor, now: () => Date) {
   let handle = initial;
   const snapshotHash = canonicalHash(snapshot);
   const backupId = `refresh-018-${handle.state.identityHash.slice(7)}`;
   requireRunning(options.signal, "before publication");
   const resume = await options.store.head(applyPlanKey(backupId)) !== null;
-  await applyGraphify34Snapshots(options.store, [{ municipality: options.citySlug, snapshot,
-    manifest: buildGraphify34Manifest(options.citySlug, snapshot), readAnchor }], backupId,
+  await applyEngram34Snapshots(options.store, [{ municipality: options.citySlug, snapshot,
+    manifest: buildEngram34Manifest(options.citySlug, snapshot), readAnchor }], backupId,
   async (target) => {
     handle = await completeStage(options.store, handle, "published", snapshotHash, now);
     const failProjection = async (reason: string, message: string): Promise<never> => {
@@ -387,7 +387,7 @@ export async function runPvRefresh(options: RunPvRefreshOptions) {
   if (!read) throw coded(`Missing canonical baseline for ${options.citySlug}`, "REFRESH_NO_BASELINE");
   const readAnchor = read.anchor;
   const baselineJson: unknown = JSON.parse(new TextDecoder().decode(read.body));
-  const baseline = graphifyGraphSchema.parse(baselineJson);
+  const baseline = engramGraphSchema.parse(baselineJson);
   const baselineHash = canonicalHash(baseline);
 
   const { candidates } = await acquireRefreshPdfCandidates({ citySlug: options.citySlug,
@@ -516,7 +516,7 @@ export async function runPvRefresh(options: RunPvRefreshOptions) {
   const manifestKey = await writeRefreshPdfManifest(options.store, selected);
   stage = "corpus";
   if (prior) {
-    const resumed = baselineJson as Graphify34Snapshot;
+    const resumed = baselineJson as Engram34Snapshot;
     if (canonicalHash(resumed) !== baselineHash) throw new Error("Published refresh state no longer matches canonical bytes");
     return { ...await publishSnapshot({ ...options, cycleId }, prior, resumed, readAnchor, now), cycleId,
       inputHash: selected.inputHash, documentSha: selected.sha, candidates: candidates.length,
@@ -617,7 +617,7 @@ export async function runPvRefresh(options: RunPvRefreshOptions) {
     excludedNodeIds: new Set(options.excludedNodeIds ?? []) });
   handle = await writeRefreshCandidate(options.store, handle, candidate);
   handle = await completeStage(options.store, handle, "candidate", canonicalHash(candidate), now);
-  const { snapshot } = enrichGraphify34Snapshot(candidate, options.citySlug);
+  const { snapshot } = enrichEngram34Snapshot(candidate, options.citySlug);
   const snapshotHash = canonicalHash(snapshot);
   handle = await completeStage(options.store, handle, "enriched", snapshotHash, now);
   return { ...await publishSnapshot({ ...options, cycleId }, handle, snapshot, readAnchor, now),
@@ -638,7 +638,7 @@ function sourceDocSha(properties: unknown): string | undefined {
  * signal call names the same native Source node instead of minting a second one.
  * The chunk set and the run input identity are unchanged.
  */
-export function bindDocumentSourceIds(corpus: RefreshCorpus, baseline: GraphifyGraph): RefreshCorpus {
+export function bindDocumentSourceIds(corpus: RefreshCorpus, baseline: EngramGraph): RefreshCorpus {
   const sourceIds = new Map<string, string>();
   for (const node of baseline.nodes) {
     const sha = (node.type ?? node.file_type) === "Source" ? sourceDocSha(node.properties) : undefined;

@@ -759,7 +759,7 @@ describe("refresh profile extraction", () => {
     await reject((value) => { const citation = value.nodes[0]!.citations![0]!;
       delete (citation as { excerpt?: string }).excerpt; citation.quote = oracle.excerpt; }, "ungrounded PDF excerpt");
     await reject((value) => { delete (value.nodes[0]! as { source_file?: string }).source_file; },
-      "Invalid Graphify extraction");
+      "Invalid Engram extraction");
   });
 
   it("should reject non-completed output and unsupported empty scanned chunks", async () => {

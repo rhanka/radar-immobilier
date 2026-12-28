@@ -228,7 +228,7 @@ export async function rebuildFromS3(
 //     which the worker does NOT yet write (SPEC §5 [worker parse], §8 step 3).
 //   - graph_nodes / graph_edges: require `graph/{city}/latest.json` +
 //     `graph/.../graph.json.gz` which the worker does NOT yet write (SPEC §5
-//     [worker graphify]). The idempotent upsert already exists in
+//     [worker engram]). The idempotent upsert already exists in
 //     `services/graph/graph-store.ts#upsertGraph`; once `latest.json` is written,
 //     this replay LISTs `graph/*/latest.json`, GETs the pointed graph.json.gz and
 //     calls `upsertGraph` — the projection target is already in place.

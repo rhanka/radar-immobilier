@@ -6,7 +6,7 @@ import { aggregateGraphSignalProjectionRows, type GraphSignalProjectionRow } fro
 import { BPRIME_RECETTE_ROWS } from "../graph/bprime-recette.fixture.js";
 import { discardedSignalKey } from "../graph/discarded-signals.js";
 
-const golden = JSON.parse(readFileSync(new URL("../../../tests/fixtures/graphify/legacy-filter-a/rows.json", import.meta.url), "utf8")) as GraphSignalProjectionRow[];
+const golden = JSON.parse(readFileSync(new URL("../../../tests/fixtures/engram/legacy-filter-a/rows.json", import.meta.url), "utf8")) as GraphSignalProjectionRow[];
 const rows = [...BPRIME_RECETTE_ROWS, ...golden];
 
 describe("metadata-v2 canonical filter", () => {

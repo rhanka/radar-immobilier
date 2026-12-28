@@ -188,7 +188,7 @@ describe("runCiblagePlan (executor over fixture adapters — REAL entities)", ()
     // The project state evidences BOTH raw sources (role XML + avis HTML).
     expect(state.rawRefs.length).toBeGreaterThanOrEqual(2);
 
-    // Cross-source candidate report on the accumulated REAL corpus: graphify's
+    // Cross-source candidate report on the accumulated REAL corpus: engram's
     // entity_match now sees both sources together. Honest count (may be 0 if the
     // committed fixtures share no same-type normalized identifier).
     console.log(

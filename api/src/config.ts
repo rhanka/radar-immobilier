@@ -57,7 +57,7 @@ const envSchema = z.object({
     .default("info"),
 
   /**
-   * Graph object store — OVH bucket that holds graphify `graph/{city}/latest.json`
+   * Graph object store — OVH bucket that holds engram `graph/{city}/latest.json`
    * outputs (`radar-immobilier-docs` in prod). Falls back to the SCRAPE_S3_*
    * values when absent; those in turn fall back to S3_* (MinIO locally).
    * In production, point these at the same bucket as SCRAPE_S3_* (both targets

@@ -1,5 +1,5 @@
 /**
- * Graphify 3.4 — canonical InputSet CONTRACT (foundation lot).
+ * Engram 3.4 — canonical InputSet CONTRACT (foundation lot).
  *
  * This module freezes the SHAPE and VALIDATION of the immutable, canonical
  * per-city InputSet described in:

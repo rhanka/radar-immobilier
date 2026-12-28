@@ -7,7 +7,7 @@
  * Dérivation MÉCANIQUE (zéro invention) : le `docSha` du signal pointe déjà vers
  * le PDF exact. On peuple `rawRef` UNIQUEMENT quand `store.head(<clé>)` confirme
  * que le fichier existe réellement. Le lien est marqué `provisional: true` +
- * `linkSource: "radar-auto-link"` pour le distinguer d'un rawRef graphify
+ * `linkSource: "radar-auto-link"` pour le distinguer d'un rawRef engram
  * vérifié — qu'un vrai rawRef non-provisional écrasera à la prochaine
  * reprojection (comportement voulu).
  *
@@ -25,7 +25,7 @@
  * via `writeCanonicalCityGraph`, qui refuse si l'objet a bougé DEPUIS CETTE
  * LECTURE — pas seulement depuis l'archive. L'écart compte : entre la lecture
  * et l'archive, ce script fait un HEAD S3 par nœud Signal, soit des minutes. Un
- * run concurrent (phase A Graphify 3.4, gate v2.3) publié dans cet intervalle
+ * run concurrent (phase A Engram 3.4, gate v2.3) publié dans cet intervalle
  * serait correctement archivé, l'ETag concorderait, et sa version serait quand
  * même écrasée par un corps dérivé d'une lecture périmée.
  * `S3ObjectStore.put()` rejette la clé canonique, donc ce chemin n'est pas

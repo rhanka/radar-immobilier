@@ -64,7 +64,7 @@ export function loadRefreshProfileContext(options: LoadRefreshProfileContextOpti
     return { profile, registries, registryExtraction: registryRecordsToExtraction(registries, profile) };
   }
   const configPath = options.configPath ?? discoverProjectConfig(options.root).path;
-  if (!configPath) throw new Error(`No Graphify project config found under ${resolve(options.root)}`);
+  if (!configPath) throw new Error(`No Engram project config found under ${resolve(options.root)}`);
   const projectConfig = loadProjectConfig(configPath);
   const profile = loadOntologyProfile(options.profilePath ?? projectConfig.profile.resolvedPath, { projectConfig });
   const registries = loadProfileRegistries(profile);
@@ -119,7 +119,7 @@ function schemaFor(chunk: RefreshCorpusChunk, context: RefreshProfileContext): s
       + "is refused as entity_citation_excerpt_too_short." };
   return JSON.stringify({
     contract_version: REFRESH_PROFILE_CONTRACT_VERSION,
-    type: "Graphify Extraction",
+    type: "Engram Extraction",
     required: ["nodes", "edges", "input_tokens", "output_tokens"],
     ontology: { profile_id: context.profile.id, profile_version: context.profile.version,
       allowed_node_types: [...allowed], node_properties: properties, relation_signatures: relations },
@@ -390,7 +390,7 @@ function validatedExtraction(text: string, chunk: RefreshCorpusChunk, context: R
   validateDeclaredContractVersion(parsed, chunk);
   parsed = normalizeEntityCitations(parsed, chunk);
   const baseErrors = validateExtraction(parsed);
-  if (baseErrors.length > 0) throw new Error(`Invalid Graphify extraction for chunk ${chunk.id}: ${baseErrors.join("; ")}`);
+  if (baseErrors.length > 0) throw new Error(`Invalid Engram extraction for chunk ${chunk.id}: ${baseErrors.join("; ")}`);
   for (const node of (parsed as Extraction).nodes) {
     const registryId = Object.entries(context.profile.registries)
       .find(([, spec]) => spec.node_type === node.node_type)?.[0];

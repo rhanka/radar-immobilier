@@ -115,7 +115,7 @@ export function refreshErrorDiagnostic(error: unknown): Record<string, string | 
   const record = error && typeof error === "object" ? error as Record<string, unknown> : {};
   const cause = record["cause"] && typeof record["cause"] === "object"
     ? record["cause"] as Record<string, unknown> : {};
-  // A wrapper (Graphify34ApplyInterrupted) around a DrizzleQueryError keeps the
+  // A wrapper (Engram34ApplyInterrupted) around a DrizzleQueryError keeps the
   // database code two levels down: follow the chain to its last object. A cause
   // already visited ends the walk, so a cyclic chain stops on its last new link.
   let root = cause;

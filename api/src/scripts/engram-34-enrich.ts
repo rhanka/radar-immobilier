@@ -1,5 +1,5 @@
 /**
- * Graphify 3.4 Phase A producer.
+ * Engram 3.4 Phase A producer.
  *
  * The input is the existing Postgres graph projection, never raw documents.
  * The output is a complete city snapshot plus a deterministic manifest. The
@@ -14,9 +14,9 @@
  * `--resume` command to finish.
  *
  * Usage:
- *   tsx src/scripts/graphify-34-enrich.ts city-slug
- *   tsx src/scripts/graphify-34-enrich.ts --apply city-slug
- *   tsx src/scripts/graphify-34-enrich.ts --apply --backup-id=<id> --resume city-slug
+ *   tsx src/scripts/engram-34-enrich.ts city-slug
+ *   tsx src/scripts/engram-34-enrich.ts --apply city-slug
+ *   tsx src/scripts/engram-34-enrich.ts --apply --backup-id=<id> --resume city-slug
  */
 
 import { loadConfig, resolveGraphS3Config } from "../config.js";
@@ -24,13 +24,13 @@ import { createDb } from "../db/client.js";
 import { createLogger } from "../logger.js";
 import { captureCanonicalReadAnchor } from "../services/graph/canonical-graph-writer.js";
 import { subgraphForCity, upsertGraphAtomic } from "../services/graph/graph-store.js";
-import { enrichGraphify34Snapshot } from "../services/graph/graphify-34-enrichment.js";
+import { enrichEngram34Snapshot } from "../services/graph/engram-34-enrichment.js";
 import {
-  applyGraphify34Snapshots,
-  buildGraphify34Manifest,
+  applyEngram34Snapshots,
+  buildEngram34Manifest,
   snapshotFromExistingCity,
-  type Graphify34SnapshotTarget,
-} from "../services/graph/graphify-34-snapshot.js";
+  type Engram34SnapshotTarget,
+} from "../services/graph/engram-34-snapshot.js";
 import { createScrapeS3Client, S3ObjectStore } from "../storage/s3-object-store.js";
 
 async function main(): Promise<void> {
@@ -40,7 +40,7 @@ async function main(): Promise<void> {
   const backupIdArg = args.find((arg) => arg.startsWith("--backup-id="))?.slice("--backup-id=".length);
   const cities = args.filter((arg) => !arg.startsWith("--"));
   if (cities.length === 0) {
-    throw new Error("graphify-34-enrich requires at least one city slug");
+    throw new Error("engram-34-enrich requires at least one city slug");
   }
   if (resume && !backupIdArg) {
     throw new Error("--resume requires --backup-id=<id> of the interrupted run");
@@ -56,7 +56,7 @@ async function main(): Promise<void> {
   );
 
   try {
-    const targets: Graphify34SnapshotTarget[] = [];
+    const targets: Engram34SnapshotTarget[] = [];
     for (const city of cities) {
       // Anchor the protected window to the READ, not to the archive taken
       // later: the snapshot below is derived from Postgres, and every minute
@@ -70,10 +70,10 @@ async function main(): Promise<void> {
       }
 
       const base = snapshotFromExistingCity(existing);
-      const { snapshot, stats } = enrichGraphify34Snapshot(base, city);
-      const manifest = buildGraphify34Manifest(city, snapshot);
+      const { snapshot, stats } = enrichEngram34Snapshot(base, city);
+      const manifest = buildEngram34Manifest(city, snapshot);
       const summary = { city, apply, stats, manifest, readAnchor };
-      logger.info(summary, "graphify-34-enrich: complete-city snapshot prepared");
+      logger.info(summary, "engram-34-enrich: complete-city snapshot prepared");
       targets.push({ municipality: city, snapshot, manifest, readAnchor });
     }
     if (!apply) return;
@@ -82,9 +82,9 @@ async function main(): Promise<void> {
       ?? new Date().toISOString().replaceAll(":", "-").replace(".", "-");
     logger.info(
       { backupId, resume, cities: targets.map((target) => target.municipality) },
-      "graphify-34-enrich: starting required pre-apply S3 backup",
+      "engram-34-enrich: starting required pre-apply S3 backup",
     );
-    const report = await applyGraphify34Snapshots(
+    const report = await applyEngram34Snapshots(
       store,
       targets,
       backupId,
@@ -101,7 +101,7 @@ async function main(): Promise<void> {
             nodeCount: result.nodeCount,
             edgeCount: result.edgeCount,
           },
-          "graphify-34-enrich: snapshot projected",
+          "engram-34-enrich: snapshot projected",
         );
       },
       { resume },
@@ -118,7 +118,7 @@ async function main(): Promise<void> {
           digest: archive.digest,
         })),
       },
-      "graphify-34-enrich: apply complete",
+      "engram-34-enrich: apply complete",
     );
   } finally {
     await pool.end();

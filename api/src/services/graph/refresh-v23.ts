@@ -5,21 +5,21 @@ import {
   type RefreshCorpusDocument,
 } from "./refresh-corpus.js";
 import {
-  graphifyGraphSchema,
-  type GraphifyGraph,
-  type GraphifyLink,
-  type GraphifyNode,
+  engramGraphSchema,
+  type EngramGraph,
+  type EngramLink,
+  type EngramNode,
 } from "./graph-store.js";
 
 export interface RefreshV23Options {
   readonly municipality: string;
   readonly generatedAt: string;
   readonly documents: readonly RefreshCorpusDocument[];
-  readonly baseline: GraphifyGraph;
+  readonly baseline: EngramGraph;
   readonly excludedNodeIds?: ReadonlySet<string>;
 }
 
-export interface RefreshV23Graph extends GraphifyGraph {
+export interface RefreshV23Graph extends EngramGraph {
   readonly municipality: string;
   readonly generated_at: string;
   readonly ontology_version: "2.3";
@@ -101,7 +101,7 @@ function mapNode(
   node: Extraction["nodes"][number],
   evidence: ReadonlyMap<string, Record<string, unknown>>,
   documents: readonly RefreshCorpusDocument[],
-): GraphifyNode {
+): EngramNode {
   const values = record(node);
   const nodeType = node.node_type ?? values["type"] ?? node.file_type;
   if (typeof nodeType !== "string" || !nodeType) throw new Error(`Missing node type for ${node.id}`);
@@ -121,7 +121,7 @@ function mapEdge(
   edge: Extraction["edges"][number],
   evidence: ReadonlyMap<string, Record<string, unknown>>,
   documents: readonly RefreshCorpusDocument[],
-): GraphifyLink {
+): EngramLink {
   const refs = refsFor(edge.citations, edge.evidence_refs, evidence, documents);
   return {
     source: edge.source,
@@ -136,13 +136,13 @@ export function extractionToV23Graph(extraction: Extraction, options: RefreshV23
   const excluded = options.excludedNodeIds ?? new Set<string>();
   const evidence = new Map((extraction.evidence ?? []).filter((item) => item.id)
     .map((item) => [item.id, record(item)]));
-  const nodes = new Map<string, GraphifyNode>();
+  const nodes = new Map<string, EngramNode>();
   for (const node of options.baseline.nodes) if (!excluded.has(node.id)) nodes.set(node.id, node);
   for (const node of extraction.nodes.map((item) => mapNode(item, evidence, options.documents))) {
     if (!excluded.has(node.id) && !nodes.has(node.id)) nodes.set(node.id, node);
   }
-  const edgeKey = (edge: GraphifyLink) => `${edge.source}\0${edge.target}\0${edge.relation ?? edge.type ?? ""}`;
-  const edges = new Map<string, GraphifyLink>();
+  const edgeKey = (edge: EngramLink) => `${edge.source}\0${edge.target}\0${edge.relation ?? edge.type ?? ""}`;
+  const edges = new Map<string, EngramLink>();
   const baselineEdges = options.baseline.edges ?? options.baseline.links ?? [];
   for (const edge of baselineEdges) {
     if (!excluded.has(edge.source) && !excluded.has(edge.target)) edges.set(edgeKey(edge), edge);
@@ -158,6 +158,6 @@ export function extractionToV23Graph(extraction: Extraction, options: RefreshV23
     nodes: [...nodes.values()].sort((a, b) => a.id.localeCompare(b.id)),
     edges: [...edges.values()].sort((a, b) => edgeKey(a).localeCompare(edgeKey(b))),
   };
-  graphifyGraphSchema.parse(candidate);
+  engramGraphSchema.parse(candidate);
   return candidate;
 }

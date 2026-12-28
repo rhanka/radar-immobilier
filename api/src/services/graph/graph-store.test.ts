@@ -18,7 +18,7 @@ import {
   buildEdgeRow,
   materializeSeveredSources,
   mergeEdgeRows,
-  graphifyGraphSchema,
+  engramGraphSchema,
   upsertGraph,
   upsertGraphAtomic,
   findMissingBusinessProperties,
@@ -44,8 +44,8 @@ import {
   isResidentielPertinent,
   ETAPE_ORDER,
   ETAPES_PRECOCES,
-  type GraphifyNode,
-  type GraphifyLink,
+  type EngramNode,
+  type EngramLink,
 } from "./graph-store.js";
 import {
   SUTTON_A_IDS,
@@ -94,8 +94,8 @@ const FIXTURE_GRAPH = {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("buildNodeRow", () => {
-  it("maps graphify node to DB row", () => {
-    const node: GraphifyNode = {
+  it("maps engram node to DB row", () => {
+    const node: EngramNode = {
       id: "zone_a",
       label: "Zone A",
       file_type: "concept",
@@ -112,7 +112,7 @@ describe("buildNodeRow", () => {
   });
 
   it("defaults type to 'concept' when file_type is absent", () => {
-    const node: GraphifyNode = { id: "x", label: "X" };
+    const node: EngramNode = { id: "x", label: "X" };
     const row = buildNodeRow(node, null);
     expect(row.type).toBe("concept");
     expect(row.citySlug).toBeNull();
@@ -124,19 +124,19 @@ describe("buildNodeRow", () => {
   const props = (row: ReturnType<typeof buildNodeRow>) =>
     ((row.props as Record<string, unknown>).properties ?? {}) as Record<string, unknown>;
   it("LOT 1 serving — a lifecycle node with etape adoption/entree_vigueur → regulatoryStatus=firm", () => {
-    expect(props(buildNodeRow({ id: "b1", label: "R", type: "Bylaw", properties: { etape: "adoption" } } as GraphifyNode, "x")).regulatoryStatus).toBe("firm");
-    expect(props(buildNodeRow({ id: "b2", label: "R", type: "Bylaw", properties: { etape: "entree_vigueur" } } as GraphifyNode, "x")).regulatoryStatus).toBe("firm");
+    expect(props(buildNodeRow({ id: "b1", label: "R", type: "Bylaw", properties: { etape: "adoption" } } as EngramNode, "x")).regulatoryStatus).toBe("firm");
+    expect(props(buildNodeRow({ id: "b2", label: "R", type: "Bylaw", properties: { etape: "entree_vigueur" } } as EngramNode, "x")).regulatoryStatus).toBe("firm");
   });
   it("LOT 1 serving — an avis/projet lifecycle node → regulatoryStatus=anticipation", () => {
-    expect(props(buildNodeRow({ id: "e1", label: "A", type: "DesignationEvent", properties: { etape: "avis_motion" } } as GraphifyNode, "x")).regulatoryStatus).toBe("anticipation");
-    expect(props(buildNodeRow({ id: "e2", label: "P", type: "Signal", properties: { etape: "projet_reglement" } } as GraphifyNode, "x")).regulatoryStatus).toBe("anticipation");
+    expect(props(buildNodeRow({ id: "e1", label: "A", type: "DesignationEvent", properties: { etape: "avis_motion" } } as EngramNode, "x")).regulatoryStatus).toBe("anticipation");
+    expect(props(buildNodeRow({ id: "e2", label: "P", type: "Signal", properties: { etape: "projet_reglement" } } as EngramNode, "x")).regulatoryStatus).toBe("anticipation");
   });
   it("LOT 1 serving — a node WITHOUT a stage (no etape/statut) → NO regulatoryStatus persisted (fail-safe = anticipation applied at consumer READ of an absent field)", () => {
-    expect(props(buildNodeRow({ id: "b3", label: "R", type: "Bylaw" } as GraphifyNode, "x")).regulatoryStatus).toBeUndefined();
+    expect(props(buildNodeRow({ id: "b3", label: "R", type: "Bylaw" } as EngramNode, "x")).regulatoryStatus).toBeUndefined();
   });
   it("LOT 1 serving — a NON-lifecycle node (concept/zone, no etape) gets NO regulatoryStatus (anti-invention gate)", () => {
-    expect(props(buildNodeRow({ id: "z1", label: "Zone", file_type: "concept", properties: { code_zone: "H-1" } } as GraphifyNode, "x")).regulatoryStatus).toBeUndefined();
-    expect(props(buildNodeRow({ id: "z2", label: "Zone" } as GraphifyNode, "x")).regulatoryStatus).toBeUndefined();
+    expect(props(buildNodeRow({ id: "z1", label: "Zone", file_type: "concept", properties: { code_zone: "H-1" } } as EngramNode, "x")).regulatoryStatus).toBeUndefined();
+    expect(props(buildNodeRow({ id: "z2", label: "Zone" } as EngramNode, "x")).regulatoryStatus).toBeUndefined();
   });
 });
 
@@ -816,8 +816,8 @@ describe("server-side signal date windows", () => {
 });
 
 describe("buildEdgeRow", () => {
-  it("maps graphify link to DB edge row", () => {
-    const link: GraphifyLink = {
+  it("maps engram link to DB edge row", () => {
+    const link: EngramLink = {
       source: "zone_a",
       target: "bylaw_1",
       relation: "régi_par",
@@ -832,9 +832,9 @@ describe("buildEdgeRow", () => {
   });
 });
 
-describe("graphifyGraphSchema", () => {
+describe("engramGraphSchema", () => {
   it("parses a valid graph.json", () => {
-    const result = graphifyGraphSchema.safeParse(FIXTURE_GRAPH);
+    const result = engramGraphSchema.safeParse(FIXTURE_GRAPH);
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(result.data.nodes).toHaveLength(3);
@@ -843,23 +843,23 @@ describe("graphifyGraphSchema", () => {
 
   it("accepts `edges` key in place of `links`", () => {
     const g = { nodes: FIXTURE_GRAPH.nodes, edges: FIXTURE_GRAPH.links };
-    const result = graphifyGraphSchema.safeParse(g);
+    const result = engramGraphSchema.safeParse(g);
     expect(result.success).toBe(true);
   });
 
   it("rejects input without nodes", () => {
-    const result = graphifyGraphSchema.safeParse({ links: [] });
+    const result = engramGraphSchema.safeParse({ links: [] });
     expect(result.success).toBe(false);
   });
 
   it("accepts graph with no links/edges (nodes-only snapshot)", () => {
-    const result = graphifyGraphSchema.safeParse({ nodes: [] });
+    const result = engramGraphSchema.safeParse({ nodes: [] });
     expect(result.success).toBe(true);
   });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// graphify v2 (SCW) format tests — `type` instead of `file_type`, `type` on
+// engram v2 (SCW) format tests — `type` instead of `file_type`, `type` on
 // edges, `status`/`description`/`refs` on nodes.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -909,7 +909,7 @@ const FIXTURE_GRAPH_V2_ABERCORN = {
   ],
 };
 
-/** Fixture: manual extraction shape produced by graphify fan-out agents. */
+/** Fixture: manual extraction shape produced by engram fan-out agents. */
 const FIXTURE_GRAPH_MANUAL = {
   nodes: [
     {
@@ -942,9 +942,9 @@ const FIXTURE_GRAPH_MANUAL = {
   ],
 };
 
-describe("graphify v2 — node schema with `type` field", () => {
+describe("engram v2 — node schema with `type` field", () => {
   it("parses a v2 node using `type` instead of `file_type`", () => {
-    const result = graphifyGraphSchema.safeParse(FIXTURE_GRAPH_V2);
+    const result = engramGraphSchema.safeParse(FIXTURE_GRAPH_V2);
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(result.data.nodes).toHaveLength(3);
@@ -977,7 +977,7 @@ describe("graphify v2 — node schema with `type` field", () => {
   });
 
   it("buildNodeRow accepts node without label (Source nodes in v2)", () => {
-    // graphify v2 Source nodes sometimes omit label entirely.
+    // engram v2 Source nodes sometimes omit label entirely.
     const node = { id: "src:abc123", type: "Source", label: "" };
     const row = buildNodeRow(node, "kazabazua");
     expect(row.label).toBe(""); // default from Zod schema
@@ -986,9 +986,9 @@ describe("graphify v2 — node schema with `type` field", () => {
   });
 });
 
-describe("graphify v2 — edge schema with `type` field", () => {
+describe("engram v2 — edge schema with `type` field", () => {
   it("parses edges using `type` as relation (abercorn format)", () => {
-    const result = graphifyGraphSchema.safeParse(FIXTURE_GRAPH_V2_ABERCORN);
+    const result = engramGraphSchema.safeParse(FIXTURE_GRAPH_V2_ABERCORN);
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(result.data.edges).toHaveLength(1);
@@ -1013,14 +1013,14 @@ describe("graphify v2 — edge schema with `type` field", () => {
 
   it("rejects edge with neither `relation` nor `type`", () => {
     const bad = { nodes: [], edges: [{ source: "a", target: "b" }] };
-    const result = graphifyGraphSchema.safeParse(bad);
+    const result = engramGraphSchema.safeParse(bad);
     expect(result.success).toBe(false);
   });
 });
 
-describe("manual graphify fan-out compatibility", () => {
+describe("manual engram fan-out compatibility", () => {
   it("normalizes `from`/`to` edges into source/target", () => {
-    const result = graphifyGraphSchema.safeParse(FIXTURE_GRAPH_MANUAL);
+    const result = engramGraphSchema.safeParse(FIXTURE_GRAPH_MANUAL);
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(result.data.edges).toHaveLength(2);
@@ -1032,7 +1032,7 @@ describe("manual graphify fan-out compatibility", () => {
   });
 
   it("preserves node and edge properties in DB props", () => {
-    const parsed = graphifyGraphSchema.parse(FIXTURE_GRAPH_MANUAL);
+    const parsed = engramGraphSchema.parse(FIXTURE_GRAPH_MANUAL);
     const nodeRow = buildNodeRow(parsed.nodes[1]!, "pincourt");
     const edgeRow = buildEdgeRow(parsed.edges![0]!);
 
@@ -1049,7 +1049,7 @@ describe("manual graphify fan-out compatibility", () => {
   });
 
   it("parses graphs that include both `links` and `edges`", () => {
-    const result = graphifyGraphSchema.safeParse({
+    const result = engramGraphSchema.safeParse({
       nodes: FIXTURE_GRAPH_MANUAL.nodes,
       links: [
         {
@@ -1067,9 +1067,9 @@ describe("manual graphify fan-out compatibility", () => {
   });
 });
 
-describe("graphify v2 — full graph upsert mapping (no DB)", () => {
+describe("engram v2 — full graph upsert mapping (no DB)", () => {
   it("buildNodeRow and buildEdgeRow process a full v2 graph without throwing", () => {
-    const parsed = graphifyGraphSchema.parse(FIXTURE_GRAPH_V2);
+    const parsed = engramGraphSchema.parse(FIXTURE_GRAPH_V2);
     const edges = parsed.links ?? parsed.edges ?? [];
     const nodeRows = parsed.nodes.map((n) => buildNodeRow(n, "drummondville"));
     const edgeRows = edges.map(buildEdgeRow);
@@ -1088,7 +1088,7 @@ describe("graphify v2 — full graph upsert mapping (no DB)", () => {
       stats: { nodes: 12 },
       signalsByKind: {},
     };
-    const result = graphifyGraphSchema.safeParse(summary);
+    const result = engramGraphSchema.safeParse(summary);
     // Must fail because `nodes` is missing.
     expect(result.success).toBe(false);
   });
@@ -1096,7 +1096,7 @@ describe("graphify v2 — full graph upsert mapping (no DB)", () => {
 
 describe("buildNodeRow — idempotency key", () => {
   it("produces same id for same node regardless of citySlug", () => {
-    const node: GraphifyNode = { id: "zone_a", label: "Zone A" };
+    const node: EngramNode = { id: "zone_a", label: "Zone A" };
     const r1 = buildNodeRow(node, "valleyfield");
     const r2 = buildNodeRow(node, "valleyfield");
     expect(r1.id).toBe(r2.id);
@@ -1106,7 +1106,7 @@ describe("buildNodeRow — idempotency key", () => {
 
 describe("buildEdgeRow — idempotency key", () => {
   it("produces same (srcId, dstId, kind) for same link", () => {
-    const link: GraphifyLink = { source: "a", target: "b", relation: "r" };
+    const link: EngramLink = { source: "a", target: "b", relation: "r" };
     const r1 = buildEdgeRow(link);
     const r2 = buildEdgeRow(link);
     expect(`${r1.srcId}|${r1.dstId}|${r1.kind}`).toBe(`${r2.srcId}|${r2.dstId}|${r2.kind}`);
@@ -1121,13 +1121,13 @@ describe("materializeSeveredSources — conforming cited-source ref (§521-ét)"
     event: string,
     docSha = "SHA_PV",
     page: number | undefined = 1,
-  ): GraphifyLink => ({
+  ): EngramLink => ({
     source: event,
     target: "bylaw-x-026-511",
     type: "derived_from",
     refs: [page === undefined ? { docSha } : { docSha, page }],
   });
-  const raises = (event: string, signal: string): GraphifyLink => ({
+  const raises = (event: string, signal: string): EngramLink => ({
     source: event,
     target: signal,
     type: "raises_signal",
@@ -1185,7 +1185,7 @@ describe("materializeSeveredSources — conforming cited-source ref (§521-ét)"
       buildNodeRow({ id: "event-zonage-0001", label: "Modification zonage", type: "DesignationEvent" }, "x"),
       buildNodeRow({ id: "signal-rezonage-0001", label: "rezonage", type: "Signal" }, "x"),
     ];
-    const noPageEdge: GraphifyLink = {
+    const noPageEdge: EngramLink = {
       source: "event-zonage-0001",
       target: "bylaw-x",
       type: "derived_from",
@@ -1266,7 +1266,7 @@ describe("materializeSeveredSources — conforming cited-source ref (§521-ét)"
       buildNodeRow({ id: "event-x", label: "e", type: "DesignationEvent" }, "x"),
       buildNodeRow({ id: "sig-x", label: "rezonage", type: "Signal" }, "x"),
     ];
-    const gen: GraphifyLink = {
+    const gen: EngramLink = {
       source: "event-x",
       target: "bylaw",
       type: "derived_from",

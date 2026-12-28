@@ -452,7 +452,7 @@ export function isRegulatoryReform(text: string): boolean {
 
 /**
  * Single source of truth for the instrument classification used by Vivier B.
- * The Graphify 3.4 materializer imports this exact function when persisting
+ * The Engram 3.4 materializer imports this exact function when persisting
  * the classification; it must not maintain a second instrument lexicon.
  *
  * DEUX réordonnancements distincts, à ne pas confondre :

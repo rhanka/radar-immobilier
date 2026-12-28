@@ -34,7 +34,7 @@ import {
 } from "./vivier-v2.js";
 
 function readFixture<T>(name: string): T {
-  const url = new URL(`../../../tests/fixtures/graphify/legacy-filter-a/${name}`, import.meta.url);
+  const url = new URL(`../../../tests/fixtures/engram/legacy-filter-a/${name}`, import.meta.url);
   return JSON.parse(readFileSync(fileURLToPath(url), "utf8")) as T;
 }
 

@@ -2,7 +2,7 @@
  * G1 — Service de résolution géo : Signal/DesignationEvent → Zone/Lot.
  *
  * ## Rôle
- * Pour un noeud graphify (Signal ou DesignationEvent) :
+ * Pour un noeud engram (Signal ou DesignationEvent) :
  *   1. Extrait les codes zone et numéros de lot depuis le texte (label + description).
  *   2. Matche aux zone_versions / lot_versions DE LA MÊME commune (city_slug).
  *   3. Écrit les arêtes résolues dans `geo_resolutions` (si score >= seuil).
@@ -47,7 +47,7 @@ import {
 
 /** Paramètres d'entrée pour un noeud à résoudre. */
 export interface GeoResolveInput {
-  /** ID graphify du noeud (ex. "signal-valleyfield-42"). */
+  /** ID engram du noeud (ex. "signal-valleyfield-42"). */
   nodeId: string;
   /** Type du noeud : 'Signal' | 'DesignationEvent'. */
   nodeType: "Signal" | "DesignationEvent";

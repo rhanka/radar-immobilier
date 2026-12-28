@@ -1,7 +1,7 @@
-import type { GraphifyNode } from "./graph-store.js";
+import type { EngramNode } from "./graph-store.js";
 
 /** Five signal-bearing nodes from graph/sutton/latest.json (2026-07-14). */
-export const SUTTON_LEGACY_GRAPH_NODES: GraphifyNode[] = [
+export const SUTTON_LEGACY_GRAPH_NODES: EngramNode[] = [
   {
     id: "event-sutton-refonte-reglementaire-2026-05-27",
     type: "DesignationEvent",

@@ -8,7 +8,7 @@
  * (hérité du nœud-adoption frère via `aggregateRegulatoryStatus`, PAS le nœud isolé).
  * C'est le bug qui marche dans les 2 sens : on exerce le nœud sans-stade.
  *
- * DB-gaté (`skipIf`) comme graphify-34 : ne tourne qu'avec un Postgres de test
+ * DB-gaté (`skipIf`) comme engram-34 : ne tourne qu'avec un Postgres de test
  * (`make test-api` / NODE_ENV=test / GRAPH_DB_TESTS=1).
  */
 import { describe, expect, it } from "vitest";

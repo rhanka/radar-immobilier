@@ -9,7 +9,7 @@ import type { LiveScrapeCityRecap } from "../sources/live-scrape.js";
 import { canonicalGraphKey, type ObjectInfo, type ObjectStore } from "../../storage/object-store.js";
 import { hydrateGraphDocumentDates } from "../sources/document-date-metadata.js";
 import { FakeGraphStore } from "./canonical-graph-store.fixture.js";
-import type { Graphify34SnapshotStore } from "./graphify-34-snapshot.js";
+import type { Engram34SnapshotStore } from "./engram-34-snapshot.js";
 import { readRefreshCoverage } from "./refresh-coverage.js";
 import { createRefreshFallbackGate, type RefreshFallbackGate } from "./refresh-fallback-gate.js";
 import { createRefreshModelPolicy, type RefreshModelReceipt } from "./refresh-model-policy.js";
@@ -347,7 +347,7 @@ describe("refreshProjectionFailure", () => {
     const error = refreshProjectionFailure("postgres-regression-refused", `Postgres projection refused: ${secret}`);
     expect(error.code).toBe("PROJECTION_POSTGRES_REGRESSION_REFUSED");
     expect(error.message).toContain(secret);
-    const wrapped = Object.assign(new Error("apply interrupted"), { name: "Graphify34ApplyInterrupted",
+    const wrapped = Object.assign(new Error("apply interrupted"), { name: "Engram34ApplyInterrupted",
       stage: "projection", cause: error });
     const diagnostic = refreshErrorDiagnostic(wrapped);
     expect(diagnostic).toMatchObject({ causeCode: "PROJECTION_POSTGRES_REGRESSION_REFUSED", stage: "projection",
@@ -388,11 +388,11 @@ describe("refreshDocumentFailureReason and availability non-abandonment (#1177)"
     } as unknown as Database;
   }
 
-  function fakeGraphStore(): Graphify34SnapshotStore & ObjectStore {
-    return new FakeGraphStore() as unknown as Graphify34SnapshotStore & ObjectStore;
+  function fakeGraphStore(): Engram34SnapshotStore & ObjectStore {
+    return new FakeGraphStore() as unknown as Engram34SnapshotStore & ObjectStore;
   }
 
-  async function seedSingleDoc(store: Graphify34SnapshotStore & ObjectStore, citySlug: string) {
+  async function seedSingleDoc(store: Engram34SnapshotStore & ObjectStore, citySlug: string) {
     const sourceId = `proces-verbaux-${citySlug}`;
     const body = new TextEncoder().encode(`%PDF-1.4 ${citySlug}`);
     const docSha = createHash("sha256").update(body).digest("hex");

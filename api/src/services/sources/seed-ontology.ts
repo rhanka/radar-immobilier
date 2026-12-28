@@ -36,7 +36,7 @@ import {
 
 /**
  * SEED-ONTOLOGY — a deterministic, NETWORK-FREE path that populates a city's
- * graphify project state from the REAL committed corpus so the reconciliation
+ * engram project state from the REAL committed corpus so the reconciliation
  * studio is never empty on a fresh stack (SPEC_ONTOLOGY §0.2).
  *
  * It reuses the RECUEIL S3 substrate: the committed sample bytes are wrapped as
@@ -385,7 +385,7 @@ export async function seedCityOntology(
   }
 
   // EXPLOITATION over the real docs: re-read the bytes → modeled mentions →
-  // graphify reconciliation → persisted per-city project state served at
+  // engram reconciliation → persisted per-city project state served at
   // GET /api/ontology/:city/*. The role XML yields Lot/Valuation mentions; the
   // avis HTML yields Bylaw/DesignationEvent mentions; the terrAPI JSON yields
   // Adresse mentions; the règlement text yields Bylaw/Zone mentions (WP4 #5);

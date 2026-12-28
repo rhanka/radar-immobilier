@@ -125,7 +125,7 @@ export const links = pgTable("links", {
 // ═══════════════════════════════════════════════════════════════════════════
 // WP5-V1 — bitemporal ontology projections (SPEC_ONTOLOGY_DATA_MODEL.md v2).
 //
-// The relational store materialises the *validated* graphify canonicals. Each
+// The relational store materialises the *validated* engram canonicals. Each
 // reconciled-entity row carries the canonical bridge (canonical_id + patch +
 // knowledge-time, §4.1), nullable PostGIS geom + geom_source (§4), and — on the
 // versioned tables — a bitemporal span. The non-overlap exclusion constraint
@@ -143,7 +143,7 @@ export const zoneVersions = pgTable(
   "zone_versions",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    canonicalId: text("canonical_id").notNull(), // bridge to the graphify canonical (§4.1)
+    canonicalId: text("canonical_id").notNull(), // bridge to the engram canonical (§4.1)
     citySlug: text("city_slug").notNull(),
     codeAffiche: text("code_affiche").notNull(), // dated alias, not the identity (§2.4)
     kind: text("kind").notNull(),
@@ -200,7 +200,7 @@ export const lotVersions = pgTable(
 
 /**
  * Regulatory stages — relational projection of a Bylaw legal lifecycle (§4.2).
- * HAS_STAGE is a relational FK in V1 (not a graphify relation).
+ * HAS_STAGE is a relational FK in V1 (not a engram relation).
  */
 export const regulatoryStages = pgTable(
   "regulatory_stages",
@@ -243,7 +243,7 @@ export const constraintHits = pgTable(
 
 /**
  * Opportunity dossiers — relational only (§4, §8.1): assembled by scoring, never
- * a graphify node. Holds the scored axes + the knowledge-time freeze (§7.5).
+ * a engram node. Holds the scored axes + the knowledge-time freeze (§7.5).
  */
 export const opportunityDossiers = pgTable(
   "opportunity_dossiers",
@@ -266,7 +266,7 @@ export const opportunityDossiers = pgTable(
 );
 
 // ═══════════════════════════════════════════════════════════════════════════
-// WP A.3.1 — Graph store (nodes + edges from graphify graph.json output).
+// WP A.3.1 — Graph store (nodes + edges from engram graph.json output).
 //
 // Lightweight Postgres-native graph persistence. No dedicated graph DB — the
 // adjacency is a pair of plain tables with FK-like text ids (no hard FK to
@@ -276,8 +276,8 @@ export const opportunityDossiers = pgTable(
 // ═══════════════════════════════════════════════════════════════════════════
 
 /**
- * Graph nodes — one row per graphify node (entity or document concept).
- * `id` is the graphify node id (string slug, not a UUID). Ids are unique INSIDE
+ * Graph nodes — one row per engram node (entity or document concept).
+ * `id` is the engram node id (string slug, not a UUID). Ids are unique INSIDE
  * one city only (`bylaw-242` exists in several cities), exactly like S3
  * `graph/<city>/latest.json`: the primary key is `(city_slug, id)` (GH #812,
  * migration 0013_graph_city_key) and every upsert / read by id binds the city.
@@ -294,7 +294,7 @@ export const graphNodes = pgTable(
   "graph_nodes",
   {
     id: text("id").notNull(),
-    type: text("type").notNull().default("concept"), // graphify file_type
+    type: text("type").notNull().default("concept"), // engram file_type
     label: text("label").notNull(),
     citySlug: text("city_slug").notNull(), // the city whose latest.json holds the node
     props: jsonb("props").notNull().default({}), // community, source_file, …
@@ -317,7 +317,7 @@ export const graphNodes = pgTable(
 );
 
 /**
- * Graph edges — one row per graphify link of ONE city graph.
+ * Graph edges — one row per engram link of ONE city graph.
  * Composite natural key (citySlug, srcId, dstId, kind) drives idempotent upserts:
  * conflicting rows update props only (no duplicate edges). Both endpoints are
  * nodes of the same city (GH #812, migration 0013_graph_city_key).
@@ -332,7 +332,7 @@ export const graphEdges = pgTable(
     citySlug: text("city_slug").notNull(), // → graph_nodes.city_slug (soft ref)
     srcId: text("src_id").notNull(), // → graph_nodes (city_slug, id) (soft ref)
     dstId: text("dst_id").notNull(), // → graph_nodes (city_slug, id) (soft ref)
-    kind: text("kind").notNull(), // graphify relation
+    kind: text("kind").notNull(), // engram relation
     props: jsonb("props").notNull().default({}), // confidence, source_file, …
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

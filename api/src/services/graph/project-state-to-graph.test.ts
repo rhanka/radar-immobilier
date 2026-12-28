@@ -437,7 +437,7 @@ describe.skipIf(!DB_AVAILABLE)("DB-bound: upsertGraph with projectStateToGraph o
 });
 
 describe("projectStateToGraph — reglement-node enrichment (properties + openable refs)", () => {
-  it("carries a canonical's properties + docRefs onto the graphify node", () => {
+  it("carries a canonical's properties + docRefs onto the engram node", () => {
     const canonical = makeCanonical(
       "bylaw::test-city::450-02",
       "Bylaw",

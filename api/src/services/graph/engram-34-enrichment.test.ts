@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { classifyVivierSignal } from "./vivier-v2.js";
 import {
-  enrichGraphify34Snapshot,
-  GRAPHIFY34_ONTOLOGY_VERSION,
-  GRAPHIFY34_PASS,
-} from "./graphify-34-enrichment.js";
-import { buildGraphify34Manifest, snapshotFromExistingCity } from "./graphify-34-snapshot.js";
+  enrichEngram34Snapshot,
+  ENGRAM34_ONTOLOGY_VERSION,
+  ENGRAM34_PASS,
+} from "./engram-34-enrichment.js";
+import { buildEngram34Manifest, snapshotFromExistingCity } from "./engram-34-snapshot.js";
 
-describe("Graphify 3.4 deterministic enrichment", () => {
+describe("Engram 3.4 deterministic enrichment", () => {
   it("enriches a complete 48-node witness without reading raw data", () => {
     const graph = {
       nodes: Array.from({ length: 48 }, (_, index) => ({
@@ -21,7 +21,7 @@ describe("Graphify 3.4 deterministic enrichment", () => {
       })),
     };
 
-    const first = enrichGraphify34Snapshot(graph, "__test_g34_witness__");
+    const first = enrichEngram34Snapshot(graph, "__test_g34_witness__");
 
     expect(first.stats).toEqual({
       node_count: 48,
@@ -32,8 +32,8 @@ describe("Graphify 3.4 deterministic enrichment", () => {
         instrument: { before_missing: 48, after_present: 48, added_or_canonicalized: 48 },
       },
     });
-    expect(first.snapshot.ontology_version).toBe(GRAPHIFY34_ONTOLOGY_VERSION);
-    expect(first.snapshot.graphify_pass).toBe(GRAPHIFY34_PASS);
+    expect(first.snapshot.ontology_version).toBe(ENGRAM34_ONTOLOGY_VERSION);
+    expect(first.snapshot.graphify_pass).toBe(ENGRAM34_PASS);
     expect(first.snapshot.nodes.every((node) => {
       const props = node.properties as Record<string, unknown>;
       return !("effet_densifiant" in props) &&
@@ -52,7 +52,7 @@ describe("Graphify 3.4 deterministic enrichment", () => {
       }],
     };
 
-    const result = enrichGraphify34Snapshot(graph, "witness");
+    const result = enrichEngram34Snapshot(graph, "witness");
 
     expect(result.snapshot.nodes[0]?.properties).not.toHaveProperty("effet_densifiant");
     expect(result.stats.fields.effet_densifiant).toEqual({
@@ -79,7 +79,7 @@ describe("Graphify 3.4 deterministic enrichment", () => {
       description: node.properties.description,
       props: { properties: node.properties },
     }).instrument;
-    const actual = enrichGraphify34Snapshot(graph, "witness").snapshot.nodes[0]!
+    const actual = enrichEngram34Snapshot(graph, "witness").snapshot.nodes[0]!
       .properties?.instrument;
 
     expect(actual).toBe(expected);
@@ -99,7 +99,7 @@ describe("Graphify 3.4 deterministic enrichment", () => {
       }],
     };
 
-    const result = enrichGraphify34Snapshot(graph, "witness");
+    const result = enrichEngram34Snapshot(graph, "witness");
 
     expect(result.snapshot.nodes[0]?.properties?.instrument).toBe("reglement_zonage");
     expect(result.stats.fields.instrument).toEqual({
@@ -118,8 +118,8 @@ describe("Graphify 3.4 deterministic enrichment", () => {
         properties: { description: "Avis de motion pour un règlement" },
       }],
     };
-    const first = enrichGraphify34Snapshot(graph, "witness");
-    const second = enrichGraphify34Snapshot(first.snapshot, "witness");
+    const first = enrichEngram34Snapshot(graph, "witness");
+    const second = enrichEngram34Snapshot(first.snapshot, "witness");
 
     expect(JSON.stringify(second.snapshot)).toBe(JSON.stringify(first.snapshot));
     expect(second.stats.fields).toEqual({
@@ -139,8 +139,8 @@ describe("Graphify 3.4 deterministic enrichment", () => {
       edges: [{ id: 1, srcId: "b", dstId: "a", kind: "related", props: {} }],
     } as never;
     const graph = snapshotFromExistingCity(subgraph);
-    const enriched = enrichGraphify34Snapshot(graph, "witness").snapshot;
-    const manifest = buildGraphify34Manifest("witness", enriched);
+    const enriched = enrichEngram34Snapshot(graph, "witness").snapshot;
+    const manifest = buildEngram34Manifest("witness", enriched);
 
     expect(enriched.nodes.map((node) => node.id)).toEqual(["a", "b"]);
     expect(manifest).toEqual({

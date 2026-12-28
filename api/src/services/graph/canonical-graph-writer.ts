@@ -4,7 +4,7 @@
  * That key is the canonical city snapshot: the projector
  * (`scripts/project-graph-from-s3.ts`) and the S3 replay read it as truth, and
  * an S3 PUT destroys the previous bytes for good. Several producers write it
- * (Graphify 3.4 phase A, `filet-auto-link-pv`, the v2.3 shell gate, the
+ * (Engram 3.4 phase A, `filet-auto-link-pv`, the v2.3 shell gate, the
  * citation-grounding publisher), so a guard held by one producer protects
  * nothing: the next producer overwrites the same key and the first producer's
  * archive then describes a version that no longer existed at write time.
@@ -28,7 +28,7 @@
  *      that skips this module fails loudly instead of silently.
  *
  * DECLARED LIMIT — `tools/grounding/publish-citation-grounding.sh` publishes
- * with `s5cmd` and does NOT go through this module. The legacy graphify gate is
+ * with `s5cmd` and does NOT go through this module. The legacy engram gate is
  * retired, but this retained manual publisher still holds no expected-version.
  * Treat concurrent shell publication as unprotected.
  */
@@ -120,7 +120,7 @@ export function archiveDigest(entries: readonly CanonicalArchiveEntry[]): string
  *
  * A body is always derived from something read at a point in time: the
  * canonical object itself (`filet-auto-link-pv`) or the Postgres projection
- * (Graphify 3.4 phase A). Everything that happens afterwards — per-node S3
+ * (Engram 3.4 phase A). Everything that happens afterwards — per-node S3
  * probes, the archive loop over 724 cities — takes minutes. Anchoring the guard
  * to the archive would only prove "nothing moved since the archive", which says
  * nothing about the interval where the derivation actually became stale.

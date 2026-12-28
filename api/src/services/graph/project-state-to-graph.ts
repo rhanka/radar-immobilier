@@ -2,7 +2,7 @@
  * WP A.3.1 — Project-state → graph converter.
  *
  * Converts a radar `OntologyProjectState` (canonicals + candidates + mentions)
- * into the `graphify` graph.json shape consumed by `upsertGraph`.
+ * into the `engram` graph.json shape consumed by `upsertGraph`.
  *
  * Conversion rules (anti-invention — only what the state carries):
  *
@@ -32,16 +32,16 @@
  */
 
 import type { OntologyProjectState } from "../exploitation/project-state.js";
-import type { GraphifyGraph, GraphifyLink, GraphifyNode } from "./graph-store.js";
+import type { EngramGraph, EngramLink, EngramNode } from "./graph-store.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Map a canonical entity type to its graphify node type. */
+/** Map a canonical entity type to its engram node type. */
 function nodeType(type: string): string {
   // Known radar types: Zone, Bylaw, DesignationEvent, Lot, Valuation, Adresse, Source
-  // Pass through verbatim (lowercase for consistency with graphify convention).
+  // Pass through verbatim (lowercase for consistency with engram convention).
   return type.toLowerCase();
 }
 
@@ -50,14 +50,14 @@ function nodeType(type: string): string {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Convert a city's `OntologyProjectState` into a graphify `GraphifyGraph`.
+ * Convert a city's `OntologyProjectState` into a engram `EngramGraph`.
  *
  * All data is derived strictly from the state (anti-invention). No field is
  * invented; absent evidence = absent edge.
  */
-export function projectStateToGraph(state: OntologyProjectState): GraphifyGraph {
-  const nodes: GraphifyNode[] = [];
-  const links: GraphifyLink[] = [];
+export function projectStateToGraph(state: OntologyProjectState): EngramGraph {
+  const nodes: EngramNode[] = [];
+  const links: EngramLink[] = [];
 
   // ── 1. Canonical nodes ───────────────────────────────────────────────────
 
@@ -179,7 +179,7 @@ export function projectStateToGraph(state: OntologyProjectState): GraphifyGraph 
 
   // Deduplicate links: same (source, target, relation) → keep first occurrence.
   const seenEdges = new Set<string>();
-  const dedupLinks: GraphifyLink[] = [];
+  const dedupLinks: EngramLink[] = [];
   for (const lk of links) {
     const key = `${lk.source}||${lk.target}||${lk.relation}`;
     if (!seenEdges.has(key)) {
@@ -192,6 +192,6 @@ export function projectStateToGraph(state: OntologyProjectState): GraphifyGraph 
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Re-export GraphifyGraph for callers that only import from this module
+// Re-export EngramGraph for callers that only import from this module
 // ─────────────────────────────────────────────────────────────────────────────
-export type { GraphifyGraph };
+export type { EngramGraph };

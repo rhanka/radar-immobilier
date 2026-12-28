@@ -2,8 +2,8 @@ import type { Extraction } from "@sentropic/engram";
 import { describe, expect, it } from "vitest";
 
 import type { RefreshCorpusDocument } from "./refresh-corpus.js";
-import { enrichGraphify34Snapshot } from "./graphify-34-enrichment.js";
-import type { GraphifyGraph } from "./graph-store.js";
+import { enrichEngram34Snapshot } from "./engram-34-enrichment.js";
+import type { EngramGraph } from "./graph-store.js";
 import { extractionToV23Graph } from "./refresh-v23.js";
 
 const digest = "a".repeat(64);
@@ -24,7 +24,7 @@ const document: RefreshCorpusDocument = {
 };
 const citation = { source_file: originalKey, page: 3, excerpt: quote };
 
-const baseline: GraphifyGraph = {
+const baseline: EngramGraph = {
   municipality: "waterloo",
   ontology_version: "2.3",
   nodes: [
@@ -140,7 +140,7 @@ describe("refresh v2.3 candidate", () => {
   });
 
   it("should satisfy deterministic 3.4 enrichment field expectations", () => {
-    const { snapshot } = enrichGraphify34Snapshot(convert(), "waterloo");
+    const { snapshot } = enrichEngram34Snapshot(convert(), "waterloo");
     const properties = snapshot.nodes.find((node) => node.id === "signal:26-956-2")?.properties;
     expect(snapshot.graphify_pass).toBe("3.4");
     expect(properties).toMatchObject({ etape: "adoption", instrument: "rezonage" });

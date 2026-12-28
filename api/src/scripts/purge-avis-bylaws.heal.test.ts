@@ -3,7 +3,7 @@
  *
  * Mocke les 4 fonctions source pour PROUVER le branchement (heal→PG, défaut→S3)
  * + le câblage du retour `{graph, readAnchor}`. Le round-trip PG lui-même
- * (`snapshotFromExistingCity(subgraphForCity)`) est couvert côté graphify-34 ; le
+ * (`snapshotFromExistingCity(subgraphForCity)`) est couvert côté engram-34 ; le
  * vrai check end-to-end = k8s re-run `--heal` des 2 villes drift (reprojected:1,
  * aborted:0). Fichier SÉPARÉ du test pur `planCityPurge` (qui ne mocke rien).
  */
@@ -13,7 +13,7 @@ vi.mock("../services/graph/graph-store.js", () => ({
   subgraphForCity: vi.fn(),
   upsertGraphAtomic: vi.fn(),
 }));
-vi.mock("../services/graph/graphify-34-snapshot.js", () => ({
+vi.mock("../services/graph/engram-34-snapshot.js", () => ({
   snapshotFromExistingCity: vi.fn(),
 }));
 vi.mock("../services/graph/canonical-graph-writer.js", () => ({
@@ -25,7 +25,7 @@ vi.mock("../services/graph/canonical-graph-writer.js", () => ({
 
 import { loadCityGraph } from "./purge-avis-bylaws.js";
 import { subgraphForCity } from "../services/graph/graph-store.js";
-import { snapshotFromExistingCity } from "../services/graph/graphify-34-snapshot.js";
+import { snapshotFromExistingCity } from "../services/graph/engram-34-snapshot.js";
 import {
   captureCanonicalReadAnchor,
   readCanonicalCityGraph,

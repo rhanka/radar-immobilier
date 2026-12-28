@@ -1,5 +1,5 @@
 {
-  "_note": "FROZEN TRANSPORT payload of GET /api/graph-signals/:city for the legacy Filter A corpus (tests/fixtures/graphify/legacy-filter-a/rows.json, city alpha) at pre-3.4 HEAD. These are the bytes the route REALLY serializes; the UI test ui/src/lib/signals/legacy-filter-a-transport.test.ts replays them through the real client + display projection. A change here is NO-GO per docs/reports/consensus/graphify-3.4-legacy-filter-a-addendum.md. Each node is written on ONE line on purpose: the golden stays complete (no field dropped) while the file stays reviewable in a single screen.",
+  "_note": "FROZEN TRANSPORT payload of GET /api/graph-signals/:city for the legacy Filter A corpus (tests/fixtures/engram/legacy-filter-a/rows.json, city alpha) at pre-3.4 HEAD. These are the bytes the route REALLY serializes; the UI test ui/src/lib/signals/legacy-filter-a-transport.test.ts replays them through the real client + display projection. A change here is NO-GO per docs/reports/consensus/engram-3.4-legacy-filter-a-addendum.md. Each node is written on ONE line on purpose: the golden stays complete (no field dropped) while the file stays reviewable in a single screen.",
   "city": "alpha",
   "ok200": {
     "ok": true,
