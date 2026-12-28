@@ -25,7 +25,7 @@
     },
     "WP2.1": {
       "id": "01KW7HWB54R8TB03EW9685YDTY",
-      "title": "WP2.1 Graphify — pipeline v2.3",
+      "title": "WP2.1 Engram — pipeline v2.3",
       "workspace": "wp2-extraction"
     },
     "WP2.2": {
@@ -183,7 +183,7 @@
       "wp": "WP1",
       "subItem": "WP1.2",
       "subItemId": "01KW7HWAQHW215XKNZRZH8JA3H",
-      "title": "A.2.3 YouTube seances: download + transcrit (Voxtral si besoin) + graphify"
+      "title": "A.2.3 YouTube seances: download + transcrit (Voxtral si besoin) + engram"
     },
     {
       "itemId": "01KTQQB1YNYPFDXB9P1V7VDNZ2",
@@ -323,21 +323,21 @@
       "wp": "WP2",
       "subItem": "WP2.1",
       "subItemId": "01KW7HWB54R8TB03EW9685YDTY",
-      "title": "Parsing graphify PV — exploitation sémantique (Sonnet 4.6)"
+      "title": "Parsing engram PV — exploitation sémantique (Sonnet 4.6)"
     },
     {
       "itemId": "01KVB2FB12QHXSE2J2ZMRA45NC",
       "wp": "WP2",
       "subItem": "WP2.1",
       "subItemId": "01KW7HWB54R8TB03EW9685YDTY",
-      "title": "Graphify legacy redo OBSOLÈTE — remplacé par Graphify v2.3"
+      "title": "Engram legacy redo OBSOLÈTE — remplacé par Engram v2.3"
     },
     {
       "itemId": "01KTMHVPBYH1VP8TXMB9DRW3YQ",
       "wp": "WP2",
       "subItem": "WP2.3",
       "subItemId": "01KW7HWBE0BATB0FQ10JJHWT2V",
-      "title": "WP5-V1 — Ontologie graphify + modèle bitemporel Zod+PostGIS"
+      "title": "WP5-V1 — Ontologie engram + modèle bitemporel Zod+PostGIS"
     },
     {
       "itemId": "01KTMHVRFA2DDWME2P7G79C2QY",
@@ -351,28 +351,28 @@
       "wp": "WP2",
       "subItem": "WP2.1",
       "subItemId": "01KW7HWB54R8TB03EW9685YDTY",
-      "title": "WP5 — Studio write-core (accept/reject -> patches graphify)"
+      "title": "WP5 — Studio write-core (accept/reject -> patches engram)"
     },
     {
       "itemId": "01KTNXDHZS5YBQD4TDFD5NBX21",
       "wp": "WP2",
       "subItem": "WP2.1",
       "subItemId": "01KW7HWB54R8TB03EW9685YDTY",
-      "title": "Reconciliation graphify VISIBLE — chevauchement cross-source reel (avis<->reglement meme Bylaw)"
+      "title": "Reconciliation engram VISIBLE — chevauchement cross-source reel (avis<->reglement meme Bylaw)"
     },
     {
       "itemId": "01KTNXDJ4V97FY3XSSDNA0AK81",
       "wp": "WP2",
       "subItem": "WP2.1",
       "subItemId": "01KW7HWB54R8TB03EW9685YDTY",
-      "title": "llmesh — extraction semantique graphify via @sentropic/llm-mesh (enrolment token)"
+      "title": "llmesh — extraction semantique engram via @sentropic/llm-mesh (enrolment token)"
     },
     {
       "itemId": "01KTP1ZR3FA3FWJN1BDQXBCMWT",
       "wp": "WP2",
       "subItem": "WP2.1",
       "subItemId": "01KW7HWB54R8TB03EW9685YDTY",
-      "title": "WP5 — Studio write-core (accept/reject -> patches graphify, token-gated)"
+      "title": "WP5 — Studio write-core (accept/reject -> patches engram, token-gated)"
     },
     {
       "itemId": "01KTQ1DVBCMRD69P8TQD8MEC05",
@@ -386,14 +386,14 @@
       "wp": "WP2",
       "subItem": "WP2.2",
       "subItemId": "01KW7HWB9HD58SBNG438FVXWDB",
-      "title": "Graphify evidence contract — signal description, citation and PDF link"
+      "title": "Engram evidence contract — signal description, citation and PDF link"
     },
     {
       "itemId": "01KTWQF2T7V8A7K9RQCPEAGGZC",
       "wp": "WP2",
       "subItem": "WP2.3",
       "subItemId": "01KW7HWBE0BATB0FQ10JJHWT2V",
-      "title": "Entités additionnelles ontologie graphify (dates, adresses, résolutions, personnes publiques)"
+      "title": "Entités additionnelles ontologie engram (dates, adresses, résolutions, personnes publiques)"
     },
     {
       "itemId": "01KVB2FB14WB399NQ1VHHV3NMC",
@@ -407,21 +407,21 @@
       "wp": "WP2",
       "subItem": "WP2.1",
       "subItemId": "01KW7HWB54R8TB03EW9685YDTY",
-      "title": "Graphify version parity — repo/container still pinned below global CLI"
+      "title": "Engram version parity — repo/container still pinned below global CLI"
     },
     {
       "itemId": "01KVB478A9NVXDWQPZPK8T8PZ9",
       "wp": "WP2",
       "subItem": "WP2.1",
       "subItemId": "01KW7HWB54R8TB03EW9685YDTY",
-      "title": "Graphify v2.3 — Sonnet 4.6 descriptions and exhaustive citations"
+      "title": "Engram v2.3 — Sonnet 4.6 descriptions and exhaustive citations"
     },
     {
       "itemId": "01KW2KS5S8FC5150AEWQPP7X37",
       "wp": "WP2",
       "subItem": "WP2.2",
       "subItemId": "01KW7HWB9HD58SBNG438FVXWDB",
-      "title": "Consolidation couche preuve — citation/PDF/rawRef de graphify au viewer"
+      "title": "Consolidation couche preuve — citation/PDF/rawRef de engram au viewer"
     },
     {
       "itemId": "01KW2KS6CAK6A761D81YMX8DY0",
@@ -449,7 +449,7 @@
       "wp": "WP2",
       "subItem": "WP2.2",
       "subItemId": "01KW7HWB9HD58SBNG438FVXWDB",
-      "title": "Graphify contract and non-regression gate notes"
+      "title": "Engram contract and non-regression gate notes"
     },
     {
       "itemId": "01KVBT1DZNBBWAR8KTCHHSED5E",
@@ -498,7 +498,7 @@
       "wp": "WP3",
       "subItem": "WP3.4",
       "subItemId": "01KW7HWC4PDZD7V50HTY6QY2HS",
-      "title": "Script one-shot — bootstrap simulation (4 villes Steve + graphify)"
+      "title": "Script one-shot — bootstrap simulation (4 villes Steve + engram)"
     },
     {
       "itemId": "01KW5N4WEBT27JDFZ9VZ0MDD3Y",
@@ -771,21 +771,21 @@
       "wp": "WP5",
       "subItem": "WP5.3",
       "subItemId": "01KW7HWDBDDQP0Q7V1XA7M3K2E",
-      "title": "L3 — Persister parsed/ + graph/ sur S3 (docSha x parserVersion ; graphifyVersion x inputsetHash ; latest.json); le seed Postgres devient le projecteur (projection_meta)"
+      "title": "L3 — Persister parsed/ + graph/ sur S3 (docSha x parserVersion ; engramVersion x inputsetHash ; latest.json); le seed Postgres devient le projecteur (projection_meta)"
     },
     {
       "itemId": "01KTWQEP5BDD711394PPKBP234",
       "wp": "WP5",
       "subItem": "WP5.3",
       "subItemId": "01KW7HWDBDDQP0Q7V1XA7M3K2E",
-      "title": "graphify → DB graphe Postgres (persistance nodes/edges)"
+      "title": "engram → DB graphe Postgres (persistance nodes/edges)"
     },
     {
       "itemId": "01KTWQFAXCPATQQ6MPNC6CWGXJ",
       "wp": "WP5",
       "subItem": "WP5.3",
       "subItemId": "01KW7HWDBDDQP0Q7V1XA7M3K2E",
-      "title": "Mount S3 SCW read-only (substrat graphify) — rclone mount-scw.sh"
+      "title": "Mount S3 SCW read-only (substrat engram) — rclone mount-scw.sh"
     },
     {
       "itemId": "01KTT2X4QG1VSWNPGX61S8024P",
@@ -827,7 +827,7 @@
       "wp": "WP5",
       "subItem": "WP5.4",
       "subItemId": "01KW7HWDF1K778HJZJYCNSF6CN",
-      "title": "Orchestration agentique remote — parsing graphify parallèle à l'échelle (3272 docs)"
+      "title": "Orchestration agentique remote — parsing engram parallèle à l'échelle (3272 docs)"
     },
     {
       "itemId": "01KTQP5F3TBJW90Y4A2SX7Z2Z5",
@@ -848,7 +848,7 @@
       "wp": "WP5",
       "subItem": "WP5.3",
       "subItemId": "01KW7HWDBDDQP0Q7V1XA7M3K2E",
-      "title": "A.3.1 Graph DB / table graphe Postgres (nodes/edges) — persistance graphe ontologique (graphify graph.json)"
+      "title": "A.3.1 Graph DB / table graphe Postgres (nodes/edges) — persistance graphe ontologique (engram graph.json)"
     },
     {
       "itemId": "01KTQP5FCJXT0230YMVP8P0NX8",
@@ -925,7 +925,7 @@
       "wp": "WP6",
       "subItem": "WP6.1",
       "subItemId": "01KW7HWDT6G7C0N3MS1PF8E5EC",
-      "title": "Recalage Track — drift post-2026-06-23 et consolidation Graphify/PDF/Geo/Auth"
+      "title": "Recalage Track — drift post-2026-06-23 et consolidation Engram/PDF/Geo/Auth"
     }
   ]
 }

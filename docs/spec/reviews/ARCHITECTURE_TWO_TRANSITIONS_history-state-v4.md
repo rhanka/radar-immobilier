@@ -121,7 +121,7 @@ B-before or B-after node label.
 - Preproduction annotation is a text annotation below the graph, not a
   resource subgraph inside the production boundary.
 - S9 verification: the acceptance document at
-  `4d5cb8f7:docs/reviews/refresh-018/acceptance.md` confirms Graphify 0.18.0,
+  `4d5cb8f7:docs/reviews/refresh-018/acceptance.md` confirms Engram 0.18.0,
   Luna high (`gpt-5.6-luna`, effort `high`), controller-created Job at
   `22:21:00Z`, immutable replay with `modelCalls: 0`, and explicit
   "Production remains deliberately dormant."
@@ -132,7 +132,7 @@ No production activation, model winner, or promotion is claimed.
 
 - Option ID renamed from `sonnet-effective` to `sonnet-comparable`
   throughout (M1.1, M1.4, JSON payload).
-- M1.4 description expanded: "same frozen Graphify request, source bytes,
+- M1.4 description expanded: "same frozen Engram request, source bytes,
   prompt, schema, retry policy and 16,384-token cap." Historical outputs
   explicitly scoped as "context only."
 - New credential paragraph: "Any Sonnet credential must remain in an

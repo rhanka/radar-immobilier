@@ -1,9 +1,9 @@
-# Re-graphify legacy OBSOLÈTE — extraction structurée zone_ref / no_lot / reglement_number
+# Re-engram legacy OBSOLÈTE — extraction structurée zone_ref / no_lot / reglement_number
 # Package de délégation pour `claude:immo_subagents`
 
 > **Statut : DÉLÉGATION PRÊTE.**
 > Ce document est le brief H2A complet pour déléguer à `claude:immo_subagents`
-> le re-graphify des villes M–Z (tranche immo) afin de peupler les champs
+> le re-engram des villes M–Z (tranche immo) afin de peupler les champs
 > `zone_ref`, `no_lot` et `reglement_number` sur les nœuds Signal et DesignationEvent.
 > Le conducteur (`claude:radar_conductor`) envoie ce texte via `h2a_offer`.
 > Il NE doit PAS projeter PG lui-même — c'est le conducteur qui orchestrera la projection.
@@ -129,7 +129,7 @@ Ne jamais déduire un code de zone depuis une description textuelle
 
 ---
 
-**OBJET : RE-GRAPHIFY LEGACY OBSOLÈTE — extraction structurée zone_ref / no_lot / reglement_number (villes M–Z)**
+**OBJET : RE-ENGRAM LEGACY OBSOLÈTE — extraction structurée zone_ref / no_lot / reglement_number (villes M–Z)**
 
 Bonjour `claude:immo_subagents`,
 
@@ -139,10 +139,10 @@ Signal et DesignationEvent. Ces champs alimentent le mapper géo (résolution ~7
 vs ~30 % avec regex post-hoc).
 
 **Ontologie de référence :** `radar/ontology/ontology-profile.yaml` legacy OBSOLÈTE (branche
-`feat/ontology-legacy OBSOLÈTE-extraction`). Tu dois lire ce profil avant de lancer graphify.
+`feat/ontology-legacy OBSOLÈTE-extraction`). Tu dois lire ce profil avant de lancer engram.
 La `ontology_version` de sortie doit être `"2.2"`.
 
-**Contrat de sortie :** `radar/ontology/graphify-output-contract.md` §9 (champs legacy OBSOLÈTE).
+**Contrat de sortie :** `radar/ontology/engram-output-contract.md` §9 (champs legacy OBSOLÈTE).
 
 **Directive d'extraction :**
 
@@ -160,9 +160,9 @@ Pour chaque Signal et DesignationEvent, lire le texte du PV source et :
 Un champ absent du texte = clé absente de `properties`. Zéro exception.
 
 **Conservation des champs v2.1** : les champs `etape` et `etape_date` doivent rester
-présents (non écrasés) sur les nœuds qui les portaient déjà depuis le re-graphify v2.1.
+présents (non écrasés) sur les nœuds qui les portaient déjà depuis le re-engram v2.1.
 
-**Périmètre :** tranche M–Z de la directive `radar/ontology/regraphify-directive.md` §4.
+**Périmètre :** tranche M–Z de la directive `radar/ontology/reengram-directive.md` §4.
 Soit les villes dont le slug normalisé (sans accents, kebab-case) commence par m–z.
 ~231 villes.
 
@@ -176,7 +176,7 @@ Soit les villes dont le slug normalisé (sans accents, kebab-case) commence par 
 | 4 | s* | ~70 | saint-*, sainte-*, sep-iles, sherbrooke |
 | 5 | t*, u*, v*, w*, x*, y*, z* | ~41 | terrebonne, thetford, trois-rivieres… |
 
-Travailler chaque lot en séquentiel (un seul `graphify run` à la fois) pour éviter OOM.
+Travailler chaque lot en séquentiel (un seul `engram run` à la fois) pour éviter OOM.
 
 **Même remarque pour le codex (tranche A–L) :** le conducteur enverra un brief miroir
 à `claude:codex_subagents` pour les villes A–L.
@@ -237,7 +237,7 @@ des gates sur l'ensemble des lots A–Z.
 - Nb de Signal/DesignationEvent avec `zone_ref` présent vs total.
 - Nb de Signal/DesignationEvent avec `no_lot` présent vs total.
 - Nb de villes où les 3 gates bloquants sont `true`.
-- Toute anomalie (ville sans Signal, gate false, erreur graphify).
+- Toute anomalie (ville sans Signal, gate false, erreur engram).
 
 Merci.
 
@@ -309,7 +309,7 @@ Le mapper est 100 % dépendant du regex sur texte libre → taux de résolution 
 
 ### 7.2 Après legacy OBSOLÈTE (honnêteté sur l'estimation)
 
-**Hypothèse de couverture graphify :**
+**Hypothèse de couverture engram :**
 
 Les PVs québécois citent explicitement un code de zone dans environ 40–60 % des
 dossiers de rezonage/dérogation. Les numéros de lot sont mentionnés dans ~30–45 %
@@ -335,11 +335,11 @@ des couches géo, pas la qualité de l'extraction.
 ## 8. Références
 
 - Profil ontologie legacy OBSOLÈTE : `radar/ontology/ontology-profile.yaml`
-- Contrat de sortie legacy OBSOLÈTE : `radar/ontology/graphify-output-contract.md` §9
-- Directive re-graphify : `radar/ontology/regraphify-directive.md`
+- Contrat de sortie legacy OBSOLÈTE : `radar/ontology/engram-output-contract.md` §9
+- Directive re-engram : `radar/ontology/reengram-directive.md`
 - Mapper géo : `api/src/services/geo/extract-refs.ts` + `api/src/services/geo/resolve-refs.ts`
 - Cadrage geo-intégration : `docs/spec/cadrage-geo-integration-mapper.md` §2.5
 - Brief v2.1 (précédent) : `docs/spec/etape-anticipation-delegation.md`
-- Partition villes codex/immo : `radar/ontology/regraphify-directive.md` §4
+- Partition villes codex/immo : `radar/ontology/reengram-directive.md` §4
 - Mémoire OOM : `agents-need-worktree-isolation.md` + `oom-parallel-test-stacks.md`
   → travailler EN SÉQUENTIEL, un lot à la fois

@@ -176,7 +176,7 @@ conflict target 1230, dangling-edge deletion 1252, `queryNeighbors` 1336, `subgr
 | `graph-store.ts:466`, `488` | `mergeNodeRows` / `mergeEdgeRows` merge by `id` / triple inside one city | in-memory, one city | none (single-city input) |
 | `api/src/services/sources/exploitation.ts:173` | legacy `upsertGraph(db, citySlug, …)` | via `upsertGraph` | follows `upsertGraph`; fate of the flow is outside this spec |
 | `api/src/scripts/collect-exploit-source.ts:74-84` | legacy flow via `runExploitation` | via `upsertGraph` | none beyond `upsertGraph` |
-| callers of `upsertGraphAtomic`: `graph/refresh-run.ts:314`, `scripts/project-graph-from-s3.ts:124`, `scripts/recover-document-dates.ts:163`, `scripts/graphify-34-enrich.ts:92`, `scripts/filet-auto-link-pv.ts:306`, `scripts/purge-avis-bylaws.ts:407` | city-scoped projection | C | type change only (`citySlug: string`) |
+| callers of `upsertGraphAtomic`: `graph/refresh-run.ts:314`, `scripts/project-graph-from-s3.ts:124`, `scripts/recover-document-dates.ts:163`, `scripts/engram-34-enrich.ts:92`, `scripts/filet-auto-link-pv.ts:306`, `scripts/purge-avis-bylaws.ts:407` | city-scoped projection | C | type change only (`citySlug: string`) |
 
 ### 6.2 Reads in the API and services
 
@@ -194,7 +194,7 @@ conflict target 1230, dangling-edge deletion 1252, `queryNeighbors` 1336, `subgr
 | `api/src/services/geo/resolve-refs.ts:103-112` | insert `geo_resolutions` `ON CONFLICT (node_id, relation_type, target_id) DO NOTHING` | key without city; collides across cities (`match-refs.ts:231-237` accepts another city's lot) | conflict target `(city_slug, node_id, relation_type, target_id)` (0013 step 5) |
 | `api/src/services/geo/priority-resolver.ts:205-213` | in-memory adjacency by `srcId`/`dstId` over one graph | in memory | none while its input is a single-city graph (no production caller found); noted for review |
 | `api/src/services/consistency/load-consistency-raw.ts:53-81`, `api/src/routes/source-coverage.ts:702-760` | aggregates `GROUP BY city_slug` | C | none |
-| `api/src/services/graph/graphify-34-snapshot.ts:102-159` | snapshot from `subgraphForCity` | C | none (benefits from the edge fix) |
+| `api/src/services/graph/engram-34-snapshot.ts:102-159` | snapshot from `subgraphForCity` | C | none (benefits from the edge fix) |
 
 ### 6.3 HTTP routes
 
@@ -241,7 +241,7 @@ no route accepts one, so such a link cannot exist).
 | `api/src/scripts/project-graph-from-s3.ts:124` | `upsertGraphAtomic` per city | C | #820 collision reporting removed (`782d20c9` `:88`, `:151-160`); `deletedStaleEdges` reported; termination summary (K12) |
 | `api/src/db/migrate.ts` | drizzle migrator, success/failure log only | — | logs NOTICEs, termination summary (K12, A-R5-3) |
 | `api/src/services/geo/run-geo-mapper.ts`, `deploy/k8s/35-run-geo-mapper-job.yaml` | append-only resolution, image `:latest` | C | `RESET=1` per city (K14); image `__IMAGE__` resolved like the projection; preprod twin |
-| `api/src/scripts/purge-avis-bylaws.ts:287`, `emit-graphify34-candidates.ts:130`, `graphify-34-enrich.ts:67` | `subgraphForCity` | C | none |
+| `api/src/scripts/purge-avis-bylaws.ts:287`, `emit-engram34-candidates.ts:130`, `engram-34-enrich.ts:67` | `subgraphForCity` | C | none |
 | `api/src/scripts/prove-refresh-signals.ts`, `reconcile-167-slugs.ts` | read-only / slug mapping | C | none |
 | `deploy/k8s/39-export-graph-nodes-job.yaml:80-115` | read-only export by city | C | none |
 | `scripts/cohorte-vivier-b/reproduce-cohort.ts` | offline dump reader | — | none |
@@ -253,10 +253,10 @@ no route accepts one, so such a link cannot exist).
 `api/src/services/graph/graph-store.test.ts` (mocks of `onConflictDoUpdate` target, `queryNeighbors`
 at 1342-1414 and 1650), `api/src/routes/graph.test.ts`, `api/tests/integration/refresh-018.spec.ts`
 (`upsertGraphAtomic` at 309), `api/tests/integration/graph-signals-date-parity.spec.ts`,
-`graph-signals.sainte-martine-508.test.ts`, `graphify-34-enrichment.integration.test.ts`,
+`graph-signals.sainte-martine-508.test.ts`, `engram-34-enrichment.integration.test.ts`,
 `geo/regulatory-status-zone.integration.test.ts`, `sources/live-scrape.test.ts`,
 `scripts/worker-live-reexploit.test.ts`, `graph/project-state-to-graph.test.ts`,
-`graph/graphify-34-enrichment.test.ts`, `scripts/purge-avis-bylaws*.test.ts`,
+`graph/engram-34-enrichment.test.ts`, `scripts/purge-avis-bylaws*.test.ts`,
 `ui/src/lib/components/reconciliation/CityGraphView.test.ts`.
 They are updated in the lot that changes the code they cover.
 
@@ -268,7 +268,7 @@ They are updated in the lot that changes the code they cover.
 
 1. `graph-store.ts`: K7, K8, K9 as listed in §6.1–6.2; `buildEdgeRow(link, citySlug)`;
    `UpsertAtomicResult` gains `deletedStaleEdges`, loses the cross-city case.
-2. The part of `upsertGraphAtomic` that turns a `latest.json` into rows (`graphifyGraphSchema.parse`,
+2. The part of `upsertGraphAtomic` that turns a `latest.json` into rows (`engramGraphSchema.parse`,
    `buildNodeRow`, `mergeNodeRows`, `buildEdgeRow`, `mergeEdgeRows`, `materializeSeveredSources`,
    `graph-store.ts:993-1004`) becomes an exported pure `prepareCityProjection(citySlug, graphJson)`,
    used by the projection, the repair and the measurement (a simulation is the projection, not a

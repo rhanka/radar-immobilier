@@ -3,7 +3,7 @@
   "expected": 1104,
   "expectedNote": "Cible eligible = QC_MUNICIPALITIES (1106) moins Montreal+Laval. 'cibles strictes actives' = 1095 ; '1105' du principal ne correspond a aucun compteur canonique exact.",
   "expectedSource": "packages/radar-sources/src/geo/municipalities.qc.json (1106 total, 2 excluded); tmp/qc-cities-eligible.txt (1104)",
-  "measurementBasis": "Dernier audit S3 complet capture localement: tmp/graphify-v23-cli-20260618-1155/audit-all/all-versions.tsv (2026-06-18T08:03)",
+  "measurementBasis": "Dernier audit S3 complet capture localement: tmp/engram-v23-cli-20260618-1155/audit-all/all-versions.tsv (2026-06-18T08:03)",
   "processed": 145,
   "processedNote": "Villes eligibles avec ontology_version=2.3 dans le graphe live S3 au 2026-06-18 08:03. 13% de la cible.",
   "v22Remaining": 862,

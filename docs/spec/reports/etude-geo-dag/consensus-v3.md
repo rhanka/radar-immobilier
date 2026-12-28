@@ -31,7 +31,7 @@ L0 cross-repo ADR counterpart: **geo-cond**.
 | # | Claim | Where |
 |---|---|---|
 | V1 | Radar refresh CronJob `0 5,11,17,23 * * *`, `Forbid`, `backoffLimit: 0`, `activeDeadlineSeconds: 19800`, `suspend: true` base, `flock` on RWO PVC keyring; only duration cited = 2 h 41 proxy | radar `d25eb5ac2` `deploy/k8s/34-refresh-cronjob.yaml` |
-| V2 | Radar pins Engram 0.21.2, `llm-mesh` 0.19.2; Engram main = 0.23.0 | radar `api/package.json`; graphify `310a9270` |
+| V2 | Radar pins Engram 0.21.2, `llm-mesh` 0.19.2; Engram main = 0.23.0 | radar `api/package.json`; engram `310a9270` |
 | V3 | cluster-mesh main 0.25.0 exports `./llm-mesh`, `./gateway`, `./compose/gateway`, `./mcp/registry` | sentropic `fb454cb4c` |
 | V4 | cluster-mesh M01 messaging is process-local; restart discards messages | `packages/cluster-mesh/design/M01-messaging.md` |
 | V5 | h2a `gateway-host` runs on `cluster-mesh/llm-mesh` with Codex and Cloud Code runtime clients | h2a `9ea4db7c5` `gateway-host/host.ts` |
@@ -43,7 +43,7 @@ L0 cross-repo ADR counterpart: **geo-cond**.
 | V11 | Radar signal kinds `ppcmoi`, `derogation`, `cptaq-dezonage`, `residential-rezoning`, `intention`, `precedent` | radar `signals.ts` |
 | V12 | cluster-mesh has a token exchange client and an NHI lifecycle port | `cluster-mesh/src/{token-exchange,nhi}.ts` |
 | V13 | llm-gateway: opt-in budget admission port; pool ports are interfaces + stubs, no DB, no KMS | `llm-gateway/src/ports/{budget,pool}.ts` |
-| V14 | Engram 0.23.0 `OntologyCitation` has `excerpt`, `docSha`; `mergeExtractions` keeps the last node per id | graphify `src/types.ts`, `src/extract-git.ts` |
+| V14 | Engram 0.23.0 `OntologyCitation` has `excerpt`, `docSha`; `mergeExtractions` keeps the last node per id | engram `src/types.ts`, `src/extract-git.ts` |
 | V15 | Geo PV chain exists: `acquisition/src/lib/pv-capture-backlog.ts`, `pv-capture-backlog-run.ts`; synthesis §A: it "porte déjà manifeste immuable, état CAS, phases" | geo |
 | V16 | `deploy/capture-job/cronjob-capture-refresh.yaml` and `deploy/k8s/pv-probable-backlog-cronjob.yaml` both define CronJob `geo-pv-backlog-pv-probable-20260728-b32de19169bc`, `*/2 * * * *` (same name, two files) | geo |
 | V17 | Capture manifest fields `url`, `retrieved_at` ("le champ que la preuve v2 exige"), `http_status`, `sha256`; logged on-cluster capture "PRODUIT MÉCANIQUEMENT la preuve v2" | geo `SPEC_CAPTURE_ON_CLUSTER.md` l.17, l.178-183 |
@@ -133,7 +133,7 @@ Geo lots respect the 2-open-PR limit and each lot ends merged [V22].
 | Lot | Content | Coexistence | Switch | Rollback |
 |---|---|---|---|---|
 | L0 | Cross ADR with geo-cond: amend radar docs [V9], detection to geo, shared profile governance, `event_id` -> `::` mapping, ADR-0034 amendment (gateway pool), ADR-0024 unchanged, contract + size budget, parity thresholds, observation window. s3-dag canary = existing `pv-capture-backlog` chain under s3-dag on the preprod bucket, 4 proofs per `s3dag-canary-runbook.md`. Hygiene: duplicate CronJob [V16], untracked CronJob [V10], image digests | nothing moves | owner record (section 7) | n/a |
-| L1 | Radar to Engram 0.23 (+F-EN4); shared profile v2.2 published with digest; geo graphify 0.17.1 PV profile aligned | refresh unchanged | merge | repin 0.21.2 |
+| L1 | Radar to Engram 0.23 (+F-EN4); shared profile v2.2 published with digest; geo engram 0.17.1 PV profile aligned | refresh unchanged | merge | repin 0.21.2 |
 | L2 | F-CM1..CM3 in preprod with one Job; flag `REFRESH_LLM_TRANSPORT=gateway` | dual LLM path | flag | flag `keyring` |
 | L3 | Quota figure from poc-k8s first [G7]. Extend the canary chain to radar's 528 cities (`detect -> capture -> text`), one DAG per city; parity = geo existing corpus vs radar sweep reports (sha sets) | radar unchanged | none | stop DAG |
 | L4 | `extract -> ... -> promote` preprod shadow on a sample + v101b benchmark; `radar-pv-consume` dry-run: canonical and signal diff per city/kind, facets attached before = after | double LLM on sample | none | stop |

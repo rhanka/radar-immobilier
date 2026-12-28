@@ -39,7 +39,7 @@ Mettre en place dès maintenant la structure du projet `radar-immobilier` (code,
 - `@sentropic/flow` — runtime de flows (extraction en cours côté sentropic).
 - **Design system sentropic** (à identifier précisément dans `ui/` de sentropic — Tailwind config, composants partagés).
 
-### 3.3 Réutilisation `graphify`
+### 3.3 Réutilisation `engram`
 - `graphifyy` (npm, pas encore migré sur `@sentropic/*`) — graphe de connaissances pour relier documents municipaux, règlements, dossiers, lots. Utile pour la couche "intelligence" du radar (relier les documents entre eux, reconstruire le contexte d'un règlement).
 
 ### 3.4 Réutilisation des mécanismes dev sentropic (`../sentropic/`)
@@ -73,7 +73,7 @@ Convention demandée pour `docs/spec/` :
 
 ## 5. Suite immédiate (hors scope de ce SPEC_INTENT)
 
-1. **Brainstorming** (en cours) pour clarifier : périmètre exact de la démo Phase 1, choix de réutilisation vs duplication, intégration `obscura` / `graphify` / `@sentropic/*`, structure du monorepo, configuration K8s tenant, premier découpage en branches.
+1. **Brainstorming** (en cours) pour clarifier : périmètre exact de la démo Phase 1, choix de réutilisation vs duplication, intégration `obscura` / `engram` / `@sentropic/*`, structure du monorepo, configuration K8s tenant, premier découpage en branches.
 2. **`SPEC_EVOL_SCAFFOLDING.md`** : document de conception détaillée issu du brainstorming.
 3. **`PLAN.md` + `plan/NN-BRANCH_*.md`** : roadmap orchestrée et fichiers de branche.
 4. **`BR-00 scaffolding`** : première branche pour poser la structure (workspace, Makefile, docker-compose, rules, skills, CI/CD, tenant K8s).

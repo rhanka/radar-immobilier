@@ -394,7 +394,7 @@ BR-07  feat/vertical-slice-avis-publics
        - Scorer (radar-scoring) selon PROCESS §3
        - Endpoint API + tests e2e
 
-BR-08  feat/graphify-radar-integration
+BR-08  feat/engram-radar-integration
        - radar-graph wrapper graphifyy
        - Indexation des documents (S3 + extracts) + signaux + lots
        - Table links peuplée
@@ -439,7 +439,7 @@ BR-00 → BR-01 → (BR-02 ∥ BR-03 ∥ BR-05) → BR-04 → BR-06 → BR-07
 
 Parallélisations :
 - BR-02 / BR-03 / BR-05 indépendants (code api / code ui / docs+spikes).
-- BR-08 / BR-09 / BR-10 indépendants une fois BR-07 fini (graphify / auth / carte).
+- BR-08 / BR-09 / BR-10 indépendants une fois BR-07 fini (engram / auth / carte).
 - BR-06 (investigation data) **doit précéder** BR-07 (slice) pour que le modèle Postgres ne soit pas figé trop tôt.
 
 ## 11. Critères de succès

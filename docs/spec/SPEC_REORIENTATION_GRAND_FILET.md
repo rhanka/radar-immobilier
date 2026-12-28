@@ -2,7 +2,7 @@
 
 > Statut : **intention / cadrage**, issu du walkthrough Steve × Fabien × Mathieu (enregistrement
 > `docs/spec/input/walkthrough/…Recording.mp4`, transcrit Voxtral → `walkthrough-transcript.md`,
-> graphe `…/.graphify/`). À affiner avant implémentation. Rédigé par l'assistant (orientation incluse).
+> graphe `…/.engram/`). À affiner avant implémentation. Rédigé par l'assistant (orientation incluse).
 > Réf. visuelle : les screenshots de l'app Claude de Steve dans `docs/spec/input/walkthrough/*.png`.
 
 ## 0. Pivot en une phrase
@@ -34,7 +34,7 @@ CHANGEMENT DE ZONAGE** — en **réutilisant** tout le socle déjà construit.
 9. **Next** : Steve fournit sa carte interactive + 2 PV Saint-Damase (calibration des signaux positifs).
 
 ## 2. Décisions/ajustements de Fabien (post-walkthrough)
-- **(a) Garde confirmé.** graphify = bon, **incl. téléchargement vidéos YouTube + transcrits**. Ajouter
+- **(a) Garde confirmé.** engram = bon, **incl. téléchargement vidéos YouTube + transcrits**. Ajouter
   probablement une **graph DB ou une table graphe** à sentropic/immo (persistance du graphe ontologique).
 - **(b) Pivot confirmé.**
 - **(c) Captcha → contournement via Obscura ASSUMÉ** pour **identifier les propriétaires de lot** le cas
@@ -46,7 +46,7 @@ CHANGEMENT DE ZONAGE** — en **réutilisant** tout le socle déjà construit.
 - **Ontologie + modèle bitemporel** (Zone/Lot/Bylaw/DesignationEvent/Valuation/Adresse) : « avis de motion
   → n° règlement à suivre → adoption » **est déjà** un `DesignationEvent` + `Bylaw` entité-à-suivre.
 - **Pipeline ciblage → recueil → exploitation** + jobs (ossature d'industrialisation).
-- **graphify** (réconciliation/dédup multi-sources + extraction concepts depuis PV/vidéos).
+- **engram** (réconciliation/dédup multi-sources + extraction concepts depuis PV/vidéos).
 - Adapters **rôle MAMH (Données Québec)**, **règlements/grilles**, avis-publics, Adresses Québec.
 
 ## 4. Architecture cible (work packages)
@@ -89,7 +89,7 @@ Dérogations mineures / PPCMOI (signaux faibles précurseurs, en note) · extrac
 ## 6. Orientation assistant (préco)
 - **Maille unique** : les 4 vues = un seul continuum de zoom (Québec→ville→zone→lot) sur une carte GeoJSON ;
   réutiliser le `CiblagePlan` pour piloter le périmètre (rayon/villes).
-- **Graph DB** : commencer **léger** — réutiliser la sortie `graph.json` de graphify + une **table graphe
+- **Graph DB** : commencer **léger** — réutiliser la sortie `graph.json` de engram + une **table graphe
   Postgres** (nodes/edges) avant d'introduire une graph DB dédiée ; décider à l'échelle.
 - **Règle de détection cœur** : `avis_de_motion(n° règlement) → suivi → adoption` comme pattern de premier
   niveau (haute précision), avant tout NLP profond.

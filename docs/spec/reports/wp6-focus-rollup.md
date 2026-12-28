@@ -13,7 +13,7 @@
 | **WP1.2** PV & sources textuelles — acquisition (immo) | 27 / 30 (90.0 %) | graphe toutes versions |
 | **WP1.3** Zones — désignations / géo / grilles | 2 / 30 (6.7 %) | zonage géo joignable |
 | **WP1.4** Lots — cadastre / propriétaires / géo | 30 / 30 (100.0 %) | lots cadastre/géo |
-| **WP2.1** Graphify — pipeline v2.3 | 25 / 30 (83.3 %) | v2.3 |
+| **WP2.1** Engram — pipeline v2.3 | 25 / 30 (83.3 %) | v2.3 |
 | **WP3.4** Métriques rappel/précision & parité Steve | 4 / 30 (13.3 %) | 4 villes Steve (bootstrap simulation) |
 | **WP4.1** Vue Signaux (Québec) | — / 30 (non recensé) | Vue Signaux — feature produit (couverture data via WP1/WP2) |
 | **WP4.2** Vue Opportunités (ville/zones) | — / 30 (non recensé) | Vue Opportunités — feature produit |
@@ -35,7 +35,7 @@
 | **WP1.2** PV & sources textuelles — acquisition (immo) | 1007 / 1104 (91.2 %) | graphe 91,2 % |
 | **WP1.3** Zones — désignations / géo / grilles | 211 / 1104 (19.1 %) | zonage géo 19,1 % ; grilles 0 |
 | **WP1.4** Lots — cadastre / propriétaires / géo | 1102 / 1104 (99.8 %) | lots 99,8 % ; proprio 0 (Loi 25) |
-| **WP2.1** Graphify — pipeline v2.3 | 976 / 1104 (88.4 %) | v2.3 88,4 % ; 31 v2.2 + 97 sans graphe |
+| **WP2.1** Engram — pipeline v2.3 | 976 / 1104 (88.4 %) | v2.3 88,4 % ; 31 v2.2 + 97 sans graphe |
 | **WP2.2** Citations / grounding / page-bbox | — / 1104 (non recensé) | citations par ville non recensées (gate publish impose grounding) |
 | **WP2.3** Ontologie — entités additionnelles | 976 / 1104 (88.4 %) | porté par v2.3 |
 | **WP2.4** Orchestration parsing à l'échelle | 976 / 1104 (88.4 %) | vecteur d'extension 976→1104 |

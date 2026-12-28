@@ -1,11 +1,11 @@
-# Requests to Engram (graphify: `@sentropic/engram`)
+# Requests to Engram (engram: `@sentropic/engram`)
 
 From: radar-immobilier conductor, on behalf of radar and geo. Date: 2026-10-31.
 Context (not repeated here): `consensus-v2.md`. In short: PV extraction and signal detection move from radar to a geo
 DAG of k8s Jobs; Engram is called as a library inside the `extract` and `verify` Jobs. The ontology profile stays
 co-owned by radar and geo; Engram is asked for mechanisms, never to host or govern that profile.
 
-Baseline read on graphify main `310a9270` (Engram 0.23.0); radar runs 0.21.2. "Exists" = seen in code; "Expected
+Baseline read on engram main `310a9270` (Engram 0.23.0); radar runs 0.21.2. "Exists" = seen in code; "Expected
 contract" is a proposal for the maintainers to accept, amend or refuse.
 
 Priority: **P1** blocks the geo DAG; **P2** needed before radar retires its refresh; **P3** none at this stage.

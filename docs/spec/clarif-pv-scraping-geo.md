@@ -35,7 +35,7 @@ Le scraping PV est **intégralement possédé par `immo`** (repo `radar-immobili
 package de sources et le service API. Flux de bout en bout :
 
 ```
-WORKER LIVE → RECUEIL (raw → S3 CAS) → EXPLOITATION (parse pdftotext) → graphify (tool séparé) → graph/<ville>/latest.json → API lecture
+WORKER LIVE → RECUEIL (raw → S3 CAS) → EXPLOITATION (parse pdftotext) → engram (tool séparé) → graph/<ville>/latest.json → API lecture
 ```
 
 | Étape | Fichier(s) | Rôle |
@@ -50,7 +50,7 @@ WORKER LIVE → RECUEIL (raw → S3 CAS) → EXPLOITATION (parse pdftotext) → 
 | **Voie HTTP à la demande** | `api/src/routes/sources.ts`, `api/src/routes/ciblage.ts` | POST → RECUEIL ; plan CIBLAGE pilote RECUEIL→EXPLOITATION par ville×source. |
 | **Stockage raw (clé CAS)** | `packages/radar-sources/src/RawDocument.ts` | `rawStorageKey()` → `raw/<source>/cas/<sha256>.<ext>` (ex. `raw/proces-verbaux-<ville>/cas/…`) + sidecar `.meta.json`. |
 | **Boundary S3** | `api/src/storage/s3-object-store.ts`, `api/src/config.ts` | `S3ObjectStore` (AWS SDK v3). Local : `radar-immobilier-raw` (MinIO). **Prod PV bruts** : store `SCRAPE_S3_*` → bucket SCW `radar-immobilier-docs` (`radar-immobilier-docs-pocs` en POC), endpoint `s3.fr-par.scw.cloud`. |
-| **graphify** (raw → graphe) | `tools/graphify-v23/` (`runner.sh`, `worker.sh`, `gate.sh`) + skill `graphify` externe | **Outil bash SÉPARÉ** (pas du code applicatif). `gate.sh` publie `s3://$BUCKET/graph/<CITY>/latest.json` (backup history avant écrasement atomique). Contrat normatif : `radar/ontology/graphify-output-contract.md` (v2.3). |
+| **engram** (raw → graphe) | `tools/engram-v23/` (`runner.sh`, `worker.sh`, `gate.sh`) + skill `engram` externe | **Outil bash SÉPARÉ** (pas du code applicatif). `gate.sh` publie `s3://$BUCKET/graph/<CITY>/latest.json` (backup history avant écrasement atomique). Contrat normatif : `radar/ontology/engram-output-contract.md` (v2.3). |
 | **Lecture API du graphe** | `api/src/services/graph/graph-store.ts`, `api/src/routes/graph.ts`, `graph-signals.ts` | Lit `graph/<city>/latest.json`, dérive signaux/étapes/zonage. |
 
 **Conclusion d'ownership** : le scraping PV (collecte → raw → exploitation → graphe) est un pipeline
@@ -103,8 +103,8 @@ les **couches géo** (polygones zones/lots) que le mapper immo joint au texte de
   - **Stratégies dures vérifiées** : SPA Marieville (Playwright/rendu navigateur) ; back-door
     Modellium vplus (sitemap `api/<slug>/sitemap/xml` + PDF S3 `vplus-documents`) ; bypass WAF
     403 Papineauville via UA Googlebot ; visualiseur Calameo (Oka).
-- **Reste à faire (selon le body PR)** : **graphify NON exécuté** (skill absente de l'env subagent)
-  → les raw sont prêts, graphify à faire ; **7 villes irréductibles** (sites absents / 0 PV public /
+- **Reste à faire (selon le body PR)** : **engram NON exécuté** (skill absente de l'env subagent)
+  → les raw sont prêts, engram à faire ; **7 villes irréductibles** (sites absents / 0 PV public /
   NXDOMAIN).
 
 ### 3.2 État vis-à-vis de `main`
@@ -128,7 +128,7 @@ les **couches géo** (polygones zones/lots) que le mapper immo joint au texte de
   Extraire **uniquement les 4 fichiers PV** (`pv-cities-hard.json`, le delta `proces-verbaux-generic.ts`
   des 30 configs, le smoke test, et le pointeur vers les raw SCW) sur une **branche fraîche issue de
   `main`**, re-vérifier les URLs HTTP 200 (certaines datent du 2026-06-14), puis enchaîner le
-  **graphify manquant** des raw déjà sur SCW.
+  **engram manquant** des raw déjà sur SCW.
 
 ### 3.4 Reco #190
 
@@ -139,7 +139,7 @@ les **couches géo** (polygones zones/lots) que le mapper immo joint au texte de
 >    `ALL_PV_CITIES` + `proces-verbaux-mz-hard.test.ts`. Ignorer tout le reste du diff (déjà sur
 >    `main` ou hors sujet).
 > 3. Re-vérifier les `pvIndexUrl` HTTP 200 (anti-invention ; les marquages datent du 14/06).
-> 4. **graphify** les 4 raw déjà sur SCW (mont-joli, metabetchouan, oka, rapide-danseur) →
+> 4. **engram** les 4 raw déjà sur SCW (mont-joli, metabetchouan, oka, rapide-danseur) →
 >    `graph/<ville>/latest.json` (contrat v2.3), puis étendre aux villes `config-ready`.
 > 5. Traiter les stratégies dures en lots séparés (SPA via obscura, Modellium back-door, Googlebot)
 >    et **acter les 7 irréductibles** (notés + passés).
@@ -189,8 +189,8 @@ rattacher.
 
 - **Architecture PV actuelle (qui possède)** : `immo` possède **tout** le pipeline PV — adapter +
   parser dans `packages/radar-sources/src/sources/proces-verbaux-{generic,parser}.ts` ; RECUEIL /
-  orchestration / exploitation dans `api/src/services/sources/` ; graphify = tool bash séparé
-  `tools/graphify-v23/` ; raw + graphes sur SCW `radar-immobilier-docs`. `geo` n'y figure pas.
+  orchestration / exploitation dans `api/src/services/sources/` ; engram = tool bash séparé
+  `tools/engram-v23/` ; raw + graphes sur SCW `radar-immobilier-docs`. `geo` n'y figure pas.
 - **`geo` reprend-il les PV ?** → **NON.** 6 preuves convergentes (cadrage, réorientation, plan
   scraping, mapper, brainstorm, h2a). `geo` reprend la **géo générique** (zones/lots/contraintes),
   pas les PV. Le « geo » des messages h2a = le **registre de villes**, d'où le malentendu.

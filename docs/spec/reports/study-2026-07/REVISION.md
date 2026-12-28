@@ -16,7 +16,7 @@
 ## R1 — Séparer PV et Signaux (couches distinctes) ☐
 Le graphe **n'est pas la finalité**, c'est la **méthode de parsing** du signal.
 Dans la table Focus-30/1104 et partout : **une ligne PV scrapé (recueil brut)**, **une
-ligne Signaux (extraits via graphify v2.3)**. Ne plus présenter « graphe présent » comme
+ligne Signaux (extraits via engram v2.3)**. Ne plus présenter « graphe présent » comme
 une couche-résultat.
 - Chiffres focus-30 mesurés : PV scrapé **27/30** (brossard/kirkland/lile-dorval = 0 brut) ;
   Signaux v2.3 **25/30** (saint-constant, saint-philippe encore v2.2).

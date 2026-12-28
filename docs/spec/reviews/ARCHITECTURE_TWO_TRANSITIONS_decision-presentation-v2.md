@@ -22,7 +22,7 @@ the declared target hash. `git diff --check` reported no whitespace errors.
 The four requested corrections are substantively addressed:
 
 1. **Comparable Sonnet and credential hygiene — pass.** D6.4 changes the option
-   to `sonnet-comparable` and requires the same frozen Graphify request, source
+   to `sonnet-comparable` and requires the same frozen Engram request, source
    bytes, prompt, schema, retry policy, and 16,384-token cap. It expressly
    excludes historical Sonnet output from filling the comparable row. The next
    paragraph makes credentials owner-controlled and out of repository, read-only

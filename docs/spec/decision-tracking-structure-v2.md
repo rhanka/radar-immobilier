@@ -11,12 +11,12 @@
 ## 1. Motif du changement
 
 `WP3.4` (« Métriques rappel/précision & parité Steve ») se confondait à l'oral et à l'écrit avec
-**`graphify 3.4`** (version du pipeline d'annotation). Deux objets sans rapport partageaient la même
+**`engram 3.4`** (version du pipeline d'annotation). Deux objets sans rapport partageaient la même
 chaîne `3.4`.
 
 **Règle de nommage adoptée (v2)** :
 
-1. **Une version porte toujours son artefact** — `graphify v3.4`, `ontologie v2.2`. Jamais un numéro nu.
+1. **Une version porte toujours son artefact** — `engram v3.4`, `ontologie v2.2`. Jamais un numéro nu.
 2. **`WPx.y` ne désigne qu'un sous-WP** — jamais une version, jamais un lot, jamais un millésime.
 
 Conséquence structurelle : les métriques sortent de WP3 et deviennent **WP5 RECETTE**, un WP de plein
@@ -29,7 +29,7 @@ droit ; le vivier B′ sort de l'extraction et devient **WP3** ; un **WP8 SPEC &
 | WP | Titre | Sous-WP |
 |---|---|---|
 | **WP1** | DATA — sources & substrat | 1.1 Liste villes & périmètre · 1.2 Recueil texte (PV/avis/YouTube) · 1.3 Zones, grilles & lots (servis par geo) |
-| **WP2** | EXTRACTION — annotation & ontologie | 2.1 Pipeline annotation `graphify v3.4` · 2.2 Citations / grounding / page-bbox · 2.3 Entités & ontologie · 2.4 Orchestration à l'échelle |
+| **WP2** | EXTRACTION — annotation & ontologie | 2.1 Pipeline annotation `engram v3.4` · 2.2 Citations / grounding / page-bbox · 2.3 Entités & ontologie · 2.4 Orchestration à l'échelle |
 | **WP3** | VIVIER — classification & filtre B′ | 3.1 Axes z / r / p · 3.2 Instruments & lexique · 3.3 Exclusions & éligibilité résidentielle · 3.4 Compteurs & parité serveur/client |
 | **WP4** | RÉCONCILIATION & PREUVE | 4.1 Niveau 1 signal × PDF · 4.2 Niveau 2 signal × zone · 4.3 Niveau 3 signal × zone × grille × lot · 4.4 Preuve & provenance geo |
 | **WP5** | RECETTE — mesure & parité Steve | 5.1 Rejeu sur corpus de production · 5.2 Rappel / précision · 5.3 Parité tableau Steve · 5.4 Budget de sortants |
@@ -132,12 +132,12 @@ Couverture vérifiée : **120/120, zéro item non couvert, zéro identifiant inc
 | WP cible | Items gagnés | Racines rattachées (extrait significatif) |
 |---|---|---|
 | **WP1** DATA | 20 | `WP A.2 — Data: identification progressive` (+10 : A.2.1 villes/périmètre, A.2.2 scraper PV, A.2.3 YouTube, Sources *) · `WP4 — Sources #2-5` (+4) · WP4-A · WP4-B · Ciblage CiblagePlan · geo sert superficie/adresse/code postal |
-| **WP2** EXTRACTION | 17 | Graphify v2.3 · Graphify evidence contract (+2) · Parsing graphify PV · Entités additionnelles ontologie · Orchestration remote 3272 docs · Pipeline exploitation · Reliquats grounding citations · Consolidation couche preuve · Graphify legacy (annulé) |
+| **WP2** EXTRACTION | 17 | Engram v2.3 · Engram evidence contract (+2) · Parsing engram PV · Entités additionnelles ontologie · Orchestration remote 3272 docs · Pipeline exploitation · Reliquats grounding citations · Consolidation couche preuve · Engram legacy (annulé) |
 | **WP3** VIVIER | 4 | `Remove the hallucinated multifamily 4+ signal filter` (+3) — filtre B′ / éligibilité |
 | **WP4** RÉCONCILIATION | 20 | `WP B — Vertical profond geo (zone→lot)` (+2 : WPB-E2E 33, Geo propriétaires) · `Evidence-backed signal document cards` (+7) · Studio réconciliation + write-core · Ownership geo preuve PDF · Consensus reversal immo→geo · item geoproof |
 | **WP5** RECETTE | 3 | CS-L6 (maquette substrat réel Netlify Steve, 4 villes) · Script bootstrap simulation · Vue Sources — validation exhaustive de couverture |
 | **WP6** PRODUIT | 31 | `WP A.1 — Visualisation géographique-centrique` (+4 : Vues Signaux/Opportunités/Évaluation/Sources) · `P1 DS alignment` (+6 **défauts DS** : header non canonique, police non chargée app-wide, filtres Signaux non cochés, état non persisté, taille police, déclarations font hors tokens) · `P2 Selection bucket UX` (+2) · `P3 Zones and lots display` (+3) · **CS-L1, CS-L2, CS-L3, CS-L4, CS-L5** · CS-P1, CS-P2 (+1) · DS redesign · P4 Data quality view · Viewer PDF surlignage bbox |
-| **WP7** PLATEFORME | 21 | `WP Persistance S3-first` (+6 : **lots L1–L6**) · `WP A.3 — Infrastructure data & agents` (+4) · Auth durable Sentropic · P5 Admin validation view · Déploiement k8s · graphify → DB graphe Postgres · Mount S3 SCW · CS-P3 (sync + AUTH) · chat.test.ts clés provider |
+| **WP7** PLATEFORME | 21 | `WP Persistance S3-first` (+6 : **lots L1–L6**) · `WP A.3 — Infrastructure data & agents` (+4) · Auth durable Sentropic · P5 Admin validation view · Déploiement k8s · engram → DB graphe Postgres · Mount S3 SCW · CS-P3 (sync + AUTH) · chat.test.ts clés provider |
 | **WP8** SPEC | 1 | `Réorientation « Grand filet »` (racine, une fois ses 13 enfants redistribués) → 8.5 décision-dossiers |
 | **WP9** GOUVERNANCE | 3 | Recalage Track (drift/consolidation) · Backlog ↔ track · Backlog actualisation live |
 
@@ -150,7 +150,7 @@ Couverture vérifiée : **120/120, zéro item non couvert, zéro identifiant inc
 - Les 6 **défauts DS** restent groupés sous `P1 DS alignment` et suivent leur parent vers WP6.
 - L'item `geoproof-branch-…` → WP4.4 : il provient d'événements non commités (§7).
 
-**Aucun item laissé hors WP.** Les 2 items annulés (`A.2.5 Captcha→Obscura`, `Graphify legacy redo
+**Aucun item laissé hors WP.** Les 2 items annulés (`A.2.5 Captcha→Obscura`, `Engram legacy redo
 OBSOLÈTE`) sont **rattachés quand même** — ils suivent leur parent (resp. WP A.2 → WP1, et WP2) et
 restent comptés `DROPPED`, donc exclus du dénominateur. Aucun rattachement forcé n'a été nécessaire :
 les deux ont un foyer naturel par filiation.

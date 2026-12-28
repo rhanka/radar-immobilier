@@ -27,9 +27,9 @@ Status: EVOL design reviewed by two independent adversarial legs; cycle v6 conse
 
 ## D3 — Pair B: refresh causality and production gate
 
-[FACT] The August manifest separates deterministic scrape/projection from manually orchestrated Graphify and suspends both CronJobs. Do not relabel declared 03:17/04:30 schedules as successful unattended production [S8]. The September 11 workstation CAS campaign is not the August baseline [S11].
+[FACT] The August manifest separates deterministic scrape/projection from manually orchestrated Engram and suspends both CronJobs. Do not relabel declared 03:17/04:30 schedules as successful unattended production [S8]. The September 11 workstation CAS campaign is not the August baseline [S11].
 
-[FACT] Graphify 0.18.0 is integrated and preproduction accepted a grounded Waterloo Signal/PDF, exact-image replay and a controller-created CronJob run. Production remains dormant pending independent promotion [S9]. The earlier HTML-input failure is superseded as preproduction status, retained only as history.
+[FACT] Engram 0.18.0 is integrated and preproduction accepted a grounded Waterloo Signal/PDF, exact-image replay and a controller-created CronJob run. Production remains dormant pending independent promotion [S9]. The earlier HTML-input failure is superseded as preproduction status, retained only as history.
 
 [JUDGMENT] B-after draws the new causal path inside a visibly dormant production refresh boundary. A separate annotation states the preproduction acceptance and exact receipt. The administrator workstation only enrolls/configures credentials; it is not part of scheduled extraction. The model label is `To ratify through M1`; Luna high appears only as an observed acceptance trial, never the selected benchmark winner. Pair B names the corpus and publication graph by durable function, not by object-storage provider. Pair A alone carries the dated SCW-to-OVH storage transition; changing provider must not change the refresh contract or logical node identity.
 
@@ -42,7 +42,7 @@ Status: EVOL design reviewed by two independent adversarial legs; cycle v6 conse
 - Visible Mermaid labels, rendered SVG and native SvelteFlow use the same source and facts. Dormant/declared edges require labels or dashed styles, not color alone. No preproduction resource node enters a production container.
 - Render pair A together, then pair B, in Focus and the dated report. PDF includes all four complete diagrams at readable size; optional detail pages supplement, never replace, a complete view. Do not continue to call a two-graph screenshot the full architecture export.
 - Each artifact records source revisions and content hashes. HTML/PDF share the graph inventory and captions; none may silently reload a later source under an old report date.
-- Existing service icons and repository attribution are reused. Platform owns cluster/ingress/TLS; Immo owns API/UI/refresh; Geo owns its API/data contract. A library such as Graphify or llm-mesh is not a new network service.
+- Existing service icons and repository attribution are reused. Platform owns cluster/ingress/TLS; Immo owns API/UI/refresh; Geo owns its API/data contract. A library such as Engram or llm-mesh is not a new network service.
 - `docs/architecture.md` is the authoritative Mermaid source for these four scene IDs; `docs/architecture/focus/scene-metadata.js` is the authoritative exhaustive provenance/state map keyed by scene plus case-sensitive Mermaid node/group or deterministic edge ID. No default/fallback entry is legal. Each node/group has non-null `kind`, `repo`, `evidenceClass` and `runtimeState`; each edge has non-null `evidenceClass` and `runtimeState`. Closed evidence classes are `observed|declared|historical|dormant|unknown|external`; runtime states are `active|suspended|dormant|manual|retained|unknown|not-applicable`. Provider/repo values are explicit sorted identifiers or `external`, never inferred from label text.
 - Canonical labels convert CRLF to LF, replace only case-insensitive `<br>`, `<br/>` or `<br />` with LF, trim each line, collapse internal ASCII whitespace to one space and normalize NFC; HTML entities are forbidden in canonical Mermaid labels. Clusters join the node array with `kind:"cluster"` and their real `parentId`; roots use `null`. Node IDs are verbatim case-sensitive Mermaid IDs. Edge IDs are `source + "__" + target + "__" + sha256(normalizedLabel).slice(0,12)`; duplicate endpoint+label edges fail instead of receiving order-dependent IDs. Mermaid parsing rejects unknown statements, duplicate IDs, missing metadata and extra metadata.
 - For each scene, serialize compact UTF-8/NFC JSON with LF and keys in fixed order `sceneId,pair,date,nodes,edges`; sort nodes by `id` and include `id,kind,label,evidenceClass,runtimeState,parentId,repo`; sort edges by `id` and include `id,source,target,label,dashed,both,evidenceClass,runtimeState`. Hash with SHA-256. Focus reconstructs this projection independently from parsed Mermaid plus the exhaustive metadata map, then browser checks reconstruct it again from native DOM attributes/content. The report manifest embeds the same full projection/hash and each captured page prints its scene ID/hash. Missing, extra, reordered or divergent topology/state/provenance fails; copied hashes alone cannot pass. Every transition update changes reference, Focus inventory and report manifest atomically.
@@ -166,7 +166,7 @@ flowchart LR
   B_CITY["Municipal PV sources"] --> B_COLLECT["Immo collect / parse tools · manual invocation"]
   B_COLLECT --> B_CORPUS[("PV corpus · CAS / parsed / manifests")]
   subgraph B_WORKSTATION["Operator workstation · manual agent orchestration"]
-    B_OPERATOR["Operator"] --> B_EXTRACT["Graphify agents · model/effort not historically attested"]
+    B_OPERATOR["Operator"] --> B_EXTRACT["Engram agents · model/effort not historically attested"]
   end
   B_CORPUS -->|"Read source evidence"| B_EXTRACT
   B_EXTRACT -->|"Validated graph output"| B_GRAPH[("Published graph contract · city/latest.json")]
@@ -199,7 +199,7 @@ flowchart LR
     subgraph B_REFRESH["New refresh workload · PRODUCTION DORMANT until promotion"]
       B_CRON["radar-refresh-pv · gated CronJob"] -.-> B_DRIVER["Causal refresh run"]
       B_COLLECT["Immo collect / parse"]
-      B_DRIVER -.-> B_EXTRACT["Graphify 0.18.0 + llm-mesh · in-process libraries"]
+      B_DRIVER -.-> B_EXTRACT["Engram 0.18.0 + llm-mesh · in-process libraries"]
       B_EXTRACT -.-> B_VALIDATE["Typed Signal / exact PDF validation"]
       B_PROJECT["Atomic projection · same causal run"]
     end
@@ -240,7 +240,7 @@ Which of `sonnet-comparable`, `luna-low`, or `gemini38-lowest` should be ratifie
 
 | ID | Requested option | Strongest case for evaluation | Strongest limitation | Cost / reversibility | What would make it win |
 | --- | --- | --- | --- | --- | --- |
-| `sonnet-comparable` | Sonnet, exact effective identity/effort recorded; same frozen Graphify request, source bytes, prompt, schema, retry policy and 16,384-token cap | Tests Sonnet on the common contract rather than treating the legacy pipeline as its proxy | Historical outputs are context only; comparable execution remains pending on the cited branch | Usage unmeasured; configuration reversible, published findings require audit | Best qualified quality/latency/usage tradeoff on the same oracle |
+| `sonnet-comparable` | Sonnet, exact effective identity/effort recorded; same frozen Engram request, source bytes, prompt, schema, retry policy and 16,384-token cap | Tests Sonnet on the common contract rather than treating the legacy pipeline as its proxy | Historical outputs are context only; comparable execution remains pending on the cited branch | Usage unmeasured; configuration reversible, published findings require audit | Best qualified quality/latency/usage tradeoff on the same oracle |
 | `luna-low` | Luna, explicit native low effort | Tests whether a lower-effort configuration meets the extraction contract | The successful high-effort trial is not a low-effort result | Usage unmeasured; same rollback boundary | Best qualified quality/latency/usage tradeoff on the same oracle |
 | `gemini38-lowest` | Gemini 3.8, lowest natively supported effort | Tests a separate provider/configuration against the same requirements | Enrollment and faithful effective effort must be attested first | Usage unmeasured; same rollback boundary | Best qualified quality/latency/usage tradeoff on the same oracle |
 
@@ -394,8 +394,8 @@ Sources below are pinned commit/blob references. Line numbers are navigation hin
 | S5 | Immo `9d004b0f`, `docs/architecture/evidence/scw-final-sweep-prod-live-receipt-2026-09-13.json:3,33,41,53,67,72`; `docs/architecture/scw-final-sweep.md:12`; `plan/SCWF-BRANCH_chore-scw-final-sweep.md:112` | September 13 23:39Z API rollout, OVH graph/scrape, MinIO absence, TEM retained; final full parity and dependency sweep still open |
 | S6 | Immo `4d5cb8f7`, `docs/architecture/storage-audit.md:15`; Geo `5a262a9b`, `docs/ops/scw-eradication/evidence/runtime-after-20260913.json:2`, `decommission-after-20260913.json:1` | Immo GHCR merged; Geo GHCR runtime at 15:47Z and provider retirement at 15:49Z; do not extrapolate Geo certification to Immo |
 | S7 | poc-k8s `a2ff303f`, `docs/migrations/scw-immo-geo-closure-2026-09-13.md:80`; Immo `4d5cb8f7`, `docs/architecture/transitions.md:85` | Three-node platform observation and one-node capacity gate; not a one-node rollout |
-| S8 | Immo `26caa4d9`, `api/src/scripts/worker-live.ts:4`, `deploy/k8s/34-refresh-cronjob.yaml:17,43,111`, `api/src/scripts/project-graph-from-s3.ts:2`, `radar/ontology/graphify-output-contract.md:1`, `docs/study/industrialisation-refresh-suivi.md:60` | Manual Graphify method, suspended schedules, repaired atomic projection, v2.3 ontology / 3.4 enrichment; no exact-day end-to-end receipt |
-| S9 | Immo `4d5cb8f7`, `docs/reviews/refresh-018/acceptance.md:5,18,24,35,37` | Exact Graphify 0.18 release, Luna high trial, preprod scheduled replay and explicit production dormancy |
+| S8 | Immo `26caa4d9`, `api/src/scripts/worker-live.ts:4`, `deploy/k8s/34-refresh-cronjob.yaml:17,43,111`, `api/src/scripts/project-graph-from-s3.ts:2`, `radar/ontology/engram-output-contract.md:1`, `docs/study/industrialisation-refresh-suivi.md:60` | Manual Engram method, suspended schedules, repaired atomic projection, v2.3 ontology / 3.4 enrichment; no exact-day end-to-end receipt |
+| S9 | Immo `4d5cb8f7`, `docs/reviews/refresh-018/acceptance.md:5,18,24,35,37` | Exact Engram 0.18 release, Luna high trial, preprod scheduled replay and explicit production dormancy |
 | S10 | Immo `26caa4d9`, `deploy/k8s/60-ingress.yaml:35`, `50-ui.yaml:56,76`, `80-auth.yaml:11`, `api/src/routes/graph-signals.ts:4`; Immo `4d5cb8f7`, `docs/architecture.md:47` | User URL, UI/API/Geo routes, OIDC and graph-node serving; later public URL/SSO observations |
 | S11 | Immo `4d5cb8f7`, `docs/reviews/refresh-018/extraction-baseline-audit.md:9,82,90`; local benchmark `b98aa6cf`, `docs/reviews/refresh-benchmark/v3/report.md:3,12,66,73` | Historical campaigns are not August baseline or matched M1 ranking; Sol-medium diagnostic has fairness limits; judge plan is not completed judging |
 | S12 | Immo `4d5cb8f7`, `docs/architecture/focus/style.css:43,47`, `ServiceNode.svelte:33`, `Subflow.svelte:17`, `scenes.js:18`; owner amendment after initial design handoff | Frozen D8 card/type/layout values; owner requires roughly half-height cards, twice-size visible type, exact French user label and visible TEM in every graph. These frontend filenames are relative to the same `docs/architecture/focus/` directory |

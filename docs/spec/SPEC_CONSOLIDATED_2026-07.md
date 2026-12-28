@@ -114,7 +114,7 @@ Monorepo **npm workspaces**. Le principe structurant, écrit littéralement dans
 Chaîne de traitement (source : `report.md` §3.A) :
 
 ```
-Sources municipales / géo → Acquisition & scraping (Obscura) → OCR / graphify (Sonnet 4.6)
+Sources municipales / géo → Acquisition & scraping (Obscura) → OCR / engram (Sonnet 4.6)
   → Graphe normalisé + citations (v2.3) → Projection PostgreSQL/PostGIS → API domaine (Hono)
   → Application UI (SPA) → Intégrations assistées (connecteur MCP)
 ```
@@ -228,7 +228,7 @@ Principe : **SCW S3 = source de vérité immuable ; Postgres = index/cache recon
 code + config, jamais de donnée scrapée**. Layout CAS sha256 :
 `raw/parsed/graph/runs/state/registry/fixtures`, `latest.json` = pointeurs, manifestes de run = axe
 transaction-time (bitemporel). `radar db rebuild` from-S3 testé en CI. Loi 25 : `raw/` privé jamais
-servi, filtrage PII au parsing, aucun nom de personne physique en nœud graphify. **Cible de scaling**
+servi, filtrage PII au parsing, aucun nom de personne physique en nœud engram. **Cible de scaling**
 1000+ villes : SCW Serverless Jobs + Cron (voir §6, dette « scale sans OOM »).
 
 ---
@@ -238,9 +238,9 @@ servi, filtrage PII au parsing, aucun nom de personne physique en nœud graphify
 > **Cadre de lecture (source B, `data-division-immo-geo.md` + les cadrages 14-27 juin).** Deux
 > strates de specs coexistent. **Strate A** — design relationnel/ontologique « papier » (6-7 juin :
 > `SPEC_ONTOLOGY_DATA_MODEL`, `SPEC_DESIGN_DATA_MODEL`, `SPEC_EVOL_DATA_MODEL`,
-> `SPEC_INTENT_DATA_MODEL_ZONING_LOTS`) : modèle riche event-sourced/bitemporel, profil graphify à
+> `SPEC_INTENT_DATA_MODEL_ZONING_LOTS`) : modèle riche event-sourced/bitemporel, profil engram à
 > 10 nœuds, validateur radar — **explicitement des esquisses non implémentées**. **Strate B** — ce
-> qui a **réellement tourné** (graphify v2.3, geo OGC, mapper #74 mesuré, split immo/geo). **Cette
+> qui a **réellement tourné** (engram v2.3, geo OGC, mapper #74 mesuré, split immo/geo). **Cette
 > section décrit la Strate B** (l'état) ; la Strate A est traitée en **vision cible relationnelle**
 > (§7 + Annexe A), pas comme état.
 
@@ -254,12 +254,12 @@ anti-bot). YouTube des séances transcrit (Voxtral) — avis anticipé ~15 j ava
 - **[LIVE]** ~**3272 documents** bruts ; **~1007 / 1104** villes ont un substrat ; focus **27 / 30**
   (brossard, kirkland, lile-dorval sans brut).
 - **Limite** : ~**97 villes** cibles n'ont **aucun** brut (portails protégés, sites sans PDF, périmètres
-  non résolus) — classées dans un manifeste des villes « dures ». Préalable au reste (le graphify est
+  non résolus) — classées dans un manifeste des villes « dures ». Préalable au reste (le engram est
   impossible sans brut).
 
-### 3.2 Signaux & ontologie versionnée (immo, graphify)
+### 3.2 Signaux & ontologie versionnée (immo, engram)
 
-Signaux réglementaires extraits des PV via **graphify** (CLI `graphifyy` v0.10.0, run Sonnet 4.6). Le
+Signaux réglementaires extraits des PV via **engram** (CLI `graphifyy` v0.10.0, run Sonnet 4.6). Le
 graphe est la **méthode de parsing**, pas la finalité : la finalité est un signal daté, typé, **cité**
 et localisable. Versions **réellement déployées** (`ontology_version`) :
 
@@ -268,7 +268,7 @@ et localisable. Versions **réellement déployées** (`ontology_version`) :
 | **v2.0** | base `Signal` + `DesignationEvent` (522 villes) | nœuds + arêtes | `etape-anticipation-delegation.md` |
 | **v2.1** | axe **ANTICIPATION** : `etape` (enum ordonné `avis_motion > projet_reglement > consultation_publique > second_projet > adoption > entree_vigueur` + instruments) + `etape_date`, `outcome` | **propriété** (rétro-compat) | idem |
 | **v2.2** | props `zone_ref`, `no_lot`, `reglement_number` (valeur brute, clé omise si absente) | **propriété** | `extraction-zone-lot-delegation.md` |
-| **v2.3** | contrat **EVIDENCE** : `description` obligatoire + `refs[]` (`excerpt` verbatim, `page`, `bbox`, `docSha`, `sourceUrl`) ; axes de dates distincts ; **arêtes canoniques** `TARGETS_ZONE`/`TARGETS_LOT`/`REZONES`/`RAISES_SIGNAL` | refs + gates | `SPEC_INTENT_GRAPHIFY_V23_EVIDENCE.md` |
+| **v2.3** | contrat **EVIDENCE** : `description` obligatoire + `refs[]` (`excerpt` verbatim, `page`, `bbox`, `docSha`, `sourceUrl`) ; axes de dates distincts ; **arêtes canoniques** `TARGETS_ZONE`/`TARGETS_LOT`/`REZONES`/`RAISES_SIGNAL` | refs + gates | `SPEC_INTENT_ENGRAM_V23_EVIDENCE.md` |
 
 Le passage **v2.2 → v2.3** est un **durcissement de la preuve** (pas un changement de format) : il
 publie *moins* de signaux mais chaque signal publié est **traçable jusqu'au document**. Le gate v2.3
@@ -292,12 +292,12 @@ refuse toute citation non vérifiable, protège **33 détections `z|m|p`** par m
 - **Rigueur mesurée** : run déterministe sur les 30 v2.2 résiduelles → **1/30 publié** (saint-césaire),
   29 bloquées (22 sans référence groundée, 6 sans description, 1 structurellement invalide). Le worker
   déterministe **ne lit pas le raw** ; grounder les 22 exige une **re-extraction LLM depuis le PDF**
-  (pipeline non câblé dans `tools/graphify-v23/runner.sh`). *Moins de volume, meilleure confiance*
+  (pipeline non câblé dans `tools/engram-v23/runner.sh`). *Moins de volume, meilleure confiance*
   (source : `2.3-finition-progress.md`, non commité au 2026-07-03).
 
 ### 3.3 Grounding (citations page/bbox) & cleansing (immo)
 
-**Contrat** (`SPEC_INTENT_GRAPHIFY_V23_EVIDENCE.md`) : chaque `Signal`/`DesignationEvent` porte une
+**Contrat** (`SPEC_INTENT_ENGRAM_V23_EVIDENCE.md`) : chaque `Signal`/`DesignationEvent` porte une
 `description` groundée + `refs[]` avec citation **verbatim** (30-400 car.), `page` requis pour PDF,
 `bbox` requis *si le chemin d'extraction peut le fournir* (jamais fabriqué).
 
@@ -433,17 +433,17 @@ sur les 55 villes d'intersection signal-désignant-zone ∩ collection zonage se
 | Après fix immo (lecture des champs non-candidats) | **63 / 110 = 57,3 %** (+9,1 pts ; rimouski 0→5/5, saint-hyacinthe 0→4/4) | 28 juin |
 | Re-mesure finale (immo + geo ; dénom. 110→120) | **71 / 120 = 59,2 %** (31 complet, 36 ≥1 match, 19 à zéro) | 29 juin |
 
-Vue « modelled » (inclut les nœuds `Zone` graphify plus fins) = 117/189 = **61,9 %**. Proxy focus-30 =
+Vue « modelled » (inclut les nœuds `Zone` engram plus fins) = 117/189 = **61,9 %**. Proxy focus-30 =
 **28/47 ≈ 60 %**.
 
 **Diagnostic (anti-survente) :**
 - Hypothèse **« zéro de tête » RÉFUTÉE** (0/58) : le padding est identique des deux côtés.
 - Répartition des 58 non-appariés : **gap-data 37 (63,8 %)**, **champ-non-lu 11 (19 %, fixable immo)**,
   **écart-schéma 10 (17,2 %)**, format-zéro-tête **0**.
-- **~81 % des non-matchs ne sont PAS corrigeables côté application** : extraction graphify trop
+- **~81 % des non-matchs ne sont PAS corrigeables côté application** : extraction engram trop
   grossière (famille `H1` vs sous-zone `H1-30` — renvoie à **#68**) ou couche geo divergente
   (affectation servie au lieu de la grille). **Plafond immo ≈ 57-59 %** ; aller au-delà exige les
-  vraies grilles (geo) et l'affinage de la granularité d'extraction (graphify).
+  vraies grilles (geo) et l'affinage de la granularité d'extraction (engram).
 
 ### 3.8 Réconciliation E2E & les 33 opportunités témoins
 
@@ -652,7 +652,7 @@ Ordre héritant du rapport phare (§Conclusion) + arbitrages de consolidation :
 
 1. **Prioriser le focus 30 (couverture → profondeur).** Zonage/lots geo à **29/30 & 30/30** en live :
    les **puller en PG**, puis remonter la **consistance signal↔zone** (le vrai goulot ; plafond immo
-   ~57 %, le reste est chez geo/graphify). *[D2, WP3]*
+   ~57 %, le reste est chez geo/engram). *[D2, WP3]*
 2. **Passe de cleansing grounding → 100 %** de signaux à citation vérifiable sur le focus (56/70
    aujourd'hui) ; généraliser le pipeline Mont-Tremblant. *[D1, WP2]*
 3. **Généraliser les grilles de normes** : aligner les 4 villes de référence sur le pilote Salaberry
@@ -679,7 +679,7 @@ gates déterministes, citations obligatoires, mesures reproductibles, limites do
 
 **Autoritaire (état réel — Strate B) :**
 - `docs/spec/reports/study-2026-07/report.md` — rapport phare, base de tous les chiffres (2 juil).
-- `SPEC_INTENT_GRAPHIFY_V23_EVIDENCE.md` — contrat v2.3 (evidence + arêtes canoniques).
+- `SPEC_INTENT_ENGRAM_V23_EVIDENCE.md` — contrat v2.3 (evidence + arêtes canoniques).
 - `grounding-pilot-mont-tremblant.md` — pipeline + état grounding.
 - `cadrage-zones-lots-acquisition.md`, `cadrage-extraction-zones-pdf.md` — méthodes d'acquisition geo.
 - `cadrage-geo-integration-mapper.md` + `wp3-mapper-recall-2026-06-28.md` — mapper #74 (design + mesure).
@@ -775,4 +775,4 @@ Le volet Codex 5.5 (analyse indépendante) confirme la structure (Strate B autor
 6. **Évaluation n'a PAS la pleine parité Signaux** : rendu **SVG**, `limit: 200`, non migré MapLibre ; la parité data-driven (fond gris, colorisation, filtres, tous les lots) vit dans **Signaux**. (Note : Évaluation est en cours de **masquage nav** — beta Ctrl+Shift+X, cf. C13.)
 7. **Défaut spec corrigé** : le rapport `docs/spec/reports/radar-api-memory-study-2026-07-02.md` (étude crashloop, référencé par le code/les manifests) était **absent de `origin/main`** — **inclus dans ce commit**.
 
-**Risque n°1 relevé par Codex** : sur l'étude crashloop, ne pas geler la lecture à #322 (pansement) — #325-#327 l'ont **supersédé** (probes découplées `/livez` + heap cap 512 + pg timeout + image `:latest`), radar-api stable 1/1 0 restart. Et P1-P3 **stabilisent le boot** ; ils ne prouvent PAS que le régime mémoire (cache fixtures, imports graphify, pruning image, worker séparé = P5-P9) est réglé.
+**Risque n°1 relevé par Codex** : sur l'étude crashloop, ne pas geler la lecture à #322 (pansement) — #325-#327 l'ont **supersédé** (probes découplées `/livez` + heap cap 512 + pg timeout + image `:latest`), radar-api stable 1/1 0 restart. Et P1-P3 **stabilisent le boot** ; ils ne prouvent PAS que le régime mémoire (cache fixtures, imports engram, pruning image, worker séparé = P5-P9) est réglé.

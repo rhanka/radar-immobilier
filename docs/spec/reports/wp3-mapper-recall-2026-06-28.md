@@ -19,7 +19,7 @@
 - Répartition des **58 codes non-appariés (LIVE)** : **champ-non-lu 11 (19,0 %)**,
   **format-zéro-tête 0 (0,0 %)**, **écart-schéma 10 (17,2 %)**, **gap-data 37 (63,8 %)**.
 - Le gros du déficit (**~81 %** des non-matchs) n'est **pas** normalisable côté immo :
-  c'est de l'**extraction graphify trop grossière** ou des **données/couches geo
+  c'est de l'**extraction engram trop grossière** ou des **données/couches geo
   divergentes** — pas un bug de `zoneRefComparableKey`.
 
 ---
@@ -60,7 +60,7 @@ le mapper extrait via `extractSignalZoneRefs`). C'est la définition stricte de
 | Villes ≥1 appariement | 32 / 55 | 35 / 55 |
 
 **Vue « modelled » (contexte)** : si on inclut aussi les nœuds `Zone` modélisés par
-graphify (codes plus fins que le `zone_ref` du signal), le rappel est **117 / 189 =
+engram (codes plus fins que le `zone_ref` du signal), le rappel est **117 / 189 =
 61,9 %**. C'est plus haut parce que les nœuds Zone portent parfois le code de
 grille précis (`H1-30`) là où le signal ne cite que la famille (`H1`).
 
@@ -177,8 +177,8 @@ Les autres collections du périmètre n'ont **aucun** champ lien-grille.
 |---|---|---|---|
 | **champ-non-lu** | 11 | **19,0 %** | **immo (trivial, vérifié)** |
 | **format-zéro-tête** | 0 | **0,0 %** | — (hypothèse réfutée) |
-| **écart-schéma** | 10 | 17,2 % | graphify / geo |
-| **gap-data** | 37 | 63,8 % | graphify (extraction) / geo (données) |
+| **écart-schéma** | 10 | 17,2 % | engram / geo |
+| **gap-data** | 37 | 63,8 % | engram (extraction) / geo (données) |
 
 Règle de classement (déterministe, documentée pour audit) :
 1. **champ-non-lu** = le mapper lit `null` (champ non candidat) mais la collection
@@ -204,10 +204,10 @@ notre-dame-du-bon-conseil--drummond--2 `AP-3` (grille grossière) ; saguenay `12
 (grille numérique, `124` servi).
 
 ### Nature des gap-data (37 codes) — split utile
-- **Extraction graphify grossière/erronée** (~14) : `H1`,`H3` (saint-lin, shawinigan,
+- **Extraction engram grossière/erronée** (~14) : `H1`,`H3` (saint-lin, shawinigan,
   warden, repentigny, nicolet) cités comme famille alors que la grille porte la
   sous-zone `H1-x`/`H01-xxx`/`H-5xxx` ; `R-0` (improbable) ; `13m et 15rzi`
-  (texte non parsé) ; `C2-11` (amos). → **à signaler à graphify**.
+  (texte non parsé) ; `C2-11` (amos). → **à signaler à engram**.
 - **Mauvaise couche / grille geo absente** (~10) : beaupre & saint-tite-des-caps
   (couche **affectation** vide, pas la grille) ; charlemagne (1 zone `URB`) ;
   saint-raphael (`code` = numéros de lot, pas des zones) ; repentigny (grille
@@ -250,11 +250,11 @@ Caveats à ne pas rater (raison du « non commit » ici, à valider en revue) :
   (grille `H-5xxx` ≠ `H1/H3` cités → gap, voir Fix 2).
 - `Zone` avant `Code_zone` impératif (sinon hampstead régresse).
 
-### Fix 2 — Aligner la granularité d'extraction de zone (graphify)
+### Fix 2 — Aligner la granularité d'extraction de zone (engram)
 **Levier : ~14 codes gap-data dus à une extraction trop grossière/tronquée.**
-graphify émet souvent la **famille** (`H1`, `H3`, `R-2`) ou un texte non parsé
+engram émet souvent la **famille** (`H1`, `H3`, `R-2`) ou un texte non parsé
 (`13m et 15rzi`, `R-0`, `C2-11`) là où la grille servie porte le **code précis**
-(`H1-30`, `H01-104`, `H-5012`). À signaler à graphify : extraire le code de grille
+(`H1-30`, `H01-104`, `H-5012`). À signaler à engram : extraire le code de grille
 **complet** (lettre + secteur + numéro), et/ou exposer côté geo un mapping
 famille↔sous-zones pour un rabattement contrôlé. Bénéfice partiellement déjà visible
 via les nœuds `Zone` (rappel modelled 61,9 % > 47,3 %).
@@ -279,7 +279,7 @@ couverture).
   (+9,1 pts). `zoneRefComparableKey` n'est **pas** le coupable.
 - **L'hypothèse « zéro de tête » est fausse** sur la donnée réelle (0/58).
 - **Le plafond de rappel atteignable côté immo seul est ~57 %.** Passer au-delà exige
-  un travail **graphify** (granularité d'extraction) et **geo** (couches correctes) —
+  un travail **engram** (granularité d'extraction) et **geo** (couches correctes) —
   ~81 % des non-matchs sont là, pas dans le mapper.
 
 ---
@@ -325,5 +325,5 @@ Progression : 47,3 % (mesure initiale) → 59,2 %. Apports :
   saguenay, notre-dame--2) = pas la vraie grille → acquisition future.
 
 Plafond atteint des deux côtés. Prochain gain rappel = (a) acquisition des vraies grilles
-réglementaires (~8 villes affectation, geo futur) + (b) granularité extraction graphify
+réglementaires (~8 villes affectation, geo futur) + (b) granularité extraction engram
 (#68 : famille `H1` vs sous-zone `H1-30`, zones proposées).

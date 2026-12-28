@@ -43,7 +43,7 @@ const scenes = {
       L4: BOX(IMMO, 'observed', 'active', { code: 'L4', name: '3b · Traitements' }),
       API: O('service', 'api', { code: 'T-1', role: 'Service · API', name: 'radar-api', detail: 'lit seulement PG' }),
       COL: O('step', 'url', { code: 'T-2', role: 'Étape · collecte', name: 'Collecte des PV', detail: 'gratuite, sans modèle' }),
-      EXT: O('step', 'llm', { code: 'T-3', role: 'Étape · extraction', name: 'Graphify par modèle', detail: 'appel payant par PV' }),
+      EXT: O('step', 'llm', { code: 'T-3', role: 'Étape · extraction', name: 'Engram par modèle', detail: 'appel payant par PV' }),
       UGA: O('step', 'join', { code: 'T-4', role: 'Étape · projection', name: 'upsertGraphAtomic', detail: '3 garde-fous · collision' }),
       UPG: A(IMMO, 'step', 'observed', 'unknown', 'unknown', { code: 'T-5', role: 'Étape · ancienne', name: 'upsertGraph', detail: 'sans garde-fou ni S3' }),
       L5: BOX(IMMO, 'observed', 'active', { code: 'L5', name: '4 · Données' }),

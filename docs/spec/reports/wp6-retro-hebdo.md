@@ -47,19 +47,19 @@
 - [WP1] `Y3P262` Exploitation: l'etat projet est ECRASE par source au lieu d'accumuler (executor multi-sour
 - [WP1] `75TRS3` A.2.1 Liste des villes + perimetre (rayon MTL extensible QC) via CiblagePlan
 - [WP1] `8CEFXX` A.2.2 Scraper procès-verbaux GENERIQUE (avis de motion + changement de zonage + n. regleme
-- [WP1] `03F4XJ` A.2.3 YouTube seances: download + transcrit (Voxtral si besoin) + graphify
+- [WP1] `03F4XJ` A.2.3 YouTube seances: download + transcrit (Voxtral si besoin) + engram
 - [WP1] `7VDNZ2` Source conseils-municipaux (PV) — automation=refresh
 - [WP1] `NT6HEH` Source avis-publics — automation=refresh
 - [WP1] `WQ27MR` Source youtube-seances — automation=refresh
 - [WP1] `BDRC86` Tracking progressif scraping par ville x source (automation 1shot/refresh, fenetre)
 - [WP2] `JPWR9C` WP4 — Pipeline exploitation (mentions -> réconciliation -> projection -> signaux)
-- [WP2] `DRW3YQ` WP5-V1 — Ontologie graphify + modèle bitemporel Zod+PostGIS
+- [WP2] `DRW3YQ` WP5-V1 — Ontologie engram + modèle bitemporel Zod+PostGIS
 - [WP2] `79C2QY` WP5 — Studio réconciliation (UI) + seed données réelles + valideurs D3
-- [WP2] `5NBX21` Reconciliation graphify VISIBLE — chevauchement cross-source reel (avis<->reglement meme B
-- [WP2] `XBCMWT` WP5 — Studio write-core (accept/reject -> patches graphify, token-gated)
-- [WP2] `A0AK81` llmesh — extraction semantique graphify via @sentropic/llm-mesh (enrolment token)
+- [WP2] `5NBX21` Reconciliation engram VISIBLE — chevauchement cross-source reel (avis<->reglement meme B
+- [WP2] `XBCMWT` WP5 — Studio write-core (accept/reject -> patches engram, token-gated)
+- [WP2] `A0AK81` llmesh — extraction semantique engram via @sentropic/llm-mesh (enrolment token)
 - [WP2] `8MEC05` Write-core: candidat decide reste en file + set_status UI + token durable compose
-- [WP2] `PVK1N3` WP5 — Studio write-core (accept/reject -> patches graphify)
+- [WP2] `PVK1N3` WP5 — Studio write-core (accept/reject -> patches engram)
 - [WP3] `2WF5BQ` WP B — Vertical profond geo (zone->lot), villes prioritaires opportunites<6mois x lots Geo
 - [WP4] `8CHEZE` WP A.1 — Visualisation geographique-centrique (carte-first, bandeau de vues)
 - [WP4] `7CZ5MG` A.1.1 Vue Signaux (maille Quebec/villes) — nb opportunites/ville sur 6 mois, clic ville ->
@@ -74,8 +74,8 @@
 - [WP5] `J5SGFX` Provincial graph — partition par MRC quand N villes ingérées (différé)
 - [WP5] `QVYSJ8` L1 — Geler l'anti-pattern + 2 bugs: rawObjectKey en CAS pur (retirer date-in-key) + sharde
 - [WP5] `RQN539` L2 — Worker scrape -> S3: port Storage (PUT raw cas+meta) + manifestes de run (runs/.../ma
-- [WP5] `RVWNF9` L3 — Persister parsed/ + graph/ sur S3 (docSha x parserVersion ; graphifyVersion x inputse
-- [WP5] `6CWGXJ` Mount S3 SCW read-only (substrat graphify) — rclone mount-scw.sh
+- [WP5] `RVWNF9` L3 — Persister parsed/ + graph/ sur S3 (docSha x parserVersion ; engramVersion x inputse
+- [WP5] `6CWGXJ` Mount S3 SCW read-only (substrat engram) — rclone mount-scw.sh
 - [WP6] `ZJF6E2` Backlog <-> track — brancher la vue Backlog sur le store track (au lieu de l'in-memory dem
 - [WP6] `FETF3A` Backlog actualisation live (auto-refresh depuis le sidecar track)
 - [WP6] `E3CFZ2` Réorientation « Grand filet » — radar changement de zonage, carte-first, multi-villes
@@ -98,9 +98,9 @@
 - [WP1] `GK07C2` Persist `publishedAt` at recueil time
 - [WP1] `1P2YN6` Metadata repair from existing S3
 - [WP2] `5K8VX9` Baseline, specs, and track
-- [WP2] `ZNPGEK` Graphify contract and non-regression gate notes
+- [WP2] `ZNPGEK` Engram contract and non-regression gate notes
 - [WP2] `HSED5E` Merge readiness
-- [WP2] `TGD580` Graphify evidence contract — signal description, citation and PDF link
+- [WP2] `TGD580` Engram evidence contract — signal description, citation and PDF link
 - [WP4] `6QTSNW` API evidence DTO and document route
 - [WP4] `M4WDWG` UI signal card and PDF overlay
 - [WP4] `8V3RTE` Evidence-backed signal document cards
@@ -136,7 +136,7 @@
 - [WP4] `42Q66Y` Fiches de zones non affichées : l'accordéon Zones (ex. Saint-Frédéric, compteur=6) ne mont
 - [WP4] `T2GYQF` Filtre Signaux : taille de police des libellés trop grande
 - [WP4] `KTV0K5` Panneau Signaux : déclarations font bespoke (hors tokens DS)
-- [WP5] `KBP234` graphify → DB graphe Postgres (persistance nodes/edges)
+- [WP5] `KBP234` engram → DB graphe Postgres (persistance nodes/edges)
 
 > Note semaine 4 : **29 sous-items WPx.y** + structure créés le 2026-06-28 (gouvernance, hors 111 backlog produit) ; n'altèrent pas les compteurs ci-dessus.
 

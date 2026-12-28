@@ -1,7 +1,7 @@
-# SPEC_ONTOLOGY - Ontologie graphify-ready + modele de donnees multi-villes (zonage, lots, designation, contraintes, valuation)
+# SPEC_ONTOLOGY - Ontologie engram-ready + modele de donnees multi-villes (zonage, lots, designation, contraintes, valuation)
 
 > **Statut** : PROPOSITION DE DESIGN (WP5) - **v2 SIGNABLE**. **Aucun code n'est ecrit.**
-> Les blocs YAML (profil graphify), Zod et PostGIS/Drizzle sont des **esquisses**
+> Les blocs YAML (profil engram), Zod et PostGIS/Drizzle sont des **esquisses**
 > (sketches) de design, pas des migrations ni des fichiers de profil exploitables.
 >
 > **Branche** : `feat/ontology-data-model` (off `main`), PR #47.
@@ -11,21 +11,21 @@
 >
 > **Pourquoi v2** : deux revues senior independantes (codex 5.5 + opus 4.8) ont conclu
 > "architecture solide mais PAS signable en l'etat", parce que la v1 **survendait ce que
-> graphify garantit**. v2 reecrit chaque garantie en distinguant strictement ce que la
-> **source graphify** fait reellement de ce qui releve de la **politique radar (wrapper)**.
-> Toutes les affirmations "graphify" ci-dessous sont verifiees contre la source
+> engram garantit**. v2 reecrit chaque garantie en distinguant strictement ce que la
+> **source engram** fait reellement de ce qui releve de la **politique radar (wrapper)**.
+> Toutes les affirmations "engram" ci-dessous sont verifiees contre la source
 > (`src/ontology-profile.ts`, `src/ontology-reconciliation.ts`, `src/ontology-patch.ts`,
-> `src/types.ts`, `tests/fixtures/profile-demo/graphify/ontology-profile.yaml`).
+> `src/types.ts`, `tests/fixtures/profile-demo/engram/ontology-profile.yaml`).
 >
 > **Inputs lus (tout est ancre dessus)** :
 > `docs/spec/input/VISION.md`, `docs/spec/input/PROMPT.md` (6 phases analyste),
 > `docs/spec/input/PROCESS.md` (pipeline 6 etapes + scoring 5 axes),
 > `docs/spec/SPEC_DESIGN_DATA_MODEL.md` (le design relationnel PR#46 a **elever**),
 > `docs/spec/SPEC_PLAN_SCRAPING.md` (WP4 : ciblage/recueil/exploitation, SourceBinding),
-> graphify : `src/ontology-profile.ts`, `src/ontology-reconciliation.ts`,
+> engram : `src/ontology-profile.ts`, `src/ontology-reconciliation.ts`,
 > `src/ontology-patch.ts`, `src/types.ts`,
-> `tests/fixtures/profile-demo/graphify/ontology-profile.yaml`,
-> `tests/fixtures/profile-demo/graphify.yaml`,
+> `tests/fixtures/profile-demo/engram/ontology-profile.yaml`,
+> `tests/fixtures/profile-demo/engram.yaml`,
 > `ui/src/lib/onboarding/onboarding-data.ts` (liste multi-villes).
 
 ---
@@ -37,21 +37,21 @@ critiques de la v1 et structurent le reste du document.
 
 | # | Decision | Resout |
 |---|---|---|
-| **D1** | **Un projet graphify par ville** (corpus + `state_dir` par ville) + **un graphe provincial distinct** pour les cles province-wide (`Lot`, `Adresse`, CPTAQ). Le **profil** est partage ; ce sont les **projets** qui sont par ville. `citySlug` + periode active sont **encodes dans les `normalized_terms`/ids** avant l'appel graphify. | La "contrainte municipale du generateur de candidats" de la v1 etait **fictive** (graphify ne filtre pas par municipalite). |
+| **D1** | **Un projet engram par ville** (corpus + `state_dir` par ville) + **un graphe provincial distinct** pour les cles province-wide (`Lot`, `Adresse`, CPTAQ). Le **profil** est partage ; ce sont les **projets** qui sont par ville. `citySlug` + periode active sont **encodes dans les `normalized_terms`/ids** avant l'appel engram. | La "contrainte municipale du generateur de candidats" de la v1 etait **fictive** (engram ne filtre pas par municipalite). |
 | **D2** | **`Constraint` en V1** : noeud source-backed + relation `CONSTRAINS` pour CPTAQ zone-agricole / BDZI (inondable) / GRHQ (hydro). L'**axe risque (20 %)** lit des `ConstraintHit` evidence-backed (`source`/`date`/`confidence`/`evidence_refs`). Servitudes/PIIA restent `manual-check`. | L'axe risque (2e poids du scoring) n'avait **aucun foyer auditable** en V1. |
-| **D3** | **Frontiere graphify vs politique radar** explicite. `reconciliation_policy`/`acceptance_rules` sont **inertes dans graphify** (le parseur les ignore) -> les transitions de statut passent par `hardening.status_transitions`, et les regles d'acceptation/revue deviennent une **politique radar** appliquee par un **validateur radar avant projection** (bloquant). | La v1 presentait des hints de prompt comme des gates durs graphify. |
-| **D4** | **Coupe V1/V2**. V1 minimum : `Municipality, Zone, Bylaw, DesignationEvent, Constraint, Source, Signal` (profil graphify) + `Lot, Valuation, Adresse` (registre/relationnel) ; `OpportunityDossier` reste **relationnel** (jamais un noeud graphify). PPCMOI/CPTAQ/derogations en V1 = **sous-types de `DesignationEvent` + `Signal`** ; promus en noeuds dedies en V2. | Reduit la sur-ingenierie (15 noeuds + 15 relations concus avant la 2e ville). |
-| **D5** | **Contrat bitemporel** : `projectAsOf(knownAt)` ajoute au contrat de projection ; `patch.created_at -> knownFrom` ; correction d'une mauvaise reconciliation = **patch compensatoire** (append-only) ; replay as-of. **PR#46 (base relationnelle bitemporelle) = PREREQUIS explicite**, pas un chantier parallele. | graphify n'a **aucune** requete temporelle ; le bitemporel etait hand-wave. |
+| **D3** | **Frontiere engram vs politique radar** explicite. `reconciliation_policy`/`acceptance_rules` sont **inertes dans engram** (le parseur les ignore) -> les transitions de statut passent par `hardening.status_transitions`, et les regles d'acceptation/revue deviennent une **politique radar** appliquee par un **validateur radar avant projection** (bloquant). | La v1 presentait des hints de prompt comme des gates durs engram. |
+| **D4** | **Coupe V1/V2**. V1 minimum : `Municipality, Zone, Bylaw, DesignationEvent, Constraint, Source, Signal` (profil engram) + `Lot, Valuation, Adresse` (registre/relationnel) ; `OpportunityDossier` reste **relationnel** (jamais un noeud engram). PPCMOI/CPTAQ/derogations en V1 = **sous-types de `DesignationEvent` + `Signal`** ; promus en noeuds dedies en V2. | Reduit la sur-ingenierie (15 noeuds + 15 relations concus avant la 2e ville). |
+| **D5** | **Contrat bitemporel** : `projectAsOf(knownAt)` ajoute au contrat de projection ; `patch.created_at -> knownFrom` ; correction d'une mauvaise reconciliation = **patch compensatoire** (append-only) ; replay as-of. **PR#46 (base relationnelle bitemporelle) = PREREQUIS explicite**, pas un chantier parallele. | engram n'a **aucune** requete temporelle ; le bitemporel etait hand-wave. |
 | **D6** | **Intentions et signaux faibles de premier ordre** : `Signal` typé `intention`/`precedent` (PV "la ville est ouverte a densifier ce secteur", PPCMOI comme precedent reglementaire), relié au reel par `TARGETS_ZONE`/`MENTIONS` + preuve. | VISION 7 demande de reconstruire les **intentions** municipales, pas seulement les faits. |
 
 ---
 
-## Reste graphify vs politique radar (table de verite)
+## Reste engram vs politique radar (table de verite)
 
-Verifie contre la source graphify. **Ne jamais** compter sur graphify pour ce qui est en
+Verifie contre la source engram. **Ne jamais** compter sur engram pour ce qui est en
 colonne droite : c'est radar qui doit l'implementer/garantir.
 
-| Garantie | graphify (source verifiee) | politique radar (wrapper, hors graphify) |
+| Garantie | engram (source verifiee) | politique radar (wrapper, hors engram) |
 |---|---|---|
 | Profil valide (node/relation types existent, statuts connus) | **OUI** `validateOntologyProfile` (`ontology-profile.ts`) | - |
 | Endpoint rules sur `add_relation` (source/target autorises) | **OUI** `validateAddRelation` (`ontology-patch.ts:380`) | - |
@@ -87,12 +87,12 @@ Valleyfield). Deux limites des qu'on sort de la ville pilote :
    preuve** sur chaque fait (PROCESS 5). C'est un probleme de **graphe de connaissance
    reconcilie human-in-the-loop**.
 
-WP5 insere une **couche knowledge graph (graphify)** entre le recueil (WP4 etage 2) et le
+WP5 insere une **couche knowledge graph (engram)** entre le recueil (WP4 etage 2) et le
 store relationnel (WP4 etage 3) :
 
 ```
 brut (Source) -> [extraction radar 3a : NER + normalisation QC] -> MENTIONS deja normalisees
-   -> graphify (candidats entity_match -> studio/patch -> CANONIQUE validee)
+   -> engram (candidats entity_match -> studio/patch -> CANONIQUE validee)
    -> [validateur radar] -> projection relationnelle bitemporelle (Zone/Lot/Bylaw/...)
    -> scoring / Signal
 ```
@@ -112,12 +112,12 @@ designe quelle entite canonique, avec quelle preuve et quelle decision humaine).
 - **Brut avant extraction** : les noeuds `Source` pointent la cle S3
   `raw/<kind>/<city>/<Y>/<M>/<D>/<sha>.<ext>` ; aucune re-extraction ne re-fetch.
 - **Citation obligatoire** : toute mention/relation porte des `evidence_refs`
-  (source + page/bbox). graphify **garantit** la presence et l'existence des refs
+  (source + page/bbox). engram **garantit** la presence et l'existence des refs
   (`validateEvidenceRefs`) ; la **preuve directe** (le ref designe bien la relation) est
   un gate **radar** (voir table de verite).
 - **Multi-villes des le depart (D1)** : l'ontologie (le **profil**) est **stable** ;
   ce qui varie par ville vit dans `CityProfile` + `SourceBinding[]` et dans le **projet**
-  graphify (corpus + `state_dir`) propre a chaque ville. Aucune logique "Valleyfield" en dur.
+  engram (corpus + `state_dir`) propre a chaque ville. Aucune logique "Valleyfield" en dur.
 - **PII hors modele** : **aucun noeud proprietaire/personne** (LFM art. 72 + Loi 25).
   L'`owner` reste `non-disponible`/`manual-check` (voir 7.4). Le registre foncier, s'il est
   un jour source, sera une table separee a acces journalise, hors de ce design.
@@ -132,23 +132,23 @@ villes aux **regimes de zonage, processus decisionnels et canaux differents** (s
 
 ---
 
-## 1. Ontologie (profil graphify) - V1
+## 1. Ontologie (profil engram) - V1
 
-Esquisse d'`ontology-profile.yaml` au **format reel de graphify** : le parseur
+Esquisse d'`ontology-profile.yaml` au **format reel de engram** : le parseur
 (`validateOntologyProfile`, `ontology-profile.ts`) ne lit que `node_types`, `relation_types`,
 `registries`, `citation_policy`, `hardening`, `inference_policy`, `evidence_policy`,
 `hierarchies`, `outputs`. **Tout autre bloc est silencieusement ignore** (raison pour
 laquelle la v1 `reconciliation_policy` etait inerte). Le **profil est partage** par toutes
-les villes (section 5.4) ; ce sont les **projets** (`graphify.yaml`, section 6) qui sont par
+les villes (section 5.4) ; ce sont les **projets** (`engram.yaml`, section 6) qui sont par
 ville.
 
 ### 1.1 Noeuds (node types) - perimetre V1 (D4)
 
-10 types de noeuds en V1, classes par role graphify : **reconcilie** (mentionne a travers
+10 types de noeuds en V1, classes par role engram : **reconcilie** (mentionne a travers
 des documents, alias + reconciliation), **registre** (donnee autoritaire CSV/JSON/XML),
 **source-backed** (porteur de preuve), **derive** (projection, hors reconciliation).
 
-| Node type | Role graphify | Identifie le concept reel | Reconcilie ? | V1/V2 |
+| Node type | Role engram | Identifie le concept reel | Reconcilie ? | V1/V2 |
 |---|---|---|---|---|
 | `Municipality` | registre (`municipalities`) | une ville (slug + code MAMH 70052) | non (autoritaire) | **V1** |
 | `Zone` | **reconcilie** + hardenable | une zone reglementaire (`H-609-4`, `U-521`) | **oui** | **V1** |
@@ -168,16 +168,16 @@ des documents, alias + reconciliation), **registre** (donnee autoritaire CSV/JSO
 >   scoring. **Promotion en noeuds dedies en V2** quand une 2e ville prouve la variance de
 >   processus (eviter d'ajouter de la surface de reconciliation sur un pilote mono-ville).
 > - `ZoneVersion`, `LotVersion`, `RegulatoryStage` : **projections relationnelles** (4.x),
->   pas des noeuds graphify (ils ne sont pas reconcilies, ils sont calcules).
+>   pas des noeuds engram (ils ne sont pas reconcilies, ils sont calcules).
 > - `Region` (MRC) : couche regionale, attribut `mrcSlug` sur `Municipality` en V1 ;
 >   noeud en V2 si une vue MRC l'exige.
 > - `MinorVarianceDecision` : V1 = `DesignationEvent subtype minor-variance` (7.1) ; noeud
 >   dedie en V2.
 > - `OpportunityDossier` : **reste relationnel** (assemble par le scoring), **jamais** un
->   noeud graphify (rien a reconcilier ; le sortir du profil reduit le bruit du graphe).
+>   noeud engram (rien a reconcilier ; le sortir du profil reduit le bruit du graphe).
 
 ```yaml
-# docs/spec : ESQUISSE d'ontology-profile.yaml (format graphify reel, V1)
+# docs/spec : ESQUISSE d'ontology-profile.yaml (format engram reel, V1)
 id: radar-immobilier-zonage
 version: 1
 default_language: fr
@@ -255,7 +255,7 @@ de citation et une politique de statut.
 
 > **`HAS_STAGE` (cycle legal)** : en V1, `RegulatoryStage` est une **projection
 > relationnelle** (4.2), donc `HAS_STAGE` (Bylaw -> RegulatoryStage) est une **arete
-> relationnelle**, pas une relation du profil graphify. Elle deviendra une relation graphify
+> relationnelle**, pas une relation du profil engram. Elle deviendra une relation engram
 > en V2 quand `RegulatoryStage` sera promu noeud. Idem `FEEDS_DOSSIER` (vers
 > `OpportunityDossier`, qui reste relationnel) : edge **relationnel** uniquement.
 
@@ -283,7 +283,7 @@ relation_types:
 
 ### 1.3 Registres, citation, hardening, evidence/inference policy, outputs
 
-graphify-reel : on utilise `hardening.status_transitions` (transitions reellement
+engram-reel : on utilise `hardening.status_transitions` (transitions reellement
 appliquees), `evidence_policy` et `inference_policy` (reellement parses et valides) **a la
 place** du bloc `reconciliation_policy` v1 (inerte). `promotion_requires` reste, mais on
 **sait** qu'il n'est que **re-surface au prompt** : son enforcement reel est le validateur
@@ -320,7 +320,7 @@ citation_policy:
   allow_bbox: when_available
 
 # evidence_policy : REELLEMENT parse/valide (ontology-profile.ts:148). Exige des refs sur
-# les relations porteuses de signal et les contraintes -> citation obligatoire cote graphify.
+# les relations porteuses de signal et les contraintes -> citation obligatoire cote engram.
 evidence_policy:
   require_evidence_refs: true
   min_refs: 1
@@ -328,13 +328,13 @@ evidence_policy:
   node_types: [Constraint]
 
 # inference_policy : REELLEMENT parse/valide (ontology-profile.ts:140). On interdit toute
-# relation inferee non listee -> graphify ne fabrique pas de relation hors de ce set.
+# relation inferee non listee -> engram ne fabrique pas de relation hors de ce set.
 inference_policy:
   allow_inferred_relations: false
   allowed_relation_types: [located_in, located_at, assigned_zone, valued_by]
   require_evidence_refs: true
 
-# hardening.status_transitions : la SEULE mecanique de transition appliquee par graphify
+# hardening.status_transitions : la SEULE mecanique de transition appliquee par engram
 # (ontology-patch.ts:344). Le bloc v1 reconciliation_policy.status_transitions etait inerte.
 hardening:
   statuses: [candidate, attached, needs_review, validated, rejected, superseded]
@@ -375,23 +375,23 @@ La meme zone, le meme reglement, le meme lot apparaissent differemment selon le 
   "RL0104C" (cle differente du NO_LOT).
 - `2025-0059` : "PPCMOI 2025-0059", "projet particulier 2025-0059", "dossier 2025-0059".
 
-graphify modelise une **entite canonique** (`label`, `aliases`, `type`, `status`,
+engram modelise une **entite canonique** (`label`, `aliases`, `type`, `status`,
 `source_refs`, `normalized_terms`) et y rattache les **mentions** variantes, qui
 **s'effondrent** en un seul noeud via la generation de candidats `entity_match`.
 
-### 2.2 Normalisation d'alias - **dans l'extraction radar (3a), AVANT graphify**
+### 2.2 Normalisation d'alias - **dans l'extraction radar (3a), AVANT engram**
 
-> **Ou tourne la normalisation (correction double-revue)** : graphify n'a **aucun** concept
+> **Ou tourne la normalisation (correction double-revue)** : engram n'a **aucun** concept
 > de normalisation/regex par ville (son matching de candidats est generique :
 > `ontology-reconciliation.ts` compare des `normalized_terms` deja calcules). Donc **toutes
-> les regex QC tournent dans l'extraction radar (etape 3a), AVANT graphify**. graphify ne
+> les regex QC tournent dans l'extraction radar (etape 3a), AVANT engram**. engram ne
 > voit que des `label`/`aliases`/`normalized_terms` **deja normalises**.
 > `CityProfile.zoningRegime.codeScheme` **surcharge** le defaut QC par ville (section 5).
 
 Chaque type produit une forme normalisee (`normalized_terms`) qui sert a generer les
 candidats. **Encodage du scope (D1)** : pour les cles ville-scopees, on **prefixe** les
 `normalized_terms` et l'`id` canonique par `citySlug` **et la periode active**, de sorte que
-la generation de candidats graphify (qui ne connait ni ville ni periode) reste naturellement
+la generation de candidats engram (qui ne connait ni ville ni periode) reste naturellement
 bornee.
 
 | Entite | Regex de capture (radar 3a) | Normalisation -> `normalized_terms` | Portee d'unicite | Encodage scope |
@@ -404,12 +404,12 @@ bornee.
 
 > **Cle ville-scope vs provinciale** : `Zone`, `Bylaw`, `DesignationEvent` ont une cle
 > **ville-scopee** (le code `H-1` existe dans 50 villes) -> reconciliees dans le **projet
-> graphify de la ville** (D1). `Lot`, `Adresse` (et `CPTAQDecision` en V2) ont une cle
+> engram de la ville** (D1). `Lot`, `Adresse` (et `CPTAQDecision` en V2) ont une cle
 > **provinciale** -> reconciliees dans le **graphe provincial distinct** (D1). C'est le
 > **partitionnement du corpus** qui borne les candidats, pas un filtre municipalite (qui
-> n'existe pas dans graphify).
+> n'existe pas dans engram).
 
-### 2.3 Forme d'un candidat (vocabulaire graphify reel)
+### 2.3 Forme d'un candidat (vocabulaire engram reel)
 
 `generateOntologyReconciliationCandidates` (`ontology-reconciliation.ts:214`) produit des
 `entity_match` deterministes : il compare les noeuds de **meme `type`** ayant des
@@ -420,7 +420,7 @@ municipalite ; le scope est garanti par le **projet par ville** (D1). Forme reel
 
 ```jsonc
 {
-  "schema": "graphify_ontology_reconciliation_candidates_v1",
+  "schema": "engram_ontology_reconciliation_candidates_v1",
   "candidates": [{
     "id": "reconcile:<sha24>",                   // hash deterministe (canonical|candidate|terms)
     "kind": "entity_match",
@@ -471,21 +471,21 @@ reste une mention `needs_review` (anti-invention).
 
 ---
 
-## 3. Workflow de reconciliation (graphify studio + patch lifecycle)
+## 3. Workflow de reconciliation (engram studio + patch lifecycle)
 
 Ce sont les **ecrans de reconciliation / mapping d'entites** demandes. Radar **pilote** le
-coeur de patch graphify (et peut **embarquer** sa SPA studio).
+coeur de patch engram (et peut **embarquer** sa SPA studio).
 
 ### 3.1 Le cycle propose -> valide -> dry-run -> apply
 
-graphify n'edite jamais les fichiers derives ; chaque decision est un
-`graphify_ontology_patch_v1` (append-only) valide contre : hash de profil, hash de graphe,
+engram n'edite jamais les fichiers derives ; chaque decision est un
+`engram_ontology_patch_v1` (append-only) valide contre : hash de profil, hash de graphe,
 existence des `evidence_refs`, regles d'endpoint de relation, transitions de statut, et un
 jail de chemin. Forme reelle (`ontology-patch.ts`) :
 
 ```jsonc
 {
-  "schema": "graphify_ontology_patch_v1",
+  "schema": "engram_ontology_patch_v1",
   "id": "patch-20260607-0001",
   "operation": "accept_match",
   "status": "proposed",
@@ -502,7 +502,7 @@ jail de chemin. Forme reelle (`ontology-patch.ts`) :
 Les 9 operations sont reelles (`ontology-patch.ts:11`). **Ce que chaque validateur verifie
 reellement** est indique entre crochets (le reste = politique radar).
 
-| Operation | Usage radar | graphify verifie |
+| Operation | Usage radar | engram verifie |
 |---|---|---|
 | `accept_match` | rattacher "zone H 609-4" du PV a la `Zone` canonique | [existence des 2 noeuds, `validateAcceptMatch:356`] |
 | `reject_match` | rejeter un faux positif | [presence candidate_id/mapping_id] |
@@ -514,13 +514,13 @@ reellement** est indique entre crochets (le reste = politique radar).
 | `deprecate_entity` | marquer une canonique obsolete | [node existe] |
 | `supersede_entity` | lier la depreciee a son remplacant | [deprecated_id + replacement_id existent] |
 
-> **Ce que graphify NE verifie PAS** (donc gates radar, 3.5/4.4) : qu'un `Lot` matche le
+> **Ce que engram NE verifie PAS** (donc gates radar, 3.5/4.4) : qu'un `Lot` matche le
 > cadastre, qu'un `REZONES` a une revue humaine, qu'un ref est une **preuve directe**. Le
 > patch core verifie l'existence des refs, pas leur pertinence semantique.
 
 ### 3.3 Files de candidats (les ecrans)
 
-La SPA studio (`graphify ontology studio`, read-only par defaut ; `--write` ouvre
+La SPA studio (`engram ontology studio`, read-only par defaut ; `--write` ouvre
 valider/dry-run/apply en loopback + bearer token) sert :
 
 - **File de candidats** : trier/filtrer par `score`, `kind`, `canonical_id`,
@@ -534,7 +534,7 @@ valider/dry-run/apply en loopback + bearer token) sert :
 ### 3.4 Comment radar pilote (ou embarque) la reconciliation
 
 - **A. Embarquer la SPA studio** read-only dans l'UI radar ; l'apply passe par le coeur
-  write-guarded (token loopback). Le moins de code, fidele a graphify.
+  write-guarded (token loopback). Le moins de code, fidele a engram.
 - **B. Piloter par API/MCP** : radar consomme l'API read-only + les outils MCP write depuis
   ses propres ecrans. Plus de controle UX, plus de code.
 
@@ -542,21 +542,21 @@ valider/dry-run/apply en loopback + bearer token) sert :
 canoniques **validees** vers le relationnel ; les `candidate`/`needs_review` n'entrent
 **jamais** dans le relationnel d'exploitation (anti-invention).
 
-### 3.5 Validateur radar avant projection (gate dur, hors graphify) - D3
+### 3.5 Validateur radar avant projection (gate dur, hors engram) - D3
 
-Puisque graphify ne garantit pas les invariants metier (table de verite), radar interpose un
+Puisque engram ne garantit pas les invariants metier (table de verite), radar interpose un
 **validateur bloquant** entre la couche ontologie validee et la projection (4.4). Il
 **REJETTE** (et renvoie en `needs_review`) :
 
 1. un **`Lot`** dont le `registry_ref` ne **matche pas** le cadastre autoritaire
-   (`registry_match` reel ; graphify ne le fait pas) ;
+   (`registry_match` reel ; engram ne le fait pas) ;
 2. une relation **`REZONES`** (ou tout signal T1) **sans patch humain** (`author` != systeme,
-   `operation` revue) - la "revue humaine obligatoire" est ici, pas dans graphify ;
+   `operation` revue) - la "revue humaine obligatoire" est ici, pas dans engram ;
 3. **toute relation** sans **preuve directe** : un `evidence_ref` doit pointer un extrait
    (page/bbox) ou la relation est reellement attestee, pas seulement un ref existant.
 
 > Ce validateur est la **traduction concrete** de l'ex-`acceptance_rules` v1 (inerte dans
-> graphify). Il s'appuie sur les sorties graphify (canoniques validees + evidence) mais
+> engram). Il s'appuie sur les sorties engram (canoniques validees + evidence) mais
 > applique les regles cote radar. Les seuils d'auto-acceptation (ex. `score >= 0.95` pour
 > cles provinciales) sont **proposables** automatiquement mais **audites**, jamais ecrits
 > sans passer ce validateur.
@@ -572,12 +572,12 @@ A2/B2/C3/D2). **PR#46 = prerequis (D5)**. WP5 ajoute 5 deltas.
 
 ### 4.1 Delta 1 : le pont canonique <-> relationnel
 
-Chaque table d'entite reconciliee gagne une colonne de **pont** vers la canonique graphify +
+Chaque table d'entite reconciliee gagne une colonne de **pont** vers la canonique engram +
 la **decision** qui l'a validee + le **temps de connaissance**.
 
 ```ts
 // ESQUISSE - colonnes ajoutees a zones / lots / bylaws / designation_events / constraints
-canonicalId: text("canonical_id").notNull(),        // graphify canonical_id (stable)
+canonicalId: text("canonical_id").notNull(),        // engram canonical_id (stable)
 reconStatus: text("recon_status").notNull().default("validated"), // OntologyStatus
 reconPatchId: text("recon_patch_id"),               // patch qui a valide (audit)
 knownFrom: timestamp("known_from").notNull(),       // = patch.created_at (D5, bitemporel)
@@ -605,7 +605,7 @@ export const Bylaw = z.object({
   evidence: z.array(EvidenceItem).default([]),
 });
 
-// ESQUISSE - regulatory_stages : PROJECTION relationnelle (pas un noeud graphify en V1)
+// ESQUISSE - regulatory_stages : PROJECTION relationnelle (pas un noeud engram en V1)
 export const RegulatoryStageKind = z.enum([
   "avis-motion", "1er-projet", "consultation-publique", "2e-projet",
   "registre-referendaire", "adopte", "entree-vigueur", "abandonne",
@@ -732,7 +732,7 @@ export const Adresse = z.object({
 
 ## 5. Variabilite multi-villes (CityProfile + SourceBinding[])
 
-**L'ontologie (le profil) est stable ; les bindings et le projet graphify varient.**
+**L'ontologie (le profil) est stable ; les bindings et le projet engram varient.**
 
 ### 5.1 Les deux axes de variabilite + les canaux typés
 
@@ -817,30 +817,30 @@ export const SourceBinding = z.object({
 | `ontology-profile.yaml` (node/relation types, policies) | **oui** | non |
 | Tables relationnelles (schema) | **oui** | non |
 | `citation_policy`, `hardening`, `evidence/inference_policy` | **oui** | non |
-| **Projet graphify** (`graphify.yaml` : corpus + `state_dir`) | non | **oui (un par ville, D1)** |
+| **Projet engram** (`engram.yaml` : corpus + `state_dir`) | non | **oui (un par ville, D1)** |
 | Graphe provincial (Lot/Adresse/CPTAQ) | structure stable | un seul, partage |
 | Registres (cadastre/role/adresses) | structure stable | valeurs par ville |
 | Normalisation d'alias | regles QC communes (3a) | `codeScheme`/`aliasOverrides` |
 | Canaux/adaptateurs | provinciaux partages | `SourceBinding[]` municipaux |
 
-Ajouter une ville = une entree `CityProfile` (+ `SourceBinding[]`) + un **projet graphify**
-(`graphify.yaml` pointant le corpus S3 de la ville) + (si CMS inedit) un adaptateur. Le
-profil graphify et le schema relationnel **ne changent pas**.
+Ajouter une ville = une entree `CityProfile` (+ `SourceBinding[]`) + un **projet engram**
+(`engram.yaml` pointant le corpus S3 de la ville) + (si CMS inedit) un adaptateur. Le
+profil engram et le schema relationnel **ne changent pas**.
 
 ---
 
-## 6. Pipeline de bout en bout + projet graphify (graphify.yaml)
+## 6. Pipeline de bout en bout + projet engram (engram.yaml)
 
 ```
 [WP4 etage 1 CIBLAGE]  CityProfile + SourceBinding[] + scope -> CiblagePlan (aucune I/O)
         |
 [WP4 etage 2 RECUEIL]  SourceAdapter.list/fetch -> RawDocument (S3) + provenance
-                       => corpus du projet graphify de la ville (noeuds Source)
+                       => corpus du projet engram de la ville (noeuds Source)
         |
 [WP4 etage 3 EXPLOITATION] -- WP5 le decompose :
-  3a. EXTRACTION radar     : NER + NORMALISATION QC (regex 2.2, codeScheme) AVANT graphify
+  3a. EXTRACTION radar     : NER + NORMALISATION QC (regex 2.2, codeScheme) AVANT engram
                              -> MENTIONS deja normalisees (citySlug+periode encodes)
-  3a'. graphify extract     : dataprep (pdf_ocr) + extraction -> noeuds/relations candidats
+  3a'. engram extract     : dataprep (pdf_ocr) + extraction -> noeuds/relations candidats
   3b. RECONCILIATION        : candidats entity_match -> studio/patch -> CANONIQUES validees
   3c. VALIDATEUR RADAR (3.5): bloque Lot sans cadastre / REZONES sans humain / relation sans preuve
   3d. PROJECTION (4.4)      : canoniques validees -> relationnel bitemporel
@@ -848,21 +848,21 @@ profil graphify et le schema relationnel **ne changent pas**.
 ```
 
 > **OCR / ASR (correction double-revue)** : les sources sont des **PDF et scans** ->
-> `dataprep.pdf_ocr` (graphify reel) gere l'OCR a l'etage 3a'. La **transcription
-> audio->texte (ASR)** des videos YouTube n'est **pas** dans graphify : elle est **en amont**
+> `dataprep.pdf_ocr` (engram reel) gere l'OCR a l'etage 3a'. La **transcription
+> audio->texte (ASR)** des videos YouTube n'est **pas** dans engram : elle est **en amont**
 > (WP4 recueil), produisant un texte qui devient une `Source`. A specifier dans WP4.
 
-### 6.1 Esquisse `graphify.yaml` (projet par ville) - format reel
+### 6.1 Esquisse `engram.yaml` (projet par ville) - format reel
 
-graphify pilote l'ingestion par un **project config** (distinct du profil). Format reel
-(`tests/fixtures/profile-demo/graphify.yaml`) : `inputs.corpus`, `inputs.registries`,
+engram pilote l'ingestion par un **project config** (distinct du profil). Format reel
+(`tests/fixtures/profile-demo/engram.yaml`) : `inputs.corpus`, `inputs.registries`,
 `dataprep.pdf_ocr`/`citation_minimum`, `outputs.state_dir`.
 
 ```yaml
-# ESQUISSE - graphify.yaml du projet VILLE (un par ville, D1)
+# ESQUISSE - engram.yaml du projet VILLE (un par ville, D1)
 version: 1
 profile:
-  path: graphify/ontology-profile.yaml         # PROFIL PARTAGE
+  path: engram/ontology-profile.yaml         # PROFIL PARTAGE
 inputs:
   corpus:
     - raw/avis/salaberry                        # corpus borne a la ville -> candidats bornes
@@ -877,16 +877,16 @@ dataprep:
   citation_minimum: page
   preserve_source_structure: true
 outputs:
-  state_dir: .graphify/salaberry-de-valleyfield # state_dir PAR VILLE (D1)
+  state_dir: .engram/salaberry-de-valleyfield # state_dir PAR VILLE (D1)
   write_html: true
   write_wiki: true
 ```
 
 ```yaml
-# ESQUISSE - graphify.yaml du projet PROVINCIAL (un seul, D1)
+# ESQUISSE - engram.yaml du projet PROVINCIAL (un seul, D1)
 version: 1
 profile:
-  path: graphify/ontology-profile.yaml
+  path: engram/ontology-profile.yaml
 inputs:
   corpus:
     - raw/cross-city                            # docs citant des cles provinciales
@@ -898,7 +898,7 @@ dataprep:
   pdf_ocr: auto
   citation_minimum: page
 outputs:
-  state_dir: .graphify/_provincial
+  state_dir: .engram/_provincial
 ```
 
 ### 6.2 Mapping aux 6 phases PROCESS / PROMPT
@@ -993,12 +993,12 @@ K : on sait quelle decision etait `validated` a K.
 - **Relations profil** : voir 1.2 (`located_in, located_at, governed_by, amends, rezones,
   splits, renames, merges, subdivides, targets_zone, targets_lot, assigned_zone, valued_by,
   constrains, derived_from, mentions, supersedes, raises_signal`).
-- **Projections relationnelles** (pas des noeuds graphify) : `ZoneVersion`, `LotVersion`,
+- **Projections relationnelles** (pas des noeuds engram) : `ZoneVersion`, `LotVersion`,
   `RegulatoryStage`, `ConstraintHit`.
 - **Relationnel uniquement** : `OpportunityDossier` (assemble par le scoring).
 - **PPCMOI/CPTAQ/derogations** : `DesignationEvent` sous-types + `Signal` kinds.
-- **Topologie graphify** : 1 projet par ville + 1 projet provincial (D1).
-- **Garanties radar** (hors graphify) : validateur avant projection (3.5), scope ville/periode
+- **Topologie engram** : 1 projet par ville + 1 projet provincial (D1).
+- **Garanties radar** (hors engram) : validateur avant projection (3.5), scope ville/periode
   (encodage normalized_terms), bitemporel/as-of (projection), regles d'acceptation.
 
 ### 8.2 V2 (differé, avec rationale)
@@ -1007,9 +1007,9 @@ K : on sait quelle decision etait `validated` a K.
 |---|---|
 | `PPCMOIProject`, `CPTAQDecision` (noeuds dedies) | sur-ingenierie sur pilote mono-ville ; en V1 `DesignationEvent` sous-types portent deja preuve + scoring. Promus quand une 2e ville prouve la variance de processus. |
 | `Region` (MRC) noeud | `mrcSlug` (attribut) suffit en V1 ; noeud si une vue MRC l'exige. |
-| `RegulatoryStage` / `ZoneVersion` / `LotVersion` noeuds graphify | restent des projections relationnelles tant qu'ils ne sont pas reconcilies. |
+| `RegulatoryStage` / `ZoneVersion` / `LotVersion` noeuds engram | restent des projections relationnelles tant qu'ils ne sont pas reconcilies. |
 | `MinorVarianceDecision` noeud | `DesignationEvent subtype minor-variance` suffit en V1. |
-| `HAS_STAGE`, `FEEDS_DOSSIER` relations graphify | aretes relationnelles en V1 (endpoints non-graphify). |
+| `HAS_STAGE`, `FEEDS_DOSSIER` relations engram | aretes relationnelles en V1 (endpoints non-engram). |
 | Renumerotation cadastrale de masse | seul `SUBDIVIDES` en V1 ; evenement de masse a modeliser en V2. |
 
 ---
@@ -1044,12 +1044,12 @@ K : on sait quelle decision etait `validated` a K.
 ## 10. Recapitulatif du perimetre de ce document
 
 - **Ecrit ici** : ce seul fichier (`docs/spec/SPEC_ONTOLOGY_DATA_MODEL.md`).
-- **Non ecrit** : aucun `ontology-profile.yaml`/`graphify.yaml` reel, aucun schema
+- **Non ecrit** : aucun `ontology-profile.yaml`/`engram.yaml` reel, aucun schema
   Zod/Drizzle reel, aucune migration, aucun code. Les blocs YAML/ts/sql sont des
   **esquisses** de design pour le sign-off.
 - **Prerequis** : PR#46 (base relationnelle bitemporelle) valide **avant** WP5 (D5).
-- **Prochain pas (apres sign-off)** : geler le profil graphify partage, creer les projets
-  `graphify.yaml` par ville + provincial, brancher l'etage EXPLOITATION WP4 (3a-3e),
+- **Prochain pas (apres sign-off)** : geler le profil engram partage, creer les projets
+  `engram.yaml` par ville + provincial, brancher l'etage EXPLOITATION WP4 (3a-3e),
   implementer les deltas relationnels (Bylaw/RegulatoryStage/Constraint/Adresse + pont
   canonique + bitemporel) et le job de projection (`projectAsOf`), en coherence avec le jalon
   J4 de `SPEC_PLAN_SCRAPING.md`.

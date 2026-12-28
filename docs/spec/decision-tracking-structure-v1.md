@@ -2,8 +2,8 @@
 
 > **⚠️ SUPERSÉDÉ le 2026-08-01 par [`decision-tracking-structure-v2.md`](./decision-tracking-structure-v2.md) (9 WP).**
 > La structure à 6 WP (§2) et la taxonomie figée des 29 sous-items (§8) ci-dessous **ne sont plus la
-> cible**. Motif : `WP3.4` (métriques) se confondait avec `graphify 3.4` (version d'annotation).
-> Règle de nommage v2 : une version porte toujours son artefact (`graphify v3.4`, `ontologie v2.2`),
+> cible**. Motif : `WP3.4` (métriques) se confondait avec `engram 3.4` (version d'annotation).
+> Règle de nommage v2 : une version porte toujours son artefact (`engram v3.4`, `ontologie v2.2`),
 > jamais un numéro nu ; `WPx.y` ne désigne qu'un sous-WP.
 > Ce document reste la **référence historique** des identifiants Track v1 (§8), qui restent valides :
 > la réorganisation v2 change le **parent** des sous-items, pas leur identifiant.
@@ -26,7 +26,7 @@ Top stable, immuable : on ajoute/ferme/déplace des **sous-lots** et **todos**, 
 | Code | Titre | Contenu (sous-lots) | RACI geo/immo | Critère de complétude |
 |---|---|---|---|---|
 | **WP1 · DATA** | Sources & substrat | villes(geo) · PV/avis/YouTube(acquisition) · zones(désignations, géo, grilles) · lots(cadastre, proprio, géo) | geo par défaut (foncier/géospatial) ; immo sur acquisition texte PV/avis/YT + scraping dur | Couches ciblées ont provenance, fraîcheur, clé de jointure (`citySlug`/`NO_LOT`/`codeAffiche`), couverture par axe, statut honnête fait/hypothèse/non-dispo/simulé |
-| **WP2 · EXTRACTION** | Signaux & ontologie | graphify (v2.3) · entités · citations/grounding · classification/confiance | **100 % IMMO — indélégable (le « SAUF »)** | Signaux des axes actifs ont source, date, extrait, page/bbox, confiance, type, statut, lien preuve ; reliquats explicitement `blocked`/`dropped` |
+| **WP2 · EXTRACTION** | Signaux & ontologie | engram (v2.3) · entités · citations/grounding · classification/confiance | **100 % IMMO — indélégable (le « SAUF »)** | Signaux des axes actifs ont source, date, extrait, page/bbox, confiance, type, statut, lien preuve ; reliquats explicitement `blocked`/`dropped` |
 | **WP3 · RÉCONCILIATION E2E & PREUVE** | Chaîne de vérité | signal→PDF/rawRef→citation/page/bbox→zone→grille→lot=opportunité · parité Steve · gates 33 | A immo (vérité opportunité) ; R geo (projection zone/lot/géométrie) | 33 opportunités démontrables avec preuve+zone+lot+grille+score ; chaque rupture visible avec cause ; 4 villes Steve diffables vs table de contrôle |
 | **WP4 · PRODUIT** | App radar client | 4 vues (Signaux/Opportunités/Évaluation/Sources) · fiche lot · filtres · buckets · marques/notes · exports · viewer preuve (restitution) · CS-L/CS-P · DS/app shell | A immo/produit ; R geo sur couches carto déléguées | 17 features Steve livrées ou explicitement planifiées/droppées ; démo répond « quoi faire maintenant » par ville/zone/lot sans cacher l'état de preuve |
 | **WP5 · PLATEFORME & SCALE** | Socle & industrialisation | S3-first · Postgres reconstructible · serverless/cron 1104 sans OOM · auth durable 15j · MCP · chat-ui · agents remote · déploiement/CD · perf/sécu | A immo-plateforme ; C geo (contrats OGC/S3) | Services reproductibles/sécurisés/observables ; auth durable OK ; PG rebuild depuis S3 ; agents ne cassent pas le writer Track |
@@ -113,7 +113,7 @@ item→WPx.y dans `docs/spec/reports/wp6-item-subitem-map.json` (111/111), rollu
 | WP1.2 | PV & sources textuelles — acquisition (immo) | `01KW7HWAQHW215XKNZRZH8JA3H` | wp1-data |
 | WP1.3 | Zones — désignations / géo / grilles | `01KW7HWAW2HCR0TYAX8R9R2CG0` | wp1-data |
 | WP1.4 | Lots — cadastre / propriétaires / géo | `01KW7HWB0K10Z2Q6QHQ2629YE6` | wp1-data |
-| WP2.1 | Graphify — pipeline v2.3 | `01KW7HWB54R8TB03EW9685YDTY` | wp2-extraction |
+| WP2.1 | Engram — pipeline v2.3 | `01KW7HWB54R8TB03EW9685YDTY` | wp2-extraction |
 | WP2.2 | Citations / grounding / page-bbox | `01KW7HWB9HD58SBNG438FVXWDB` | wp2-extraction |
 | WP2.3 | Ontologie — entités additionnelles | `01KW7HWBE0BATB0FQ10JJHWT2V` | wp2-extraction |
 | WP2.4 | Orchestration parsing à l'échelle | `01KW7HWBJJFH5AAVGZB9WEJEEG` | wp2-extraction |

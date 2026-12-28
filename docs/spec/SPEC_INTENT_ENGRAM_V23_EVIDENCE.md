@@ -1,14 +1,14 @@
-# SPEC INTENT — Graphify v2.3 evidence contract
+# SPEC INTENT — Engram v2.3 evidence contract
 
-> Status: intent / blocking contract for the next graphify rerun.
+> Status: intent / blocking contract for the next engram rerun.
 > Date: 2026-06-17.
-> Scope: graphify ontology output, Signal/DesignationEvent evidence, and rerun gating.
+> Scope: engram ontology output, Signal/DesignationEvent evidence, and rerun gating.
 
 ## 1. Decision
 
 The next ontology refresh is **v2.3**, not a silent v2.2 repair.
 
-Graphify v2.3 must be run with Claude Sonnet 4.6 once quota is available. It must preserve the useful v2.1/v2.2 signal surface while adding exhaustive evidence required by the product UI.
+Engram v2.3 must be run with Claude Sonnet 4.6 once quota is available. It must preserve the useful v2.1/v2.2 signal surface while adding exhaustive evidence required by the product UI.
 
 ## 2. Required fields
 
@@ -77,14 +77,14 @@ the following date axes:
 - `createdAt`: database projection/ingestion time only; never shown as the PV
   or signal source date unless explicitly labelled as ingestion time.
 
-Graphify v2.3 should use existing raw/parsed/run-manifest data as input. It
+Engram v2.3 should use existing raw/parsed/run-manifest data as input. It
 must not require a full rescrape when raw PDFs, parsed text, and run manifests
 already exist. If `publishedAt` is absent from a legacy sidecar but present in
 the run manifest, the manifest value is authoritative. If only the URL or title
 is available, extraction is allowed only when precision is explicit; partial
 dates must carry a precision/incomplete marker rather than inventing a day.
 
-The API/UI layer resolves document metadata server-side. Graphify should emit
+The API/UI layer resolves document metadata server-side. Engram should emit
 `docSha` and `rawRef`/`sourceUrl` where possible, but the API may enrich these
 refs from the S3 manifest/document projection before returning UI cards.
 
@@ -128,12 +128,12 @@ Blocking thresholds:
 
 ## 4. Execution constraints
 
-The run must use the graphify CLI/runtime path explicitly. Patching `latest.json` directly is not sufficient for v2.3.
+The run must use the engram CLI/runtime path explicitly. Patching `latest.json` directly is not sufficient for v2.3.
 
 Before running:
 
-- Align the repo/container graphify version with the system graphify CLI capability.
-- Record graphify package version, model, reasoning mode, prompt version, source graph version, raw manifest hash, and protected `z|m|p` manifest hash.
+- Align the repo/container engram version with the system engram CLI capability.
+- Record engram package version, model, reasoning mode, prompt version, source graph version, raw manifest hash, and protected `z|m|p` manifest hash.
 - Keep Sonnet 4.6 provenance distinct from Codex Spark or deterministic repair provenance.
 
 ## 5. Acceptance
@@ -152,7 +152,7 @@ The evidence work is split across three existing workpackages:
 - **Data PV / S3-first persistence**: persist `publishedAt` and title metadata
   during initial recueil, and add a repair path from existing run manifests and
   URLs without full rescrape.
-- **Graphify ontology v2.3**: require description, citation, document refs,
+- **Engram ontology v2.3**: require description, citation, document refs,
   distinct source dates, and non-regression gates for protected priority
   detections.
 - **Data model / API / UI selection bucket**: expose a `GraphSignalCard`

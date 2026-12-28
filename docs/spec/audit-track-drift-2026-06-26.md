@@ -23,7 +23,7 @@ Le drift Track est confirmé par deux audits Opus indépendants.
 
 - La chaîne `.track` paraît techniquement intègre.
 - Le problème est **sémantique**: les décisions, demandes utilisateur et PRs depuis mardi ne sont plus consolidées en items Track cohérents.
-- Avant mardi 2026-06-23, le tracking était globalement lisible: Graphify v2.3, evidence contract, geo/PDF overlay, geo zones/lots, auth fixes existaient comme fils reconnaissables.
+- Avant mardi 2026-06-23, le tracking était globalement lisible: Engram v2.3, evidence contract, geo/PDF overlay, geo zones/lots, auth fixes existaient comme fils reconnaissables.
 - Depuis mardi, des travaux rapides/branches/PRs ont été mergés ou laissés en worktree sans que Track garde le fil produit/architecture.
 
 Conséquence: Track contient des feuilles/bugs et quelques DONE génériques, mais il ne raconte plus correctement les **chantiers transverses**.
@@ -32,13 +32,13 @@ Conséquence: Track contient des feuilles/bugs et quelques DONE génériques, ma
 
 ## 2. Domaines où le drift est avéré
 
-### 2.1 Graphify / grounding / citations
+### 2.1 Engram / grounding / citations
 
 Item principal:
 
 | Item | Titre | État Track | Diagnostic |
 |---|---|---|---|
-| `01KVB478A9NVXDWQPZPK8T8PZ9` | Graphify v2.3 — Sonnet 4.6 descriptions and exhaustive citations | `in-progress` | État strictement défendable si “exhaustif” signifie zéro reliquat; mais Track manque les progrès récents. |
+| `01KVB478A9NVXDWQPZPK8T8PZ9` | Engram v2.3 — Sonnet 4.6 descriptions and exhaustive citations | `in-progress` | État strictement défendable si “exhaustif” signifie zéro reliquat; mais Track manque les progrès récents. |
 
 Preuves de progrès non suffisamment reliées à Track:
 
@@ -50,7 +50,7 @@ Preuves de progrès non suffisamment reliées à Track:
 | Helpers backfill citations | `7d1632d` |
 | Projection/gate Postgres | `071bba4` |
 | Auto-link PV provisoire | `9b59373`, `8c6c97b`, `28f369a` |
-| Citation recalc / Graphify 0.17 | `a742ebd`, `73336e9` — attention: selon audit, non stabilisés sur `origin/main` au moment de l’inspection |
+| Citation recalc / Engram 0.17 | `a742ebd`, `73336e9` — attention: selon audit, non stabilisés sur `origin/main` au moment de l’inspection |
 
 Reliquats observés dans artefacts locaux:
 
@@ -70,13 +70,13 @@ Track actuel contient des fragments:
 
 | Item | Titre | État |
 |---|---|---|
-| `01KVB2KF6PE59JBH38SGTGD580` | Graphify evidence contract — signal description, citation and PDF link | DONE |
+| `01KVB2KF6PE59JBH38SGTGD580` | Engram evidence contract — signal description, citation and PDF link | DONE |
 | `01KVDWBTA3E5KGRKR4Q649GYZ9` | Geo PDF overlay integration — signal evidence viewer with page bbox | DONE |
 | `01KVPBAHTPHH48EC4P7SED2QGX` | PDF viewer Preuve ne rend pas | DONE |
 
 Mais il manque un parent/fil architectural:
 
-> **Consolidation couche preuve — graphify refs → citation → raw/PDF → route document → viewer → overlay geo → fallback honnête.**
+> **Consolidation couche preuve — engram refs → citation → raw/PDF → route document → viewer → overlay geo → fallback honnête.**
 
 Travaux Git retrouvés mais dispersés:
 
@@ -165,14 +165,14 @@ Règle de consolidation:
 Créer un item de consolidation Track:
 
 ```text
-Titre: Recalage Track — drift post-2026-06-23 et consolidation des fils Graphify/PDF/Geo/Auth
+Titre: Recalage Track — drift post-2026-06-23 et consolidation des fils Engram/PDF/Geo/Auth
 Workspace: meta-track ou équivalent
 Kind: chore
 Realization: in-progress
-Statement: Audit Opus A/B du 2026-06-26 confirme un drift sémantique: travaux Graphify/citations, PDF/preuve/geo et auth 15j dispersés en PRs/branches sans items consolidés. Source: docs/spec/audit-track-drift-2026-06-26.md.
+Statement: Audit Opus A/B du 2026-06-26 confirme un drift sémantique: travaux Engram/citations, PDF/preuve/geo et auth 15j dispersés en PRs/branches sans items consolidés. Source: docs/spec/audit-track-drift-2026-06-26.md.
 ```
 
-### Batch B — Graphify v2.3
+### Batch B — Engram v2.3
 
 Sur `01KVB478A9NVXDWQPZPK8T8PZ9`, ajouter des critères de progrès, sans DONE strict:
 
@@ -206,10 +206,10 @@ Statement: Les runs de reprise 2026-06-26 laissent laurierville et saint-eustach
 Créer un item parent:
 
 ```text
-Titre: Consolidation couche preuve — citation/PDF/rawRef de graphify au viewer
+Titre: Consolidation couche preuve — citation/PDF/rawRef de engram au viewer
 Workspace: wp5-ontology ou frontB-geo
 Kind: feature
-Statement: Regrouper les PRs de preuve dispersées: refs graphify, citation, sourceUrl/rawRef, page/bbox, route /api/documents/raw, fallback scrapeStore, viewer preuve, multi-signaux, navigation signal, affichage honnête preuve indisponible. Preuves: 80c4eff, 21211cd, 744f3be, c144203, c5827c2, acd67b2, fcae4bc, 598ead0, f5dbdbf, 461cf58, a81ab99.
+Statement: Regrouper les PRs de preuve dispersées: refs engram, citation, sourceUrl/rawRef, page/bbox, route /api/documents/raw, fallback scrapeStore, viewer preuve, multi-signaux, navigation signal, affichage honnête preuve indisponible. Preuves: 80c4eff, 21211cd, 744f3be, c144203, c5827c2, acd67b2, fcae4bc, 598ead0, f5dbdbf, 461cf58, a81ab99.
 ```
 
 Critères d’acceptation proposés:
@@ -219,7 +219,7 @@ Critères d’acceptation proposés:
 3. ScrapeStore est consulté quand le store principal ne contient pas le document.
 4. Multi-signaux et navigation signal fonctionnent.
 5. Absence de preuve est affichée honnêtement.
-6. Ce parent ne valide pas l’exhaustivité Graphify: seulement la couche de restitution de preuve.
+6. Ce parent ne valide pas l’exhaustivité Engram: seulement la couche de restitution de preuve.
 
 ### Batch D — ownership geo de la preuve
 
@@ -229,12 +229,12 @@ Créer un item:
 Titre: Ownership geo de la preuve PDF liée aux signaux/zones/lots
 Workspace: frontB-geo
 Kind: feature
-Statement: Formaliser que le parcours geo/signaux consomme les preuves PDF/citations produites par DATA/Graphify et les rend comme couche geo native. Sources: docs/data-division-immo-geo, e109a65, 3021485, 630a05c, 8173591, 4639c4d, 5de8992.
+Statement: Formaliser que le parcours geo/signaux consomme les preuves PDF/citations produites par DATA/Engram et les rend comme couche geo native. Sources: docs/data-division-immo-geo, e109a65, 3021485, 630a05c, 8173591, 4639c4d, 5de8992.
 ```
 
 Critères:
 
-1. DATA/Graphify produit refs et documents.
+1. DATA/Engram produit refs et documents.
 2. Geo résout signal→zone/lot et affiche la preuve associée.
 3. Les responsabilités immo vs geo sont explicites.
 4. Les bugs geo/PDF ne sont plus masqués sous un seul bug viewer.
@@ -264,10 +264,10 @@ Critères d’acceptation:
 
 | Item | Action proposée |
 |---|---|
-| `01KVB3PV4X8AXSZR5DF249X21X` Graphify version parity | Mettre `in-progress` + noter que la parité 0.17 n’est pas stabilisée sur main si c’est encore vrai. |
-| `01KVB2FB12QHXSE2J2ZMRA45NC` Graphify legacy redo OBSOLÈTE | Annuler comme subsumé par v2.3, ou le garder actif explicitement; ne pas laisser TO-DO ambigu. |
-| `01KTWQEP5BDD711394PPKBP234` graphify→DB Postgres | Clôturer comme réalisé/doublon via A.3.1 si validé. |
-| `01KTWQEH2ATBCD75BDZY48GWHC` parsing graphify PV | Passer `in-progress`, partiel non exhaustif. |
+| `01KVB3PV4X8AXSZR5DF249X21X` Engram version parity | Mettre `in-progress` + noter que la parité 0.17 n’est pas stabilisée sur main si c’est encore vrai. |
+| `01KVB2FB12QHXSE2J2ZMRA45NC` Engram legacy redo OBSOLÈTE | Annuler comme subsumé par v2.3, ou le garder actif explicitement; ne pas laisser TO-DO ambigu. |
+| `01KTWQEP5BDD711394PPKBP234` engram→DB Postgres | Clôturer comme réalisé/doublon via A.3.1 si validé. |
+| `01KTWQEH2ATBCD75BDZY48GWHC` parsing engram PV | Passer `in-progress`, partiel non exhaustif. |
 | `01KTWQF6YVGJKWNRC99FNQ7XGR` orchestration remote | Passer `in-progress` ou re-scoper; pas DONE sans preuve remote. |
 
 ---
@@ -283,7 +283,7 @@ Critères d’acceptation:
 
 ```bash
 git add .track/events.jsonl .track/head.json docs/spec/audit-track-drift-2026-06-26.md
-git commit -m "chore(track): consolidate drift audit for graphify pdf geo auth"
+git commit -m "chore(track): consolidate drift audit for engram pdf geo auth"
 ```
 
 ---
@@ -291,7 +291,7 @@ git commit -m "chore(track): consolidate drift audit for graphify pdf geo auth"
 ## 5. À ne pas faire
 
 - Ne pas passer `01KVB478A9NVXDWQPZPK8T8PZ9` à DONE si le scope reste “exhaustive citations”.
-- Ne pas confondre “viewer PDF fonctionne” avec “toutes les citations Graphify sont exhaustives”.
+- Ne pas confondre “viewer PDF fonctionne” avec “toutes les citations Engram sont exhaustives”.
 - Ne pas utiliser les liens PV `provisional` comme preuve verbatim complète.
 - Ne pas considérer un artefact `tmp/` comme preuve durable sans archivage ou commit.
 - Ne pas masquer auth 15j sous les anciens fixes `prompt=login`; c’est un nouveau besoin produit/sécurité à part entière.

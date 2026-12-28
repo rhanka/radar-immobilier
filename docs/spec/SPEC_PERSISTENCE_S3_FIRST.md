@@ -15,7 +15,7 @@ Cette inversion source-de-vérité résout directement le « on va pas reperdre 
 
 État actuel = anti-pattern à corriger :
 - résultats de scraping = ~57 `*.fixture.ts` dans git (2,9 Mo, croissance linéaire/ville) ;
-- parsing/graphify = seedé dans un Postgres éphémère (perdu au crash) ;
+- parsing/engram = seedé dans un Postgres éphémère (perdu au crash) ;
 - SCW S3 (`radar-immobilier-docs-pocs`) = **vide** (le code `ObjectStore`/`rawObjectKey` existe mais **personne n'appelle `put()`**).
 
 ---
@@ -45,11 +45,11 @@ runs/zz-repair-published-at/{YYYY-MM-DD}T{HHMMSS}Z-{runId}/manifest.jsonl
 parsed/{citySlug}/{sourceKind}/{docSha256}/{parserVersion}/extract.json.gz   # mentions Zod (@radar/domain): règlements, zones, avisDeMotion, changementZonage, offsets
 parsed/{citySlug}/{sourceKind}/{docSha256}/{parserVersion}/text.txt.gz        # texte extrait (pdftotext)
 
-# 1.3 GRAPHIFY (non déterministe → version + inputsetHash + pointeur)
-graph/{citySlug}/{graphifyVersion}/{inputsetHash}/graph.json.gz
-graph/{citySlug}/{graphifyVersion}/{inputsetHash}/descriptions.json.gz        # wiki describe (cher → cache)
-graph/{citySlug}/{graphifyVersion}/{inputsetHash}/inputs.json                 # (docSha, parserVersion) consommés → audit "quel PV a produit ce nœud"
-graph/{citySlug}/latest.json                                                  # pointeur { graphifyVersion, inputsetHash, builtAt }
+# 1.3 ENGRAM (non déterministe → version + inputsetHash + pointeur)
+graph/{citySlug}/{engramVersion}/{inputsetHash}/graph.json.gz
+graph/{citySlug}/{engramVersion}/{inputsetHash}/descriptions.json.gz        # wiki describe (cher → cache)
+graph/{citySlug}/{engramVersion}/{inputsetHash}/inputs.json                 # (docSha, parserVersion) consommés → audit "quel PV a produit ce nœud"
+graph/{citySlug}/latest.json                                                  # pointeur { engramVersion, inputsetHash, builtAt }
 
 # 1.4 REGISTRE / ÉTAT / FIXTURES
 registry/{gitSha}/cities.jsonl        # config 1000 villes, publiée depuis git au déploiement
@@ -58,7 +58,7 @@ state/{citySlug}/{sourceKind}.json    # scrape-status SHARDÉ (un écrivain par 
 fixtures/{family}/…                   # corpus de test étendu (hors git), tests d'intégration optionnels
 ```
 
-**Immutabilité / coûts** : versioning bucket activé (ceinture-bretelles) ; lifecycle = pas d'expiration `raw/`+`graph/` (mémoire du système), Glacier `runs/` anciens si besoin. **Listing interdit en chemin chaud** → manifestes + `latest.json` font l'index ; LIST réservé au rebuild/audit, borné par préfixe ville (~10²–10³ objets). Ordre d'écriture = protocole de commit : bytes CAS → meta → manifest (dernier). Manifest présent ⇒ tout ce qu'il référence existe. Volumétrie raw ≈ 12 Go/an (<1 €/mois) ; le coût dominant = LLM graphify, maîtrisé par le cache CAS.
+**Immutabilité / coûts** : versioning bucket activé (ceinture-bretelles) ; lifecycle = pas d'expiration `raw/`+`graph/` (mémoire du système), Glacier `runs/` anciens si besoin. **Listing interdit en chemin chaud** → manifestes + `latest.json` font l'index ; LIST réservé au rebuild/audit, borné par préfixe ville (~10²–10³ objets). Ordre d'écriture = protocole de commit : bytes CAS → meta → manifest (dernier). Manifest présent ⇒ tout ce qu'il référence existe. Volumétrie raw ≈ 12 Go/an (<1 €/mois) ; le coût dominant = LLM engram, maîtrisé par le cache CAS.
 
 `publishedAt` is duplicated deliberately: it is written in the run manifest
 for audit/rebuild, and should also be present in new raw sidecars when known so
@@ -91,7 +91,7 @@ precision marker and unknown dates remain absent.
 
 Tables = **projections** : `documents` (meta+manifests), `mentions`/`signals` (parsed), `graph_nodes`/`graph_edges` (graph `latest.json`, upserts `ON CONFLICT` existants), PostGIS lots/zones (Adresses Québec, géométries cachées en S3 après download). `scrape_status` = **vue projetée de `state/`**.
 
-**Matérialisation** : table `projection_meta {stream, lastAppliedKey, parserVersion, graphifyVersion}`. Le **projecteur** (seul écrivain DB) lit les manifestes/pointeurs > `lastAppliedKey` et applique des upserts idempotents. **`radar db rebuild`** = LIST `runs/` + `graph/*/latest.json`, replay chronologique, cible < 1 h pour 1000 villes, **testé en CI** (MinIO + mini-corpus). Cohérence : la DB peut être *en retard*, jamais *en avance* (S3 écrit d'abord) ; lag accepté = minutes ; pas de 2PC.
+**Matérialisation** : table `projection_meta {stream, lastAppliedKey, parserVersion, engramVersion}`. Le **projecteur** (seul écrivain DB) lit les manifestes/pointeurs > `lastAppliedKey` et applique des upserts idempotents. **`radar db rebuild`** = LIST `runs/` + `graph/*/latest.json`, replay chronologique, cible < 1 h pour 1000 villes, **testé en CI** (MinIO + mini-corpus). Cohérence : la DB peut être *en retard*, jamais *en avance* (S3 écrit d'abord) ; lag accepté = minutes ; pas de 2PC.
 
 ---
 
@@ -102,20 +102,20 @@ Tables = **projections** : `documents` (meta+manifests), `mentions`/`signals` (p
    GET index → sha inchangé ? stop. | fetch nouveaux → PUT raw cas + meta | PUT runs/.../manifest.jsonl  (commit)
 [worker parse]    (S3 only ; déclenché par diff manifest vs parsed/)
    doc sans parsed/{parserVersion}/ → GET raw → pdftotext → extraction → PUT parsed/extract.json.gz  (idempotent HEAD-skip)
-[worker graphify] (S3 only ; déclenché si inputsetHash change)
-   graph/{city}/{ver}/{inputsetHash}/ existe ? skip. | graphify extract + wiki describe → PUT graph + inputs | PUT latest.json
+[worker engram] (S3 only ; déclenché si inputsetHash change)
+   graph/{city}/{ver}/{inputsetHash}/ existe ? skip. | engram extract + wiki describe → PUT graph + inputs | PUT latest.json
 [projecteur]      (SEUL process avec accès DB ; tourne avec l'API)
    manifests > lastAppliedKey → upsert documents/mentions/signals | graph latest.json modifiés → upsert graph_nodes/edges | avance projection_meta
 ```
 
-**Scheduler = boucle de réconciliation** : `travail = désiré − présent` (diff de manifestes) — **pas de file de messages à opérer**. Chaque étape = fonction `(entrées CAS, version code) → clé déterministe` ; crash = relance + HEAD-skip. Un crash pendant graphify ne perd plus rien (raw/parsed déjà sur SCW).
+**Scheduler = boucle de réconciliation** : `travail = désiré − présent` (diff de manifestes) — **pas de file de messages à opérer**. Chaque étape = fonction `(entrées CAS, version code) → clé déterministe` ; crash = relance + HEAD-skip. Un crash pendant engram ne perd plus rien (raw/parsed déjà sur SCW).
 
 ---
 
 ## 6. Exécution des 1000 jobs (sans OOM)
 
 - **Phase 1 (immédiat)** : runner local unique, `p-limit` 4–8 fetches concurrents, **politeness par domaine** (1 req/s/domaine, user-agent honnête), zéro Postgres embarqué. 1000 index + N PDFs = dizaines de minutes, ~100 Mo. **L'OOM disparaît par construction** : on ne boote plus aucune stack par ville (l'OOM venait des stacks docker/Postgres parallèles, pas du scraping).
-- **Phase 2** : **SCW Serverless Jobs + Cron** (fr-par, même région que le bucket → pas d'egress, IAM scopé). Le worker phase 1 (sans état, S3-only) se containerise tel quel ; 1 job = batch ~50 villes (partition stable par hash slug), concurrence 4–8 jobs, cron quotidien ; graphify/LLM en jobs séparés (déclenchés sur inputset modifié).
+- **Phase 2** : **SCW Serverless Jobs + Cron** (fr-par, même région que le bucket → pas d'egress, IAM scopé). Le worker phase 1 (sans état, S3-only) se containerise tel quel ; 1 job = batch ~50 villes (partition stable par hash slug), concurrence 4–8 jobs, cron quotidien ; engram/LLM en jobs séparés (déclenchés sur inputset modifié).
 - **Pas de file managée en v1** : la réconciliation sur S3 (manifests + state shardé) *est* la file. SCW Queues/NATS seulement si latence < 1 h devient un besoin.
 
 ---
@@ -124,8 +124,8 @@ Tables = **projections** : `documents` (meta+manifests), `mentions`/`signals` (p
 
 1. **BUG `rawObjectKey()`** (`api/src/storage/object-store.ts`) : met `raw/{source}/{YYYY}/{MM}/{DD}/{sha}.{ext}` → la **date de fetch dans la clé casse la dédup par contenu** (même PDF refetché = autre clé). → **CAS pur** `raw/{city}/{kind}/cas/{sha}.{ext}` ; la temporalité va dans les manifestes. À corriger **avant le 1ᵉʳ objet réel**.
 2. **BUG course `scrape-status/store.ts`** : `STORE_KEY="scrape-status/index.json"` + `readAll → upsert → put` sur **UN objet global** → **perte de mises à jour garantie** à 1000 villes concurrentes. → **sharder `state/{city}/{kind}.json`** (un écrivain/clé) ; l'agrégat devient une projection.
-3. **Loi 25** : les PV bruts **contiennent des noms** (dérogations nominatives, période de questions citoyenne). Documents publics, mais : bucket `raw/` **privé, jamais servi tel quel** ; **filtrage PII au parsing** ; **schéma Zod de `extract.json` interdit tout champ « nom »** ; **jamais de personne physique comme nœud graphify**. Documenter finalité + rétention.
-4. **Graphify non déterministe + coûteux** : sans clé `inputsetHash`, chaque re-run réécrit/re-paye → le cache CAS + pointeur `latest.json` (last-writer-wins, les deux versions restent) contiennent le coût.
+3. **Loi 25** : les PV bruts **contiennent des noms** (dérogations nominatives, période de questions citoyenne). Documents publics, mais : bucket `raw/` **privé, jamais servi tel quel** ; **filtrage PII au parsing** ; **schéma Zod de `extract.json` interdit tout champ « nom »** ; **jamais de personne physique comme nœud engram**. Documenter finalité + rétention.
+4. **Engram non déterministe + coûteux** : sans clé `inputsetHash`, chaque re-run réécrit/re-paye → le cache CAS + pointeur `latest.json` (last-writer-wins, les deux versions restent) contiennent le coût.
 5. **Bucket prod ≠ `-pocs`** : créer le bucket prod avec **IAM scopé** : clé write-only préfixe `raw/+runs/+state/` (scrapers), clé read-only (projecteur).
 6. **« Reconstructible » non testé = mensonge** : `rebuild-from-s3` **doit** être un test CI (MinIO + mini-corpus).
 7. **Dérive des sites municipaux** : ~quelques %/mois cassent (refonte CMS) → lignes `error` des manifests + `state` alimentent un dashboard de santé ; budget d'entretien permanent assumé.

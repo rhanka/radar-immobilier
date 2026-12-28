@@ -158,7 +158,7 @@ When only page/excerpt is available, the PDF opens at the page and the excerpt i
 shown next to the viewer.
 
 The UI must not silently omit missing evidence. Missing citation, PDF link, page,
-or bbox is shown as an evidence completeness state so Graphify v2.3 gaps remain
+or bbox is shown as an evidence completeness state so Engram v2.3 gaps remain
 visible.
 
 ## 8. API/Data Contracts To Confirm

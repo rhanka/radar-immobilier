@@ -29,7 +29,7 @@ AWAITED done non signé = needs_review. Track = vérité, PG = projection lectur
 - 6 items `role:workpackage` créés (table ci-dessus). `track query --role workpackage` retourne **6** (était `[]`). `track report --wp` affiche la forêt des 6 WP.
 - Mapping item→WP **ratifié et vérifié** : **111/111 items** mappés (exactement 1 WP chacun ; 0 doublon ; correspondance exacte avec les 111 items réels). Distribution :
   **WP1=24 · WP2=20 · WP3=8 · WP4=34 · WP5=21 · WP6=4** (= 111).
-  Splits à matérialiser (item à cheval rattaché au WP dominant, todo split) : **11 notés** (ex. A.2.3 YouTube part graphify→WP2 ; WP A.2 part agents remote→WP5 ; consolidation preuve part viewer→WP4 ; CS-P3 export/import→WP4). Détail dans `wp6-item-wp-map.json`.
+  Splits à matérialiser (item à cheval rattaché au WP dominant, todo split) : **11 notés** (ex. A.2.3 YouTube part engram→WP2 ; WP A.2 part agents remote→WP5 ; consolidation preuve part viewer→WP4 ; CS-P3 export/import→WP4). Détail dans `wp6-item-wp-map.json`.
 
 ### ⚠️ CONSTAT BLOQUANT (corrigé proprement, pas de hand-edit)
 `track item reparent <item> --parent <wp>` **échoue pour les 111** avec

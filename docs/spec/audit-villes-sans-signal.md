@@ -23,7 +23,7 @@ SELECT count(*) FROM (
 
 **714 villes** ont au moins un signal détecté ; **295 villes** (29,2 %) ont un graphe v2.3 mais zéro Signal ni DesignationEvent.
 
-Toutes les 295 villes ont un `graph/latest.json` sur SCW (`radar-immobilier-docs-pocs`), confirmant que le pipeline graphify a bien tourné.
+Toutes les 295 villes ont un `graph/latest.json` sur SCW (`radar-immobilier-docs-pocs`), confirmant que le pipeline engram a bien tourné.
 
 ---
 
@@ -58,11 +58,11 @@ Lecture de `graph/{city}/latest.json` pour chacune des 295 villes :
 - PDFs extractables avec mots-clés de zonage fort : 6/36 (16,7 %)
 - Villes avec au moins un hit de zonage : 4/20 (20 %)
 
-### 2.3 Analyse des runs anciens graphify (pre-v2.3)
+### 2.3 Analyse des runs anciens engram (pre-v2.3)
 
-Scan de `parsed/{city}/graphify/*/graph.json` pour les 295 villes :
+Scan de `parsed/{city}/engram/*/graph.json` pour les 295 villes :
 
-- **13 villes** avaient des Signals dans des runs graphify anciens, absents du graphe v2.3 courant
+- **13 villes** avaient des Signals dans des runs engram anciens, absents du graphe v2.3 courant
 - **282 villes** n'ont jamais eu de Signal dans aucun run
 
 ---
@@ -72,7 +72,7 @@ Scan de `parsed/{city}/graphify/*/graph.json` pour les 295 villes :
 ### 3.1 Villes avec sous-extraction confirmée (Signal perdu ou non capté)
 
 #### Brigham (catégorie C — HTML)
-- Runs anciens : **5 signaux** dans graphify pré-v2.3
+- Runs anciens : **5 signaux** dans engram pré-v2.3
 - Signaux trouvés :
   - `DesignationEvent` : Subdivision lot 3 521 520 → lots 6 715 283 + 6 715 284 (résol. 26-03-059, contribution parcs 4 500 $)
   - `DesignationEvent` : Subdivision lot 3 520 533 → lots 6 715 716 + 6 715 717 (résol. 26-03-060, contribution parcs 4 800 $)
@@ -83,7 +83,7 @@ Scan de `parsed/{city}/graphify/*/graph.json` pour les 295 villes :
 - **Verdict : sous-extraction v2.3, signaux réels perdus**
 
 #### Chartierville (catégorie D — PDF texte extractable)
-- Aucun signal dans graphe v2.3, aucun dans ancien graphify
+- Aucun signal dans graphe v2.3, aucun dans ancien engram
 - `pdftotext` sur PV 2026-01-12 → hit confirmé :  
   > *"CONSIDÉRANT la lettre transmise à M. Daniel Lauzon concernant son projet de lotissement et qui confirme la décision du conseil quant à la contribution pour fins de parcs et terrains de jeux [...] la contribution s'élève à 6 691,10 $"*
 - **Verdict : sous-extraction v2.3, signal réel dans le texte non capté**
@@ -119,7 +119,7 @@ Scan de `parsed/{city}/graphify/*/graph.json` pour les 295 villes :
 
 #### Roquemaure, Gallichan, Lorrainville (catégorie B/D)
 - PDFs scannés non extractables → impossible à confirmer
-- Pas de signal dans anciens runs graphify (runs anciens analysés)
+- Pas de signal dans anciens runs engram (runs anciens analysés)
 - **Verdict : inconnu** (scannés → nécessite OCR pour trancher)
 
 #### Bois-Franc, Manseau, Blue-Sea partial (catégorie D)
@@ -150,21 +150,21 @@ Sur les 133 villes avec catégories B+C+D+E (documents présents) :
 | Vraie absence probable (texte, 0 hit zonage) | **~40** | 65% texte × 80% pas de zonage sur D |
 
 **Estimation conservatrice** :
-- Villes récupérables par re-graphify seul (documents texte déjà présents) : **20–30 villes**
+- Villes récupérables par re-engram seul (documents texte déjà présents) : **20–30 villes**
 - Villes récupérables avec OCR (PDFs scannés) : **15–20 villes supplémentaires**
 - Villes récupérables avec scraper amélioré (HTML/SPA) : **34+ villes** (cat C + grandes villes)
 - Villes sans activité réelle de zonage (vraie absence) : **~100–120 villes** (cat A1 = 104 + fraction D sans hit)
 
 ### 4.2 Résumé chiffré
 
-| Catégorie | Villes | Récupérables par re-graphify | Récupérables avec effort |
+| Catégorie | Villes | Récupérables par re-engram | Récupérables avec effort |
 |-----------|--------|------------------------------|--------------------------|
 | A1 — Pas scrappées | 104 | 0 (pas de docs) | ~30 (scraper improved) |
 | A2 — Scraper vide | 22 | 0 | ~10 (Playwright/OCR) |
-| A3 — Runs non-vides, graphe vide | 36 | ~15 (re-graphify) | 25 |
+| A3 — Runs non-vides, graphe vide | 36 | ~15 (re-engram) | 25 |
 | B — PDFs scannés | 12 | 0 | ~6 (OCR pipeline) |
-| C — HTML | 34 | ~10 (re-graphify HTML-capable) | 25 |
-| D — PDFs texte | 76 | ~20 (re-graphify) | 20 |
+| C — HTML | 34 | ~10 (re-engram HTML-capable) | 25 |
+| D — PDFs texte | 76 | ~20 (re-engram) | 20 |
 | E — Mixte | 11 | ~5 | 8 |
 | **TOTAL** | **295** | **~50** | **~125** |
 
@@ -189,7 +189,7 @@ Sur les 133 villes avec catégories B+C+D+E (documents présents) :
 - Graphe v2.3 : 1 nœud (Municipality seul), 0 source, 0 signal
 - Ces villes sont scrapées mais leurs portails web bloquent l'extracteur
 - Représentent un potentiel de signaux très élevé (meetings fréquents, projets importants)
-- **Ne font PAS partie du gisement récupérable par re-graphify seul**
+- **Ne font PAS partie du gisement récupérable par re-engram seul**
 
 ---
 
@@ -200,16 +200,16 @@ Sur les 133 villes avec catégories B+C+D+E (documents présents) :
 | Profil | Villes | % |
 |--------|--------|---|
 | **Vraie absence d'activité zonage** | ~100–120 | ~37–41 % |
-| **Sous-extraction graphify v2.3** | ~50–65 | ~17–22 % |
+| **Sous-extraction engram v2.3** | ~50–65 | ~17–22 % |
 | **PDFs scannés (OCR requis)** | ~40 | ~14 % |
 | **Scraper/SPA bloqué** | ~40–60 | ~14–20 % |
 | **Indéterminé / mixte** | ~20–30 | ~7–10 % |
 
-**Conclusion principale : ~55–60 % des 295 ont une raison structurelle (vraie absence ou scraper bloqué), ~20–25 % représentent un gisement récupérable par re-graphify.**
+**Conclusion principale : ~55–60 % des 295 ont une raison structurelle (vraie absence ou scraper bloqué), ~20–25 % représentent un gisement récupérable par re-engram.**
 
 ### 6.2 Gisement récupérable estimé
 
-- **~50 villes récupérables immédiatement** par re-graphify (docs texte présents, pas de signal extrait)
+- **~50 villes récupérables immédiatement** par re-engram (docs texte présents, pas de signal extrait)
 - **~20 villes supplémentaires** avec pipeline OCR (PDFs scannés)
 - **~35 villes** si scraper HTML/SPA amélioré (catégorie C + portails bloqués)
 
@@ -217,9 +217,9 @@ Sur les 133 villes avec catégories B+C+D+E (documents présents) :
 
 ## 7. Recommandations
 
-### Reco 1 — Re-graphify ciblé des 13 villes à signaux perdus (priorité haute)
+### Reco 1 — Re-engram ciblé des 13 villes à signaux perdus (priorité haute)
 Les 13 villes avec signaux dans anciens runs mais absents de v2.3 sont le gisement
-le plus certain. Relancer graphify sur leurs PVs les plus récents avec un contexte
+le plus certain. Relancer engram sur leurs PVs les plus récents avec un contexte
 plus riche (forcer l'extraction de mentions de lotissement, subdivision, dérogation).
 
 **Villes concernées** :
@@ -229,7 +229,7 @@ plus riche (forcer l'extraction de mentions de lotissement, subdivision, déroga
 `saint-telesphore`\*, `stoke`  
 (\* = signaux anciens probablement faux positifs, à vérifier manuellement)
 
-### Reco 2 — Re-graphify des catégories D + A3 (priorité moyenne)
+### Reco 2 — Re-engram des catégories D + A3 (priorité moyenne)
 ~50 villes supplémentaires ont des PDFs texte-extractables mais sans signal.
 Un passage sur les PVs les plus récents avec un prompt plus sensible aux
 mentions implicites (permis émis, contribution parcs, demandes CPTAQ) devrait
@@ -242,8 +242,8 @@ Exemple validé : **Chartierville** (lotissement Daniel Lauzon, 6 691 $),
 ~40 villes ont uniquement des PDFs scannés. L'investissement OCR est non-trivial
 (Textract/Tesseract) mais permettrait de débloquer ~15–20 villes supplémentaires.
 
-### Reco 4 — Ne pas re-graphify les 104 villes A1 ni les grandes villes bloquées
-Ces villes n'ont pas de contenu brut disponible. Le re-graphify n'apporterait rien.
+### Reco 4 — Ne pas re-engram les 104 villes A1 ni les grandes villes bloquées
+Ces villes n'ont pas de contenu brut disponible. Le re-engram n'apporterait rien.
 La correction est au niveau du scraper (Playwright, anti-detect, authentification).
 
 ### Reco 5 — Purge des signaux parasites Saint-Télésphore / Saint-Prosper
@@ -258,7 +258,7 @@ Les signaux génériques issus d'anciens runs pour ces deux villes ne doivent pa
 - Bucket S3 : `radar-immobilier-docs-pocs` (Scaleway fr-par)
 - Graphes SCW : `graph/{city}/latest.json` (1 118 villes avec latest.json)
 - PDFs bruts : `raw/proces-verbaux-{city}/cas/{sha}.pdf`
-- Anciens runs graphify : `parsed/{city}/graphify/*/graph.json`
+- Anciens runs engram : `parsed/{city}/engram/*/graph.json`
 - Extraction texte : `pdftotext` (poppler 24.02.0)
 
 ---

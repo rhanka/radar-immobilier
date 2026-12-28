@@ -80,8 +80,8 @@
       "itemId": "01KTQP5F227ETENEGY0E03F4XJ",
       "wpId": "01KW775D02BW0DRNEA8RP6BTG8",
       "wpCode": "WP1",
-      "split": "part graphify→WP2",
-      "title": "A.2.3 YouTube seances: download + transcrit (Voxtral si besoin) + graphify",
+      "split": "part engram→WP2",
+      "title": "A.2.3 YouTube seances: download + transcrit (Voxtral si besoin) + engram",
       "sourceWorkspace": "frontA-data",
       "realization": "done",
       "bucket": "DONE"
@@ -281,7 +281,7 @@
       "wpId": "01KW775D4QVAD4V4Z0JKAME5TZ",
       "wpCode": "WP2",
       "split": null,
-      "title": "Parsing graphify PV — exploitation sémantique (Sonnet 4.6)",
+      "title": "Parsing engram PV — exploitation sémantique (Sonnet 4.6)",
       "sourceWorkspace": "reorientation",
       "realization": "in-progress",
       "bucket": "TO-DO"
@@ -291,7 +291,7 @@
       "wpId": "01KW775D4QVAD4V4Z0JKAME5TZ",
       "wpCode": "WP2",
       "split": null,
-      "title": "Graphify legacy redo OBSOLÈTE — remplacé par Graphify v2.3",
+      "title": "Engram legacy redo OBSOLÈTE — remplacé par Engram v2.3",
       "sourceWorkspace": "wp5-ontology",
       "realization": "cancelled",
       "bucket": "DROPPED"
@@ -301,7 +301,7 @@
       "wpId": "01KW775D4QVAD4V4Z0JKAME5TZ",
       "wpCode": "WP2",
       "split": null,
-      "title": "WP5-V1 — Ontologie graphify + modèle bitemporel Zod+PostGIS",
+      "title": "WP5-V1 — Ontologie engram + modèle bitemporel Zod+PostGIS",
       "sourceWorkspace": "wp5-ontology",
       "realization": "done",
       "bucket": "DONE"
@@ -321,7 +321,7 @@
       "wpId": "01KW775D4QVAD4V4Z0JKAME5TZ",
       "wpCode": "WP2",
       "split": null,
-      "title": "WP5 — Studio write-core (accept/reject -> patches graphify)",
+      "title": "WP5 — Studio write-core (accept/reject -> patches engram)",
       "sourceWorkspace": "wp5-ontology",
       "realization": "done",
       "bucket": "DONE"
@@ -331,7 +331,7 @@
       "wpId": "01KW775D4QVAD4V4Z0JKAME5TZ",
       "wpCode": "WP2",
       "split": null,
-      "title": "Reconciliation graphify VISIBLE — chevauchement cross-source reel (avis<->reglement meme Bylaw)",
+      "title": "Reconciliation engram VISIBLE — chevauchement cross-source reel (avis<->reglement meme Bylaw)",
       "sourceWorkspace": "wp5-ontology",
       "realization": "done",
       "bucket": "DONE"
@@ -341,7 +341,7 @@
       "wpId": "01KW775D4QVAD4V4Z0JKAME5TZ",
       "wpCode": "WP2",
       "split": null,
-      "title": "llmesh — extraction semantique graphify via @sentropic/llm-mesh (enrolment token)",
+      "title": "llmesh — extraction semantique engram via @sentropic/llm-mesh (enrolment token)",
       "sourceWorkspace": "wp5-ontology",
       "realization": "done",
       "bucket": "DONE"
@@ -351,7 +351,7 @@
       "wpId": "01KW775D4QVAD4V4Z0JKAME5TZ",
       "wpCode": "WP2",
       "split": null,
-      "title": "WP5 — Studio write-core (accept/reject -> patches graphify, token-gated)",
+      "title": "WP5 — Studio write-core (accept/reject -> patches engram, token-gated)",
       "sourceWorkspace": "wp5-ontology",
       "realization": "done",
       "bucket": "DONE"
@@ -371,7 +371,7 @@
       "wpId": "01KW775D4QVAD4V4Z0JKAME5TZ",
       "wpCode": "WP2",
       "split": null,
-      "title": "Graphify evidence contract — signal description, citation and PDF link",
+      "title": "Engram evidence contract — signal description, citation and PDF link",
       "sourceWorkspace": "wp5-ontology",
       "realization": "done",
       "bucket": "DONE"
@@ -381,7 +381,7 @@
       "wpId": "01KW775D4QVAD4V4Z0JKAME5TZ",
       "wpCode": "WP2",
       "split": null,
-      "title": "Entités additionnelles ontologie graphify (dates, adresses, résolutions, personnes publiques)",
+      "title": "Entités additionnelles ontologie engram (dates, adresses, résolutions, personnes publiques)",
       "sourceWorkspace": "wp5-ontology",
       "realization": "to-do",
       "bucket": "TO-DO"
@@ -401,7 +401,7 @@
       "wpId": "01KW775D4QVAD4V4Z0JKAME5TZ",
       "wpCode": "WP2",
       "split": null,
-      "title": "Graphify version parity — repo/container still pinned below global CLI",
+      "title": "Engram version parity — repo/container still pinned below global CLI",
       "sourceWorkspace": "wp5-ontology",
       "realization": "to-do",
       "bucket": "TO-DO"
@@ -411,7 +411,7 @@
       "wpId": "01KW775D4QVAD4V4Z0JKAME5TZ",
       "wpCode": "WP2",
       "split": null,
-      "title": "Graphify v2.3 — Sonnet 4.6 descriptions and exhaustive citations",
+      "title": "Engram v2.3 — Sonnet 4.6 descriptions and exhaustive citations",
       "sourceWorkspace": "wp5-ontology",
       "realization": "in-progress",
       "bucket": "TO-DO"
@@ -421,7 +421,7 @@
       "wpId": "01KW775D4QVAD4V4Z0JKAME5TZ",
       "wpCode": "WP2",
       "split": "part viewer restitution→WP4",
-      "title": "Consolidation couche preuve — citation/PDF/rawRef de graphify au viewer",
+      "title": "Consolidation couche preuve — citation/PDF/rawRef de engram au viewer",
       "sourceWorkspace": "wp5-ontology",
       "realization": "in-progress",
       "bucket": "TO-DO"
@@ -461,7 +461,7 @@
       "wpId": "01KW775D4QVAD4V4Z0JKAME5TZ",
       "wpCode": "WP2",
       "split": null,
-      "title": "Graphify contract and non-regression gate notes",
+      "title": "Engram contract and non-regression gate notes",
       "sourceWorkspace": "evdoc-branch-feat-evidence-doc-cards",
       "realization": "done",
       "bucket": "DONE"
@@ -530,8 +530,8 @@
       "itemId": "01KTWQEVH0KHS4C472BZR51ZED",
       "wpId": "01KW775D96JRBM3RKN6D4CZ8W2",
       "wpCode": "WP3",
-      "split": "part graphify→WP2",
-      "title": "Script one-shot — bootstrap simulation (4 villes Steve + graphify)",
+      "split": "part engram→WP2",
+      "title": "Script one-shot — bootstrap simulation (4 villes Steve + engram)",
       "sourceWorkspace": "reorientation",
       "realization": "to-do",
       "bucket": "TO-DO"
@@ -921,7 +921,7 @@
       "wpId": "01KW775DJE2BJ28ZKPANYHY3S6",
       "wpCode": "WP5",
       "split": null,
-      "title": "L3 — Persister parsed/ + graph/ sur S3 (docSha x parserVersion ; graphifyVersion x inputsetHash ; latest.json); le seed Postgres devient le projecteur (projection_meta)",
+      "title": "L3 — Persister parsed/ + graph/ sur S3 (docSha x parserVersion ; engramVersion x inputsetHash ; latest.json); le seed Postgres devient le projecteur (projection_meta)",
       "sourceWorkspace": "reorientation",
       "realization": "done",
       "bucket": "DONE"
@@ -931,7 +931,7 @@
       "wpId": "01KW775DJE2BJ28ZKPANYHY3S6",
       "wpCode": "WP5",
       "split": null,
-      "title": "graphify → DB graphe Postgres (persistance nodes/edges)",
+      "title": "engram → DB graphe Postgres (persistance nodes/edges)",
       "sourceWorkspace": "reorientation",
       "realization": "done",
       "bucket": "DONE"
@@ -941,7 +941,7 @@
       "wpId": "01KW775DJE2BJ28ZKPANYHY3S6",
       "wpCode": "WP5",
       "split": null,
-      "title": "Mount S3 SCW read-only (substrat graphify) — rclone mount-scw.sh",
+      "title": "Mount S3 SCW read-only (substrat engram) — rclone mount-scw.sh",
       "sourceWorkspace": "reorientation",
       "realization": "done",
       "bucket": "DONE"
@@ -1001,7 +1001,7 @@
       "wpId": "01KW775DJE2BJ28ZKPANYHY3S6",
       "wpCode": "WP5",
       "split": null,
-      "title": "Orchestration agentique remote — parsing graphify parallèle à l'échelle (3272 docs)",
+      "title": "Orchestration agentique remote — parsing engram parallèle à l'échelle (3272 docs)",
       "sourceWorkspace": "reorientation",
       "realization": "to-do",
       "bucket": "TO-DO"
@@ -1031,7 +1031,7 @@
       "wpId": "01KW775DJE2BJ28ZKPANYHY3S6",
       "wpCode": "WP5",
       "split": null,
-      "title": "A.3.1 Graph DB / table graphe Postgres (nodes/edges) — persistance graphe ontologique (graphify graph.json)",
+      "title": "A.3.1 Graph DB / table graphe Postgres (nodes/edges) — persistance graphe ontologique (engram graph.json)",
       "sourceWorkspace": "frontA-infra",
       "realization": "done",
       "bucket": "DONE"
@@ -1141,7 +1141,7 @@
       "wpId": "01KW775DPR13V8Q1B2GNM7WSDX",
       "wpCode": "WP6",
       "split": null,
-      "title": "Recalage Track — drift post-2026-06-23 et consolidation Graphify/PDF/Geo/Auth",
+      "title": "Recalage Track — drift post-2026-06-23 et consolidation Engram/PDF/Geo/Auth",
       "sourceWorkspace": "meta-track",
       "realization": "in-progress",
       "bucket": "TO-DO"

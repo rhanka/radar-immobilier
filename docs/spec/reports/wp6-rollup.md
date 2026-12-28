@@ -19,7 +19,7 @@
 
 **WP1** (1 in_progress)<br>`HWSS6Q` WP A.2 — Data: identification progressive 'easy first' + 4 agents remo
 
-**WP2** (4 in_progress)<br>`48GWHC` Parsing graphify PV — exploitation sémantique (Sonnet 4.6)<br>`8T8PZ9` Graphify v2.3 — Sonnet 4.6 descriptions and exhaustive citations<br>`PP7X37` Consolidation couche preuve — citation/PDF/rawRef de graphify au viewe<br>`MX8DY0` Reliquats grounding citations — laurierville / saint-eustache / villes
+**WP2** (4 in_progress)<br>`48GWHC` Parsing engram PV — exploitation sémantique (Sonnet 4.6)<br>`8T8PZ9` Engram v2.3 — Sonnet 4.6 descriptions and exhaustive citations<br>`PP7X37` Consolidation couche preuve — citation/PDF/rawRef de engram au viewe<br>`MX8DY0` Reliquats grounding citations — laurierville / saint-eustache / villes
 
 **WP3** (4 in_progress)<br>`DRYZQ5` Ownership geo de la preuve PDF liée aux signaux/zones/lots<br>`ZKXTWY` WPB-E2E — Cohérence opportunités 33: zones lots citations PDF signaux <br>`0MDD3Y` CS-L1b — Scoring visuel lots data-driven aligné WPB-E2E 33 opportunité<br>`Y0SB82` Geo selection — zones/lots incorporation for priority detections
 
@@ -27,7 +27,7 @@
 
 **WP5** (1 in_progress)<br>`SN7PH7` Auth durable Sentropic — éviter redemande permanente, session 15j, aut
 
-**WP6** (1 in_progress)<br>`ZAZGSW` Recalage Track — drift post-2026-06-23 et consolidation Graphify/PDF/G
+**WP6** (1 in_progress)<br>`ZAZGSW` Recalage Track — drift post-2026-06-23 et consolidation Engram/PDF/G
 
 
 ## Semaine (week) — fait depuis 2026-06-21 / ouvert

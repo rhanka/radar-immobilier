@@ -24,7 +24,7 @@ Livrer un rapport d'étude sur ce qui a été réalisé, sous forme :
 1. Zonage : méthode et proportions projetées : ArcGIS, Geo*, PDF ; limites potentielles des données.
 2. Grilles d'évaluation : écart / erreur Mistral completion ; conserver Mistral OCR 4.
 3. Lots, cadastre et données PII.
-4. Détection des signaux : méthode graphify / entités.
+4. Détection des signaux : méthode engram / entités.
 
 ### 2. Réalisations fonctionnelles
 1. Vue géographique : ville, zones, lots, limites actuelles.

@@ -69,7 +69,7 @@ wp6-platform 2 · infra 1 · meta-track 1 · WP A.3 1 · WP B 1`. Trois patholog
 - **`workspace` confond thème durable ET namespace de branche/agent** : `evdoc-branch-feat-evidence-doc-cards`
   est un nom de branche, pas un concern. Le thème (preuve) y est noyé.
 - **`reorientation` est un fourre-tout** : il mélange des features produit (`CS-L*`, `CS-P*`), de la
-  scale (`L1-L6`, persistance S3-first), et de l'extraction (`Parsing graphify PV`). C'est l'exemple
+  scale (`L1-L6`, persistance S3-first), et de l'extraction (`Parsing engram PV`). C'est l'exemple
   type de l'échec du regroupement plat.
 - **Aucune réponse aux 4 questions de pilotage** : sans arbre WP ni horizon temporel, impossible de dire
   « maintenant / semaine / mois / depuis le début » autrement qu'en relisant 111 lignes.
@@ -83,7 +83,7 @@ Bonne ossature 4-WP, mais **4 défauts de stabilité/recouvrement** à corriger 
 1. **TROU MAJEUR — l'extraction des signaux est noyée dans DATA.** Le principal met
    « signaux (extraction entités v2.2/v2.3) » comme un *sujet* de WP1 DATA. Or sa propre contrainte dit
    « à terme **TOUT est geo SAUF l'extraction des signaux** ». L'extraction sémantique (détection
-   avis-motion→n°règlement→zonage, ontologie temporelle, graphify, grounding/preuve) est **LE seul
+   avis-motion→n°règlement→zonage, ontologie temporelle, engram, grounding/preuve) est **LE seul
    concern 100 % immo indélégable** et **le différenciateur produit** (« prouver que l'IA fait les
    liens », critère de décision de Steve). La noyer dans DATA **casse le seam d'ownership geo/immo** :
    le jour où toute l'acquisition géo migre chez geo, WP1 DATA se vide… sauf l'extraction qui n'aurait
@@ -143,7 +143,7 @@ projection carto (→ WP4).
 
 ### WP2 — EXTRACTION DES SIGNAUX & ONTOLOGIE (cœur immo) · `wp:extraction`
 **Charte** : la **sémantique métier** — détection `avis_de_motion(n°règlement) → suivi → adoption →
-changement de zonage`, graphify (ontologie temporelle Zone/Lot/Bylaw/DesignationEvent/Valuation),
+changement de zonage`, engram (ontologie temporelle Zone/Lot/Bylaw/DesignationEvent/Valuation),
 réconciliation cross-source, et la **production** de la preuve (citations exhaustives, grounding,
 rawRef/page/bbox). v2.2/v2.3 = sous-lots datés à l'intérieur.
 **RACI geo/immo** : **100 % IMMO. Indélégable.** C'est le « SAUF » de la règle « tout est geo sauf
@@ -180,7 +180,7 @@ Tests **CS-L** (lots/maquette) et **CS-P** (P1/P2/P3).
 ### WP5 — SCALE & INDUSTRIALISATION · `wp:scale`
 **Charte** : passer de **4 villes / 40 fixtures → 1106 villes sans OOM** — persistance S3-first (SCW
 source de vérité, Postgres index reconstructible par replay), **SCW Serverless Jobs + Cron**, orchestration
-**remote** des 4 agents de scraping/graphify, golden fixtures + `fixture promote`, `radar db rebuild`.
+**remote** des 4 agents de scraping/engram, golden fixtures + `fixture promote`, `radar db rebuild`.
 **RACI geo/immo** : **MIXTE.** immo = plateforme d'exécution immo ; geo = ses propres jobs géo à l'échelle.
 **NON ici** : la logique de scraping/extraction elle-même (→ WP1/WP2) ; les vues (→ WP4).
 **Critère de complétude** : `radar db rebuild` (replay S3 → Postgres) prouvé en CI sur MinIO ; un run
@@ -302,7 +302,7 @@ PostgreSQL  ── source de vérité du DOMAINE
 | `frontA-data` A.2.4 + `frontA-infra` A.3.2 | 4 agents remote, orchestration scraping remote | **WP5 scale** | **split** de frontA-data/infra |
 | `frontB-geo` Loi 25 | Geo propriétaires de lots (acquisition contrôlée) | **WP1 data** | bloqué par design |
 | `wp5-ontology` (≈14) | ontologie v1, citations/grounding, evidence contract, v2.3, reconciliation, llmesh, reliquats grounding | **WP2 extraction** | sous-lots **version** |
-| `reorientation` Parsing graphify PV | parsing graphify, entités additionnelles, eval extraction déterministe | **WP2 extraction** | **split** de reorientation |
+| `reorientation` Parsing engram PV | parsing engram, entités additionnelles, eval extraction déterministe | **WP2 extraction** | **split** de reorientation |
 | `evdoc-branch-…` production (≈5) | evidence doc cards, evidence DTO/route, metadata repair, publishedAt | **WP2 extraction** | **split** record/render |
 | `evdoc-branch-…` + `wp5` restitution | UI signal card + PDF overlay, geo PDF overlay integration | **WP4 app** | **split** (restitution) |
 | `frontB-geo` réconciliation (≈6) | zones/lots incorporation, WPB-E2E 33, P3 geo display, geo selection (WP B) | **WP3 reconciliation** | sous-lots **niveau/maille** |

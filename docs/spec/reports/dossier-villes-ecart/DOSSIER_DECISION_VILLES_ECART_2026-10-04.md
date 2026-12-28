@@ -248,7 +248,7 @@ Les listes de villes sont en annexe A.
 
 ### 5.3 Le coût caché
 
-**FAIT.** Le rafraîchissement termine en vert (code de sortie 0), mais à chaque passage **65 villes** finissent en `Graphify34ApplyInterrupted` : le nouveau PV est extrait (appel de modèle payant) et publié dans S3, la projection est refusée, deux reprises gratuites échouent, puis la ville est marquée abandonnée pour ce passage. Le contenu extrait reste dans S3 et servira à la réparation. `non vérifié` : le montant de ce coût, et si un même PV peut être ré-extrait d'un passage à l'autre.
+**FAIT.** Le rafraîchissement termine en vert (code de sortie 0), mais à chaque passage **65 villes** finissent en `Engram34ApplyInterrupted` : le nouveau PV est extrait (appel de modèle payant) et publié dans S3, la projection est refusée, deux reprises gratuites échouent, puis la ville est marquée abandonnée pour ce passage. Le contenu extrait reste dans S3 et servira à la réparation. `non vérifié` : le montant de ce coût, et si un même PV peut être ré-extrait d'un passage à l'autre.
 
 ---
 

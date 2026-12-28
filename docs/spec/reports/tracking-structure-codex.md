@@ -56,7 +56,7 @@ fait   à-faire   attendus   dropped   décisions pending
 | `reorientation` | 25 | AWAITED 5, DONE 6, TO-DO 14 | done 7, in-progress 4, to-do 14 | Pivot grand filet, S3-first, CS-L/CS-P Steve, parsing massif. |
 | `wp4-sources` | 8 | DONE 8 | done 8 | Sources historiques: multi-villes, raw/S3, MAMH, AQ, règlements. |
 | `wp4-pipeline` | 3 | DONE 3 | done 3 | Ciblage, recueil/exploitation, bug accumulation multi-sources. |
-| `wp5-ontology` | 18 | DONE 11, DROPPED 1, TO-DO 6 | cancelled 1, done 11, in-progress 3, to-do 3 | Graphify, ontologie, citations, evidence/PDF, reliquats grounding. |
+| `wp5-ontology` | 18 | DONE 11, DROPPED 1, TO-DO 6 | cancelled 1, done 11, in-progress 3, to-do 3 | Engram, ontologie, citations, evidence/PDF, reliquats grounding. |
 | `wp6-platform` | 2 | DONE 2 | done 2 | Backlog UI branché Track et auto-refresh sidecar. |
 | `evdoc-branch-feat-evidence-doc-cards` | 8 | DONE 8 | done 8 | Cartes documentaires de preuve, API document, overlay PDF. |
 | `infra` | 1 | DONE 1 | done 1 | Déploiement k8s/sentropic. |
@@ -90,14 +90,14 @@ fait   à-faire   attendus   dropped   décisions pending
 | TO-DO | to-do | `reorientation` | `01KTW1PPBEW81X8HTZZ4NS7VKZ` | CS-P2 - annonces, code postal, éditeur zonage, mobile, dashboard. |
 | TO-DO | to-do | `reorientation` | `01KTW674GHVBQ2J843QP0BERGP` | CS-P3 - sync temps réel multi-utilisateurs, auth, export/import JSON. |
 | TO-DO | to-do | `reorientation` | `01KTW67FQGE1AZ9J841Z0FH2FB` | CS-P2-S13 - lookup code postal. |
-| TO-DO | in-progress | `reorientation` | `01KTWQEH2ATBCD75BDZY48GWHC` | Parsing graphify PV. |
-| TO-DO | to-do | `reorientation` | `01KTWQEVH0KHS4C472BZR51ZED` | Script one-shot bootstrap simulation Steve + graphify. |
-| TO-DO | to-do | `wp5-ontology` | `01KTWQF2T7V8A7K9RQCPEAGGZC` | Entités additionnelles graphify. |
-| TO-DO | to-do | `reorientation` | `01KTWQF6YVGJKWNRC99FNQ7XGR` | Orchestration remote parsing graphify 3272 docs. |
+| TO-DO | in-progress | `reorientation` | `01KTWQEH2ATBCD75BDZY48GWHC` | Parsing engram PV. |
+| TO-DO | to-do | `reorientation` | `01KTWQEVH0KHS4C472BZR51ZED` | Script one-shot bootstrap simulation Steve + engram. |
+| TO-DO | to-do | `wp5-ontology` | `01KTWQF2T7V8A7K9RQCPEAGGZC` | Entités additionnelles engram. |
+| TO-DO | to-do | `reorientation` | `01KTWQF6YVGJKWNRC99FNQ7XGR` | Orchestration remote parsing engram 3272 docs. |
 | TO-DO | to-do | `wp5-ontology` | `01KVB2FB14WB399NQ1VHHV3NMC` | Mesure de performance extraction ontologie. |
 | TO-DO | in-progress | `reorientation` | `01KVB2KAE3C3WKCP98QJ1JQAHN` | DS redesign - buckets sélection et cartes détail. |
-| TO-DO | to-do | `wp5-ontology` | `01KVB3PV4X8AXSZR5DF249X21X` | Parité version Graphify. |
-| TO-DO | in-progress | `wp5-ontology` | `01KVB478A9NVXDWQPZPK8T8PZ9` | Graphify v2.3 descriptions et citations exhaustives. |
+| TO-DO | to-do | `wp5-ontology` | `01KVB3PV4X8AXSZR5DF249X21X` | Parité version Engram. |
+| TO-DO | in-progress | `wp5-ontology` | `01KVB478A9NVXDWQPZPK8T8PZ9` | Engram v2.3 descriptions et citations exhaustives. |
 | TO-DO | in-progress | `WP B` | `01KVB67H8PDQZDHN952DY0SB82` | Geo selection zones/lots pour priority detections. |
 | TO-DO | in-progress | `WP A.3` | `01KVB67M7CV95DXB5DTX4PX59G` | Data quality and admin validation views. |
 | TO-DO | in-progress | `frontA-viz` | `01KVB9MZ76TV5PNENQZPG7C9YS` | P1 DS alignment. |
@@ -154,7 +154,7 @@ fait   à-faire   attendus   dropped   décisions pending
 
 **[JUGEMENT]** Le risque principal est le mot `DATA`: il absorbe à la fois des sources géo, des sources texte, de l'extraction sémantique, des owners, du foncier et des signaux. C'est exactement la confusion que la RACI immo/geo tente d'éliminer.  
 **[OBSERVÉ]** La frontière locale dit que `geo` absorbe la donnée géo générique, tandis que `immo` garde PV, détection sémantique, scoring et signaux (`data-division-immo-geo.md`, lignes 103-109).  
-**[PROPOSITION]** Remplacer WP1 par deux WPs stables: `WP-SIG` pour l'extraction des signaux municipaux et `WP-GEO` pour le socle géospatial/foncier. Les sous-lots `cities`, `zones`, `lots`, `cadastre`, `rôle`, `contraintes`, `owners` vivent dans `WP-GEO`; `pv`, `avis`, `youtube`, `graphify`, `signals` vivent dans `WP-SIG`.
+**[PROPOSITION]** Remplacer WP1 par deux WPs stables: `WP-SIG` pour l'extraction des signaux municipaux et `WP-GEO` pour le socle géospatial/foncier. Les sous-lots `cities`, `zones`, `lots`, `cadastre`, `rôle`, `contraintes`, `owners` vivent dans `WP-GEO`; `pv`, `avis`, `youtube`, `engram`, `signals` vivent dans `WP-SIG`.
 
 ### WP2 E2E RECONCILIATION
 
@@ -195,7 +195,7 @@ fait   à-faire   attendus   dropped   décisions pending
 
 | Code | Titre | Définition | RACI geo/immo | Critère de complétude |
 |---|---|---|---|---|
-| `WP-SIG` | Signaux municipaux et extraction prouvée | Tout ce qui transforme PV, avis publics et séances en `Signal`/`DesignationEvent`: collecte texte, OCR PV, YouTube, graphify, entités, citations textuelles, classification, confiance. N'inclut pas la géométrie des zones/lots. | **A/R immo** pour PV, sémantique, graphify, signaux, scoring initial. **C geo** pour OCR mutualisé si fourni. **I geo** sur besoins de jointure. | Pour les axes actifs, les signaux ont source, date, extrait, confidence, type, statut et lien preuve; les reliquats grounding sont explicitement `blocked` ou `dropped`. |
+| `WP-SIG` | Signaux municipaux et extraction prouvée | Tout ce qui transforme PV, avis publics et séances en `Signal`/`DesignationEvent`: collecte texte, OCR PV, YouTube, engram, entités, citations textuelles, classification, confiance. N'inclut pas la géométrie des zones/lots. | **A/R immo** pour PV, sémantique, engram, signaux, scoring initial. **C geo** pour OCR mutualisé si fourni. **I geo** sur besoins de jointure. | Pour les axes actifs, les signaux ont source, date, extrait, confidence, type, statut et lien preuve; les reliquats grounding sont explicitement `blocked` ou `dropped`. |
 | `WP-GEO` | Socle géospatial et foncier | Données géo/foncières génériques: villes, lots, cadastre, zonage, grilles/plan PDF géoréférencé, rôle MAMH acquisition, adresses, TOD, contraintes CPTAQ/BDZI/MELCC, propriétaires sous garde Loi 25. | **A/R geo** par défaut sur acquisition et primitives géo. **R immo** seulement sur overlay stratégique, interprétation métier valeur/usage, et consommation produit. **C immo** sur schémas nécessaires aux signaux. | Les couches ciblées ont provenance, fraîcheur, clé de jointure (`citySlug`, `NO_LOT`, `codeAffiche`), couverture par axe `30/1105`, et statut honnête `fait/hypothese/non-disponible/simulé`. |
 | `WP-REC` | Réconciliation E2E, preuve et parité | Chaîne de vérité qui relie signal -> PDF/rawRef -> citation/page/bbox -> zone -> grille -> lot -> dossier d'opportunité. Inclut les gates 33 opportunités, la parité Steve, les rapports de qualité, et la preuve client. | **A immo** pour vérité produit/opportunité. **R immo** sur signal/PDF/citation métier. **R geo** sur projection zone/lot/géométrie/grille. **C plateforme** sur routes document et stockage. | 33 opportunités démontrables ont preuves PDF, zones/lots, grille et scoring; chaque rupture est visible avec cause. Les 4 villes Steve sont diffables contre `ControlLot`/`ControlMark` sans polluer le store réel. |
 | `WP-PROD` | Expérience radar client | Vues Signaux, Opportunités, Évaluation, Sources; carte-first; filtres, buckets, marques, notes, exports, recherche, sélection, labels, mobile, DS/app shell. N'inclut pas l'autorité des données ni la preuve brute. | **A immo/product** pour workflows client, wording, priorisation, scoring visible. **R geo** sur composants/couches carto quand délégués. **C plateforme** pour auth/session/sync. | Les 17 features Steve sont soit livrées, soit explicitement planifiées/droppées; la démo répond à quoi faire maintenant par ville/zone/lot sans cacher l'état de preuve. |
@@ -318,10 +318,10 @@ criteria:
 | `frontA-viz` | 15 | `WP-PROD.navigation-carte-ds` | Vues, filtres, selection bucket, AppShell/header, URL state -> `WP-PROD`. Les bugs purement DS restent sous ce sous-lot produit car ils affectent la présentation client. | A.1 vues Signaux/Opportunités/Évaluation/Sources, P1 DS alignment, P2 selection bucket UX. |
 | `frontA-infra` | 8 | Split `WP-PLAT.runtime-auth-agents`, `WP-GOV.track-ui` | Auth, remote, graph DB, admin, deploy support -> `WP-PLAT`; suivi backlog Track quand source de vérité -> `WP-GOV` avec support plateforme. | `01KW2KS65...` auth -> `WP-PLAT`; `01KTQP5FA...` orchestration agents + suivi Track -> split `WP-PLAT/WP-GOV`. |
 | `frontB-geo` | 8 | Split `WP-REC.projection-geo-preuve`, `WP-GEO.owners-loi25`, `WP-PROD.geo-bugs` | E2E zone-lot/PDF/33 opportunités -> `WP-REC`; propriétaires lots Loi 25 -> `WP-GEO`; bugs affichage carte zones/lots -> `WP-PROD` si pure UI. | `01KW5N0Z...` -> `WP-REC`; `01KW5RXJ...` -> `WP-GEO`; bugs filtres/accordéon/highlight -> `WP-PROD`. |
-| `reorientation` | 25 | Split par contenu: `WP-GOV`, `WP-PLAT`, `WP-PROD`, `WP-SIG`, `WP-REC` | Le pivot grand filet documente la direction -> `WP-GOV`; L1-L6 S3/rebuild/worker -> `WP-PLAT`; CS-L/CS-P UI Steve -> `WP-PROD`; parsing graphify -> `WP-SIG`; CS-L6/parité/bootstrap Steve -> `WP-REC` ou `WP-PROD` selon critère. | `01KTQP5EH...` pivot -> `WP-GOV`; `01KTT2X4...` S3-first -> `WP-PLAT`; CS-L1..L5 -> `WP-PROD`; `01KTWQEH...` -> `WP-SIG`. |
+| `reorientation` | 25 | Split par contenu: `WP-GOV`, `WP-PLAT`, `WP-PROD`, `WP-SIG`, `WP-REC` | Le pivot grand filet documente la direction -> `WP-GOV`; L1-L6 S3/rebuild/worker -> `WP-PLAT`; CS-L/CS-P UI Steve -> `WP-PROD`; parsing engram -> `WP-SIG`; CS-L6/parité/bootstrap Steve -> `WP-REC` ou `WP-PROD` selon critère. | `01KTQP5EH...` pivot -> `WP-GOV`; `01KTT2X4...` S3-first -> `WP-PLAT`; CS-L1..L5 -> `WP-PROD`; `01KTWQEH...` -> `WP-SIG`. |
 | `wp4-sources` | 8 | Split `WP-SIG.sources-municipales`, `WP-GEO.sources-geo` | Sources PV/avis et exploitation mentions -> `WP-SIG`; rôle MAMH, Adresses Québec, règlements/zonage acquisition -> `WP-GEO`; raw/S3 substrate peut référencer `WP-PLAT`. | Source #3 rôle MAMH -> `WP-GEO`; source #4 Adresses -> `WP-GEO`; source #5 règlements/Zone mentions -> split `WP-GEO/WP-SIG`. |
 | `wp4-pipeline` | 3 | `WP-SIG.pipeline-recueil-exploitation` | Ciblage, déclenchement recueil/exploitation, bug accumulation sources -> `WP-SIG`; dépendances runtime -> `WP-PLAT`. | `01KTNXDJ31...` pipelines exécutables; `01KTP0JX...` bug executor multi-sources. |
-| `wp5-ontology` | 18 | Split `WP-SIG.graphify-ontology`, `WP-REC.evidence-chain` | Graphify extraction/ontology/version/performance -> `WP-SIG`; citations, PDF, rawRef, viewer, proof consolidation -> `WP-REC`; legacy redo dropped reste `dropped` sous `WP-SIG`. | `01KVB478...` Graphify v2.3 -> `WP-SIG`; `01KW2KS5S...` preuve -> `WP-REC`; `01KVB2FB12...` dropped legacy -> `WP-SIG.dropped`. |
+| `wp5-ontology` | 18 | Split `WP-SIG.engram-ontology`, `WP-REC.evidence-chain` | Engram extraction/ontology/version/performance -> `WP-SIG`; citations, PDF, rawRef, viewer, proof consolidation -> `WP-REC`; legacy redo dropped reste `dropped` sous `WP-SIG`. | `01KVB478...` Engram v2.3 -> `WP-SIG`; `01KW2KS5S...` preuve -> `WP-REC`; `01KVB2FB12...` dropped legacy -> `WP-SIG.dropped`. |
 | `wp6-platform` | 2 | `WP-GOV.track-projection` | Backlog <-> Track et auto-refresh sidecar sont gouvernance/projection Track; l'implémentation technique dépend de `WP-PLAT`. | `01KTNXDJ6...`, `01KTQ1DR...`. |
 | `evdoc-branch-feat-evidence-doc-cards` | 8 | `WP-REC.document-evidence-ui` | Les cartes documentaires, API document, PDF overlay et notes de gate servent la chaîne preuve; si l'UI est pure présentation, elle reste sous `WP-REC` comme surface de preuve. | Evidence-backed signal document cards, API evidence DTO, UI card/PDF overlay. |
 | `infra` | 1 | `WP-PLAT.deployment` | Déploiement k8s/sentropic -> plateforme. | `01KTNXDJ7...` déploiement. |

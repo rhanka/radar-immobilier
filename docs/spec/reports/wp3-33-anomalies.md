@@ -21,7 +21,7 @@
 
 **Trois faits structurants** qui expliquent la quasi-totalité des cas du principal :
 
-1. **L'extracteur UI ne lit que les champs structurés.** `extractSignalZoneRefs()` (`ui/src/lib/maps/signaux-map-geo.ts:176`) lit `zone_ref/zoneRef/zone/zones/targets_zone` **du nœud Signal**, jamais le label ni la citation. Or graphify ne structure `zone_ref` que sur **5/27** signaux → **22/27** zones citées en texte ne sont ni mappées, ni filtrées, ni highlightées. *(ALGO)*
+1. **L'extracteur UI ne lit que les champs structurés.** `extractSignalZoneRefs()` (`ui/src/lib/maps/signaux-map-geo.ts:176`) lit `zone_ref/zoneRef/zone/zones/targets_zone` **du nœud Signal**, jamais le label ni la citation. Or engram ne structure `zone_ref` que sur **5/27** signaux → **22/27** zones citées en texte ne sont ni mappées, ni filtrées, ni highlightées. *(ALGO)*
 2. **Le graph ne porte aucune géométrie de zone** (0/15) ; elle dépend de la couche cadastrale `/api/geo/zones`, non vérifiable stack down. *(DATA)*
 3. **Le mapping graph est « dark ».** Les edges `targets_zone / assigned_zone / rezones→Zone` + les nœuds Zone existent (NDM 388/138, saint-charles C-16/17…), mais la route `/api/graph-signals` ne renvoie que Signal/DesignationEvent (pas les edges, pas les Zone). L'UI re-dérive le mapping depuis `signal.zone_ref` seul → l'information de jointure du graph n'arrive jamais à l'écran. *(DATA+ALGO)*
 
@@ -31,16 +31,16 @@
 
 | ID | Ville | Signal / objet | Zone citée | Source (extrait) | Problème | Type | Cause probable | DATA/ALGO | Résolution | Statut |
 |----|-------|----------------|-----------|------------------|----------|------|----------------|-----------|------------|--------|
-| **A-T1** | TOUTES | 22/27 signaux | PIIA-34, Z-94/84, IDC-1/4, CEN-183/207, H-59, RX-122, C-17… | label/citation du Signal | `extractSignalZoneRefs` ne lit que les champs structurés ; 22/27 zones citées en texte non mappées/filtrées/highlightées | 2.1.3 | extracteur ignore le texte + graphify ne structure pas `zone_ref` | **ALGO** | scan regex zone sur label+citation **et** peupler `zone_ref` à la source | MESURÉ (code+graph) |
+| **A-T1** | TOUTES | 22/27 signaux | PIIA-34, Z-94/84, IDC-1/4, CEN-183/207, H-59, RX-122, C-17… | label/citation du Signal | `extractSignalZoneRefs` ne lit que les champs structurés ; 22/27 zones citées en texte non mappées/filtrées/highlightées | 2.1.3 | extracteur ignore le texte + engram ne structure pas `zone_ref` | **ALGO** | scan regex zone sur label+citation **et** peupler `zone_ref` à la source | MESURÉ (code+graph) |
 | **A-T2** | TOUTES | — | toutes | nœuds Zone | 0/15 nœuds Zone n'ont de géométrie ; couche `/api/geo/zones` séparée, couverture non vérifiée | 2.1.2 | séparation graph/PostGIS, géo non peuplée | **DATA** | peupler `zones.geom` ou fallback lot-union ; sinon badge honnête | MESURÉ (graph) / DÉDUIT (géo live) |
 | **A-T3** | TOUTES | events→zone | 388/138, C-16/17, A16/I93/Rf51, C-18 | edges `targets_zone/assigned_zone/rezones` | mapping graph riche **non exposé** par la couche de service | 2.1.3 | route graph-signals ne traverse pas les edges | **DATA+ALGO** | exposer Zone+edges via `/api/geo/zones` | MESURÉ (route+graph) |
 | **A-T4** | TOUTES | 27/27 | — | `mapGraphSignalNodeToSignal` | type **codé en dur** `residential-rezoning` (même pour acquisition/CPTAQ/lotissement) ; gate `hasEvaluationData` dépend de `signal.zone` → grille éval vide pour 22/27 | 2.1.1 | type hardcodé + gate sur `zone_ref` absent | **ALGO** | dériver `type` de `category` ; relâcher le gate | MESURÉ (code) |
-| **A-T5** | TOUTES | 27/27 (bbox), 8/27 (citation) | — | props citation/page/bbox | **0/27 bbox** → pas de highlight au pixel ; **8/27** citations absentes, 8/27 sans page → dépliage vide | 2.1.1 | graphify n'émet ni bbox ni (parfois) citation/page | **DATA** | backfill citation verbatim + page + bbox (grounding) | MESURÉ (graph) |
+| **A-T5** | TOUTES | 27/27 (bbox), 8/27 (citation) | — | props citation/page/bbox | **0/27 bbox** → pas de highlight au pixel ; **8/27** citations absentes, 8/27 sans page → dépliage vide | 2.1.1 | engram n'émet ni bbox ni (parfois) citation/page | **DATA** | backfill citation verbatim + page + bbox (grounding) | MESURÉ (graph) |
 | **A-T6** | villes non-pilotes | liste vs panneau zonage | — | EvaluationMapView | panneau « Changements de zonage » lit `/api/signals/:city/detail` (project-state ~9 villes) vs liste qui lit `/api/graph-signals` (~197) → signaux à gauche, panneau vide à droite | 2.1.4 | deux pipelines non unifiés | **ALGO** | unifier EvaluationMapView sur graph-signals | MESURÉ (code) |
 | **A-MT1** | mont-tremblant | signal-piia-bassins-versants | PIIA-34 (label) | « PIIA-34 bassins versants » | zone citée au label, `zone_ref` absent, 0 nœud Zone → **pas de lien signal↔zone** | 2.1.3 | zone en texte, non structurée, sans entité | **DATA+ALGO** | créer/relier Zone PIIA-34 + scan label | MESURÉ (graph) ✅ confirme principal |
 | **A-MT2** | mont-tremblant | 3 signaux rezonage | — | graph | aucune zone géométrique ; les 2 lots sont reliés à des events PIIA, pas aux signaux | 2.1.2 | pas d'entité/géométrie zone | **DATA** | acquisition zonage ou fallback | MESURÉ (graph) |
 | **A-SF1** | saint-frederic | I93/Rf51/A16 | A16, I93, Rf51 | nœuds Zone | **3** zones (pas 2) reliées par `rezones`, **0 géométrie** | 2.1.2 | zones créées par règl. 419-26, hors cadastre | **DATA** | fallback lot-union/géocodage (mergeDesignatedZones gère le badge) | MESURÉ (graph) ✅ confirme (count=3) |
-| **A-SF2** | saint-frederic | signal-densification-Rf51 | Rf51 (label) | label « zone Rf51 » | cite Rf51 au label mais `zone_ref` absent (I93/A16 l'ont) → seul non mappé des 3 | 2.1.3 | graphify a structuré 2/3 | **ALGO** | scan label + backfill `zone_ref` | MESURÉ (graph) |
+| **A-SF2** | saint-frederic | signal-densification-Rf51 | Rf51 (label) | label « zone Rf51 » | cite Rf51 au label mais `zone_ref` absent (I93/A16 l'ont) → seul non mappé des 3 | 2.1.3 | engram a structuré 2/3 | **ALGO** | scan label + backfill `zone_ref` | MESURÉ (graph) |
 | **A-SC1** | sainte-catherine | 4 signaux | aucune zone réelle | graph | 4 signaux gauche, **0 zone droite** : 0 nœud Zone, 0 `zone_ref` ; Z-94/Z-84 = n° règlement de concordance, pas des zones | 2.1.3 | pas d'entité zone ; mapping lots seulement | **DATA+ALGO** | résoudre zones touchées par 2009-Z-84/94 | MESURÉ (graph) ✅ confirme « rien à droite » |
 | **A-SC2** | sainte-catherine | signaux concordance | Z-94, Z-84 | label | faux positif possible si un scan lit Z-94/Z-84 (règlement) comme zones → invention | 2.1.1 | ambiguïté code-règlement/code-zone | **DATA+ALGO** | garde-fou regex (lookback « règlement », déjà côté signals-detail) | MESURÉ (code+graph) |
 | **A-RO1** | rosemere | rezonage-lot-3005325 + pole-regional | C-18 | props (**citation=null**) | 2/3 citations absentes ; rezonage-3005325 porte `zone_ref=C-18`+`no_lot=3005325` **sans extrait verbatim** → « citation peut-être inventée » | 2.1.1 | champs structurés synthétisés sans grounding | **DATA** | backfill citation prouvant C-18/3005325 sinon marquer non-groundé | MESURÉ (graph) ✅ confirme |
@@ -52,8 +52,8 @@
 | **A-SA2** | saint-amable | 2 signaux | rue Principale | citation « CONSIDÉRANT… annexe 2 plan de zonage » | citation présente mais ancrage par rue **sans bbox/page-anchor** → **citation par rue non highlightée** | 2.1.1 | absence bbox/anchor | **DATA** | backfill bbox/anchor | MESURÉ (graph) ✅ confirme |
 | **A-MSH1** | mont-saint-hilaire | 2 signaux rezonage | A-16/AF-18/AF-19/H-42-1 (orphelines) | label « quatre zones » | 4 Zone **orphelines** : aucun edge ne les relie aux 2 signaux (labels génériques, 0 `zone_ref`) → **pas de mapping** | 2.1.3 | label générique, zones non nommées | **DATA+ALGO** | extraire les 4 codes du PV 1235-34 + relier | MESURÉ (graph) ✅ confirme |
 | **A-MSH2** | mont-saint-hilaire | 2 signaux + 3 lots | 4 zones | graph | 4 zones sans géométrie ; 3 lots (adresses) reliés via dérogations (events) non rattachés aux signaux | 2.1.2 | géométrie absente | **DATA** | géométrie/fallback ; relier lots↔signaux | MESURÉ (graph) |
-| **A-HM1** | hemmingford | cptaq-exclusion + lotissement-refuse | — | props (citation=null, category=null, page=null) | **2/2** : citation absente, category null, page null → **1 signal mais dépliage vide** | 2.1.1 | grounding + catégorisation manquants | **DATA** | backfill + re-graphify | MESURÉ (graph) ✅ confirme |
-| **A-HM2** | hemmingford | graph entier | — | ontology_version | **2.2** (vs 2.3) → schéma plus ancien, grounding incomplet | 2.1.4 | non re-graphifié à 2.3 | **DATA** | re-graphify 2.3 | MESURÉ (graph) |
+| **A-HM1** | hemmingford | cptaq-exclusion + lotissement-refuse | — | props (citation=null, category=null, page=null) | **2/2** : citation absente, category null, page null → **1 signal mais dépliage vide** | 2.1.1 | grounding + catégorisation manquants | **DATA** | backfill + re-engram | MESURÉ (graph) ✅ confirme |
+| **A-HM2** | hemmingford | graph entier | — | ontology_version | **2.2** (vs 2.3) → schéma plus ancien, grounding incomplet | 2.1.4 | non re-graphifié à 2.3 | **DATA** | re-engram 2.3 | MESURÉ (graph) |
 | **A-ND1** | notre-dame-du-mont-carmel | 2 signaux | 388, 138 | edges targets_zone/assigned_zone | zones 388/138 **mappées** dans le graph mais 0 `zone_ref` signal + 0 géométrie → **dark** pour l'UI | 2.1.3 | mapping event/edge non exposé ; UI lit le signal | **DATA+ALGO** | exposer/propager edges event→zone | MESURÉ (graph) ✅ nuance |
 | **A-ND2** | notre-dame-du-mont-carmel | zones 388/138 | 388, 138 | nœuds Zone | codes numériques sans géométrie + `evidenceCompleteness=missing-grounded-evidence` | 2.1.2 | géométrie + grounding zone absents | **DATA** | géométrie + grounding | MESURÉ (graph) |
 | **A-ND3** | notre-dame-du-mont-carmel | — | règlement 330-2018 | grep graph | **330-2018 ABSENT** du graph (seuls 644/864/800/870/871-873). Réf principal **infirmée** : n'existe pas → si l'UI l'affiche = invention | 2.1.1 | règlement inexistant (ou mal lu) | **DATA** | vérifier source ; ne jamais afficher un règlement absent | MESURÉ (grep) ⚠️ infirme principal |
@@ -77,7 +77,7 @@ Légende statut : ✅ confirme le cas signalé par le principal · ⚠️ infirm
 **Part DATA vs ALGO** (28 anomalies) : **DATA pur 15 (54 %)** · **ALGO pur 6 (21 %)** · **mixte DATA+ALGO 7 (25 %)**.
 En comptant le mixte des deux côtés : la **DATA** est en cause dans **22/28 (79 %)**, l'**ALGO** dans **13/28 (46 %)**.
 
-**Lecture** : le gros volume est du **grounding/extraction manquant à la source** (citations, bbox, `zone_ref`, géométrie) — DATA. Le point de levier le plus rentable est **algo** : un seul correctif (scanner label/citation + exposer les edges Zone) débloque la majorité des cas 2.1.3 sans re-graphify.
+**Lecture** : le gros volume est du **grounding/extraction manquant à la source** (citations, bbox, `zone_ref`, géométrie) — DATA. Le point de levier le plus rentable est **algo** : un seul correctif (scanner label/citation + exposer les edges Zone) débloque la majorité des cas 2.1.3 sans re-engram.
 
 ### Couverture des cas du principal (preuve)
 
@@ -100,10 +100,10 @@ En comptant le mixte des deux côtés : la **DATA** est en cause dans **22/28 (7
 
 ### Lot A — DATA / Citation & grounding à la source
 **Cible** : signaux complets et groundés, fin de l'« inventé ». Couvre ~11/28 anomalies (surtout 2.1.1).
-- Peupler `zone_ref` / `no_lot` / `reglement_number` **structurés à la source** (hints graphify dans le profil ontologie).
+- Peupler `zone_ref` / `no_lot` / `reglement_number` **structurés à la source** (hints engram dans le profil ontologie).
 - **Backfill** citation verbatim + page + **bbox** sur les **8** signaux sans citation et les **27** sans bbox (anti-invention si introuvable).
 - **Dériver `signal.type` de `props.category`** (supprimer le `residential-rezoning` codé en dur).
-- **Re-graphify hemmingford** 2.2 → 2.3.
+- **Re-engram hemmingford** 2.2 → 2.3.
 - Vérifier/supprimer les règlements **non présents** (ex. 330-2018 NDM).
 Anomalies : A-T4, A-T5, A-RO1, A-RO3, A-SM1, A-SA2, A-HM1, A-HM2, A-ND3, A-SF2.
 

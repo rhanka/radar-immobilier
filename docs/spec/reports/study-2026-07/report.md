@@ -36,7 +36,7 @@ La lecture doit se faire sur **deux axes indissociables** :
 
 Les acquis principaux, **effectifs** :
 
-1. un pipeline d'extraction (graphify) qui produit signaux, événements de désignation, zones,
+1. un pipeline d'extraction (engram) qui produit signaux, événements de désignation, zones,
    citations et références à partir des procès-verbaux et documents municipaux, sous **gate strict
    de citation vérifiable** en version 2.3 ;
 2. une couche géographique qui ingère zonage et lots cadastraux depuis une API géospatiale, les
@@ -310,7 +310,7 @@ Sur le focus 30, le proxy courant est de **~60 %** (28/47). Détails utiles à l
   **règlement en cours** peut ne pas exister dans le zonage courant ;
 - le **plafond de rappel atteignable côté application seule est ~57–59 %** ; aller au-delà exige
   l'acquisition des vraies grilles réglementaires (geo) et l'affinage de la granularité
-  d'extraction (graphify). Le fix applicatif a débloqué des villes entières (rimouski 0→5/5,
+  d'extraction (engram). Le fix applicatif a débloqué des villes entières (rimouski 0→5/5,
   saint-hyacinthe 0→4/4).
 
 Lecture étude : la normalisation et la jointure côté application sont **saines** ; le levier de
@@ -523,7 +523,7 @@ Sources municipales / géographiques
         ↓
 Acquisition et scraping
         ↓
-OCR / extraction / graphify
+OCR / extraction / engram
         ↓
 Graphe normalisé + citations
         ↓

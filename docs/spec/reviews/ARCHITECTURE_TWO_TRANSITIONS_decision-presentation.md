@@ -88,7 +88,7 @@ membership, or ranking for that state.
 The four requested owner-review corrections are substantively addressed:
 
 - **Comparable Sonnet and credential hygiene — pass.** `sonnet-comparable` is
-  constrained to the same frozen Graphify request, bytes, prompt, schema, retry
+  constrained to the same frozen Engram request, bytes, prompt, schema, retry
   policy and 16,384-token cap (EVOL:230,234); historical work is context only.
   Credentials are explicitly owner-controlled and out of repository, read-only
   for the isolated call, and forbidden from arguments, streams, receipts, diffs,

@@ -7,7 +7,7 @@ gate v2.3 (`missing_grounded_signal_ref`). Pilote livré : **mont-tremblant**.
 
 ## 1. Diagnostic — le gap exact
 
-### Ce que le gate v2.3 exige (`tools/graphify-v23/gate.sh`)
+### Ce que le gate v2.3 exige (`tools/engram-v23/gate.sh`)
 Le gate REJETTE (`exit 1`) un candidat dans deux cas liés au grounding :
 
 - **Étape 6 — `missing_signal_description_count_N`** : un Signal/DesignationEvent

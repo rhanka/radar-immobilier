@@ -6,7 +6,7 @@
 
 ## Effective engine contract
 
-- [x] Radar currently pins `@sentropic/graphify` **0.18.0** in `api/package.json` and the lockfile; the installed Docker package confirms this version.
+- [x] Radar currently pins `@sentropic/engram` **0.18.0** in `api/package.json` and the lockfile; the installed Docker package confirms this version.
 - [x] The upstream repository is now `rhanka/engram`; published `@sentropic/engram` **0.19.0** was inspected read-only from its npm tarball. No package migration is implied or authorized.
 - [x] Both inspected public `Extraction` contracts contain nodes, edges, evidence and graph-related collections, not a top-level documentary metadata envelope.
 - [x] The native `mergeExtractions` function reconstructs known graph fields; an arbitrary top-level `document_date` is not a supported native extraction contract.
@@ -16,7 +16,7 @@
 ## Native integration
 
 - [x] The experimental model top-level `document_date` extension is removed; no compatibility path remains.
-- [x] Graphify 0.18.0 loads the Radar profile with `Source.properties.date` (`format: date`) and declares `Source` as `outputs.ontology.source_node_types`; `GraphNode.citations` carries the proof natively.
+- [x] Engram 0.18.0 loads the Radar profile with `Source.properties.date` (`format: date`) and declares `Source` as `outputs.ontology.source_node_types`; `GraphNode.citations` carries the proof natively.
 - [x] In the already-planned first signal chunk of an undated document, the existing call is asked for a real `Source` with its stable documentary identity and an evidenced `properties.date`; no extra call, job or workflow.
 - [x] The first-page header is provided alongside the chunk; the Source citation must be on that physical page and anchored in the header, the value must be calendar-valid and literally present in the excerpt, and the excerpt must state its documentary meaning (session, publication, document).
 - [x] A Source.date that is unbound to the document or unproven is dropped (the date stays unknown); the signal extraction itself is neither refused nor retried because of it. Existing provenance rules (page in chunk, excerpt on page) are unchanged.

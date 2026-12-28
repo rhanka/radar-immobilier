@@ -19,7 +19,7 @@ often a few hours and the rest is waiting for review/merge, so both are given.
 | #825 | graph key (city_slug,id) + repair from S3 | 53, +5122/-716 | 10-04 19:01 -> 10-06 12:50 (42 h) | graph-store, multi-day |
 | #806 | refresh oversize guard + per-URL deferral | 18, +1343/-72 | 10-03 19:10 -> 20:35 (1.4 h) | |
 | #732 | `refresh_document_outcomes` table + verification pass | 17, +1128/-61 | 46 min | squashed (2 commits), lower bound |
-| #932 | security hotfix 3, includes Graphify 0.18 -> Engram 0.21.2 | 135, +2779/-849 | 10-27 09:29 -> 20:30 (11 h) | the Engram part is a subset |
+| #932 | security hotfix 3, includes Engram 0.18 -> Engram 0.21.2 | 135, +2779/-849 | 10-27 09:29 -> 20:30 (11 h) | the Engram part is a subset |
 | #548 | purge-avis-bylaws: dry-run/apply canonical rewrite + `upsertGraphAtomic` | 2, +534 | 0.9 h | same pattern as pv-consume apply |
 | #524 | read-only geo bucket reader (`GEO_DOCUMENTS_*`) | 12, +951/-26 | 08-25 -> 08-29 | waiting dominated |
 | #253 | geo mapper multi-level Signal -> Zone/Lot | 8, +1238/-42 | coding 35 min, merged +12.5 h | |
@@ -43,7 +43,7 @@ Calendar waits (observation windows, 7-day baseline) are listed apart and are no
   `transport/cloud-code-runtime-client.js:230-234`) and the mesh emits it in the `onResponse` hook (`mesh.js:92,107`).
 
 **Instrumentation (smallest change).**
-1. `api/src/services/graph/refresh-mesh.ts:101-135`: pass `hooks: { onResponse }` to `createGraphifyMesh` (l.112)
+1. `api/src/services/graph/refresh-mesh.ts:101-135`: pass `hooks: { onResponse }` to `createEngramMesh` (l.112)
    and expose an `onUsage` sink in `RefreshMeshOptions` (l.28-39).
 2. `refresh-model-policy.ts`: `createClient(model, signal, onUsage)` (type l.46, calls l.134 and l.217); add
    `tokensIn`/`tokensOut` (nullable: "absent" is not 0, since the Codex wire turns a missing value into 0) to the
@@ -79,7 +79,7 @@ on one transport (then tokens stay null and only receipts are measured).
 - Tests: `engram-migration.test.ts:2`, `refresh-mesh.test.ts:7`, `refresh-model-policy.test.ts:1`,
   `refresh-profile.test.ts:13`, `refresh-run.test.ts:2`, `refresh-v23.test.ts:1`, `refresh-verification.test.ts:3`,
   `api/tests/integration/refresh-018.spec.ts:7`.
-- Run identity: `refresh-pv.ts:247` hard-codes `packageVersion: "0.18.0"` (stale Graphify value) inside the run
+- Run identity: `refresh-pv.ts:247` hard-codes `packageVersion: "0.18.0"` (stale Engram value) inside the run
   identity (`refresh-run.ts:395`). Changing it is an identity change for in-flight city states: decide on purpose.
 - **Classification pilot** (branches `feat/classif-pilot-l0`, `feat/classif-pilot-l1l2`, no PR open): pins 0.21.2 in
   `tools/classif/lib/engram.mjs:1,12` (`ENGRAM_VERSION`), records it in `tools/classif/l1/manifests/engram-profile.json:5`,
@@ -97,7 +97,7 @@ digest lock, README with the two-conductor change rule), template: `radar/ontolo
 branch. Do not fork the profile: either move `radar/ontology/ontology-profile.yaml` (787 lines, v2.2, the whole
 9-type radar profile, not a PV subset) and update its 8 readers (`refresh-pv.ts:54`, `reconcile.ts:86`,
 `api/Dockerfile:172-173`, `refresh-profile.test.ts:26`, `refresh-018.spec.ts:21`, `reconcile.test.ts:22-38`,
-`packages/radar-domain/scripts/gen-relation-types.ts:26`, `tools/graphify-v23/graphify_to_extraction_v23.js:34`), or
+`packages/radar-domain/scripts/gen-relation-types.ts:26`, `tools/engram-v23/engram_to_extraction_v23.js:34`), or
 point `engram.yaml` at it. Digest: interim radar digest (canonical hash of normalized profile + registries, as
 `refresh-pv.ts:246-247` already computes) in a Node tool + CI step (`.github/workflows/ci.yml`), switched to F-EN2
 when it ships.
@@ -108,7 +108,7 @@ F-EN4 adoption later: 2-3 files, ~50-100 LOC.
 type -> different digest); CI fails on digest drift; with F-EN4: `refresh-run.test` merge of two chunks sharing a node
 id keeps both citations, and `refresh-v23` grounding still holds; one v101b benchmark run (ADR: "one benchmark").
 **External dependencies.** Engram release with F-EN4 (P1 request, status `unknown`); F-EN2 for the official digest;
-geo-cond review of the profile governance; geo graphify 0.17.1 alignment is geo-side.
+geo-cond review of the profile governance; geo engram 0.17.1 alignment is geo-side.
 **Duration.** **0.5 agent-day** (bump + profile folder + digest CI) **+ 0.5 agent-day** for F-EN4 when released.
 Basis: #932 carried the whole 0.18 -> 0.21.2 migration (API change) inside an 11 h PR; 0.21.2 -> 0.23 has no API
 change for radar.
@@ -122,8 +122,8 @@ the later F-EN2 digest, forcing one digest bump that both conductors must review
 **Reusable pieces found.**
 - Dry-run is nearly free: `upsertGraphAtomic(db, city, graph, removals, { preview: true })` runs the whole projection,
   guards included, then rolls back (`api/src/services/graph/graph-store.ts:1420-1460`, #817).
-- The guarded publish path already exists: candidate -> `enrichGraphify34Snapshot` (`graphify-34-enrichment.ts:112`)
-  -> `applyGraphify34Snapshots` (S3 CAS + backup id, `graphify-34-snapshot.ts:247`) -> `upsertGraphAtomic`, as in
+- The guarded publish path already exists: candidate -> `enrichEngram34Snapshot` (`engram-34-enrichment.ts:112`)
+  -> `applyEngram34Snapshots` (S3 CAS + backup id, `engram-34-snapshot.ts:247`) -> `upsertGraphAtomic`, as in
   `refresh-run.ts:295-330` (`publishSnapshot`). Baseline merge model: `extractionToV23Graph` (`refresh-v23.ts:135-163`).
 - Read-only geo bucket reader and config exist (`api/src/config.ts` `GEO_DOCUMENTS_*` at l.304-335, `S3ObjectReader`,
   #524).
@@ -142,7 +142,7 @@ the later F-EN2 digest, forcing one digest bump that both conductors must review
 3. Graph build + apply: baseline (read anchor) + mapped nodes/edges -> existing enrich/apply/project path.
 4. Facets/scoring: facets are keyed on graph node ids (`api/src/services/facets/*`), so id stability is the
    guarantee; add an orphan check (facets whose target id disappears in the preview) and a scoring before/after
-   diff in the dry-run report. Etape/instrument stay derived by `enrichGraphify34Snapshot`.
+   diff in the dry-run report. Etape/instrument stay derived by `enrichEngram34Snapshot`.
 5. Dry-run report per city/kind: canonical diff, signal diff, Jaccard on `(event_id, kind)`, facets before = after,
    `needs_review` rate; written to S3, also the L4 parity input.
 6. City allowlist, one source of truth: a ConfigMap mounted by both CronJobs. Consumer reads it; refresh skips it by
@@ -248,7 +248,7 @@ grounding check in `refresh-v23.ts` may refuse). Total with buffer: 8.5-9 agent-
 
 1. **The "signal derivation in `signals.ts`" is not the live path.** `signals.ts` is used only by the seed route. In
    the refresh path, Signal nodes come from the profile-driven LLM extraction, then from deterministic enrichment
-   (`graphify-34-enrichment.ts:66-104`: `etape` via `deriveEtape`, `instrument` via `vivier-v2.ts`
+   (`engram-34-enrichment.ts:66-104`: `etape` via `deriveEtape`, `instrument` via `vivier-v2.ts`
    `instrumentFromSignal`) and severed-source materialization in `graph-store.ts` (`upsertGraphAtomic` l.1442-1447).
    The L4 golden test "ported rules vs `signals.ts`" has to target those; the enrichment cannot be retired in L8
    (facets/vivier use it).

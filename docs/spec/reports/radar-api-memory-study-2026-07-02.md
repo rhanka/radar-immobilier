@@ -19,7 +19,7 @@ mémoire.
 |---|---|---|
 | C1 | **Heap V8 non bornée au cgroup** — `NODE_OPTIONS` sans `--max-old-space-size` (les Jobs l'ont, pas l'api) | V8 ne GC qu'à ~2 Go ; le cgroup 768Mi tue avant → **exit 137** |
 | C2 | **Probes couplées aux dépendances** — les 3 sondes tapent `/health` qui fait `select 1` + S3 HeadBucket et **renvoie 503** si PG/S3 hoquette ; Pool pg **sans `connectionTimeoutMillis`** | Un hoquet PG/S3 → liveness échoue → **kubelet KILL** (crashloop en régime) |
-| C3 | **Imports lourds synchrones au boot** — `graphify` (36 Mo) chargé via routes ontologie/opportunités/signals au démarrage, sur ½ cœur CPU | boot lent (timeout liveness d'origine) + ~100-150 Mo RSS |
+| C3 | **Imports lourds synchrones au boot** — `engram` (36 Mo) chargé via routes ontologie/opportunités/signals au démarrage, sur ½ cœur CPU | boot lent (timeout liveness d'origine) + ~100-150 Mo RSS |
 | C4 | **Fixtures geo non bornées** — cache `Map` jamais évincé (`simulation-provider`), JSON jusqu'à 24 Mo/ville (51 Mo total dans l'image) | +150-300 Mo heap crête en usage réel |
 | C5 | **Image non prunée** — `node_modules` complet (dev deps : typescript, vite, playwright…) copié au runtime (~1 Go) | pull/rollout lents (pas le RSS) |
 
@@ -32,7 +32,7 @@ mémoire.
 - **P4** Mesurer le **RSS réel** (`kubectl top`, `process.memoryUsage`) avant de baisser les limites (prudence Codex).
 
 **Régime mémoire — moyen effort :**
-- **P5** Lazy-load `graphify` (`await import()` dans les 3 routes) → −100-150 Mo boot.
+- **P5** Lazy-load `engram` (`await import()` dans les 3 routes) → −100-150 Mo boot.
 - **P6** Borner le cache fixtures (LRU-1) **ou** servir la geo depuis PostGIS (déjà peuplé par `populate-geo`) → −150-250 Mo.
 - **P7** Pruner le runtime (`--omit=dev` / stage propre) → image −300-800 Mo.
 

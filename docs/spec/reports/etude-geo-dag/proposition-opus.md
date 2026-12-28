@@ -2,7 +2,7 @@
 
 Auteur : opus, effort maximal, proposition indépendante (la proposition muse n'a pas été lue). Date : 2026-10-31.
 Sources lues sur `origin/main` uniquement : radar `d25eb5ac2`, geo `22d74b52`, sentropic (cluster-mesh `0.25.0-dev.1`),
-engram `0.23.0`. Les checkouts locaux de geo, h2a, graphify et sentropic sont en retard de 960 à 10 028 commits : rien n'a été lu dans ces arbres.
+engram `0.23.0`. Les checkouts locaux de geo, h2a, engram et sentropic sont en retard de 960 à 10 028 commits : rien n'a été lu dans ces arbres.
 Légende : `[F]` = vérifié dans le code ou un document daté ; `unverified` = non prouvé ; `[J]` = jugement d'auteur.
 
 ## A. État actuel, chiffré
@@ -43,7 +43,7 @@ Légende : `[F]` = vérifié dans le code ou un document daté ; `unverified` = 
 6. **Les villes `no-baseline`** (sans graphe canonique) ne sont jamais rafraîchies. Leur nombre n'est pas connu (`unverified`).
 7. **Les mêmes sites municipaux sont scrapés deux fois** : par la capture PV de geo (`raw/pv-index/cas/`) et par RECUEIL côté radar.
    - Radar lit pourtant déjà les PDF dans le S3 de geo (`GEO_DOCUMENTS_REPOINT=1`).
-8. **Deux ontologies PV coexistent** : geo utilise graphify `^0.17.1` avec un profil Document/CouncilSession, radar utilise Engram 0.21.2 avec le profil 2.2.
+8. **Deux ontologies PV coexistent** : geo utilise engram `^0.17.1` avec un profil Document/CouncilSession, radar utilise Engram 0.21.2 avec le profil 2.2.
 9. **L'armement prod** dépend de la variable `REFRESH_CRONJOB_PROD_ENABLED`. Son état actuel n'est pas vérifié (`unverified`).
 10. **Côté geo, sur main** `[F]` :
     - seul le DAG `pv-canary` existe ; les routes `/v1/refresh` ne sont pas montées dans geo-api ;
@@ -130,7 +130,7 @@ Ce partage respecte ADR-0013 et ADR-0023 : geo n'écrit jamais `graph_nodes`.
 | EN4 | **Registre de couverture documentaire** en port de bibliothèque, clé `docSha × profileHash`, stockage S3 injecté | la même sémantique `covered/pending/abandoned` côté geo et côté radar |
 | EN5 | **Vérification removal-only** comme fonction de bibliothèque | sort `refresh-verification.ts` de radar, et le même contrat sert aux deux dépôts |
 | EN6 | **Bundle de profil** avec digest (profil + registres), via `./registry/manifest` | permet d'épingler `profile_digest` dans l'identité de run et dans le contrat |
-| EN7 | Aide à la convergence du profil PV de geo (graphify 0.17.1) vers le profil 2.2 de radar | évite deux ontologies PV divergentes |
+| EN7 | Aide à la convergence du profil PV de geo (engram 0.17.1) vers le profil 2.2 de radar | évite deux ontologies PV divergentes |
 
 **À s3-dag (geo, interne)** :
 - `concurrencyKey` par hôte (à vérifier dans `dag.ts`) ;
@@ -194,7 +194,7 @@ Effort `[J]` en jours-agent ; S ≤ 3, M ≤ 10, L ≤ 20. Aucune mesure ne fond
 **Pour geo** :
 7. Quel est l'état réel de la phase 1b de s3-dag (le canari `s3dag-pv-reconciler` a-t-il prouvé les 4 preuves) ?
 8. `concurrencyKey` et le fan-out dynamique par document existent-ils dans `dag.ts` ?
-9. Geo accepte-t-il d'abandonner son profil PV graphify 0.17.1 au profil 2.2 de radar, et de monter de version vers Engram 0.23 ?
+9. Geo accepte-t-il d'abandonner son profil PV engram 0.17.1 au profil 2.2 de radar, et de monter de version vers Engram 0.23 ?
 10. Geo adopte-t-il Make avec ENV en dernier argument pour les cibles du DAG PV ?
 11. Les 93 sources radar cassées et les villes `no-baseline` sont-elles couvertes par la capture geo (1 062 index) ?
 12. Que contient la base PostGIS de geo (`unverified`) ? Le rôle d'évaluation reste-t-il en parquet S3 ?

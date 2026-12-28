@@ -52,7 +52,7 @@ Les 15 composants DS consommés sont presque tous des **atomes** : Badge (23 fic
 
 - **`ui/src/lib/components/maps/SignalPdfOverlay.svelte` (2 116 lignes) est bespoke radar et — fait établi — le SEUL viewer PDF de tout l'écosystème sentropic.** Il pilote `pdfjs-dist` v4.10 directement (worker bundlé Vite `?url`, `getDocument` sur `/api/documents/raw?rawRef=…`, rendu canvas, nav pages, zoom fit-width via ResizeObserver, surlignage mono- et multi-signaux). Harnais QA associés : `e2e-qa/harness/pdf-{overlay,switch,nav}*`.
 - **`@sentropic/pdf-*` n'existe pas.** Vérifié dans `node_modules/@sentropic/` et `/home/antoinefa/src/sentropic/packages/` : aucun package PDF, aucun composant PDF dans le design-system ni dans geo.
-- `@sentropic/graphify` (côté serveur) ne fait que de l'**extraction de texte** (`unpdf`) et **stub explicitement pdf.js** (`pdfjs-dist: npm:empty-npm-package`) — il ne rend rien. Donc aucune brique de rendu réutilisable ailleurs.
+- `@sentropic/engram` (côté serveur) ne fait que de l'**extraction de texte** (`unpdf`) et **stub explicitement pdf.js** (`pdfjs-dist: npm:empty-npm-package`) — il ne rend rien. Donc aucune brique de rendu réutilisable ailleurs.
 - **Découplage** : le cœur de rendu (worker + canvas + nav + zoom + moteur de surlignage par rectangles) est **domain-agnostic**. Le couplage au domaine radar est **concentré et mince** : les types signal/preuve et la projection citation→rectangles dans `pdf-overlay-signals.ts`. Le composant se sépare proprement en « render core générique » + « couche d'adaptation signal ».
 
 ### 2.2 Recommandation

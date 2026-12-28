@@ -2,7 +2,7 @@
 
 > **Statut : DÉLÉGATION PRÊTE.**  
 > Ce document est le brief H2A complet pour déléguer à `claude:immo_subagents`
-> le re-graphify des villes M–Z afin de peupler les champs `etape` / `etape_date`.
+> le re-engram des villes M–Z afin de peupler les champs `etape` / `etape_date`.
 > L'agent conducteur (`claude:radar_conductor`) envoie ce texte via `h2a_offer` ;
 > il NE doit PAS projeter PG lui-même (c'est le conducteur qui orchestre la projection).
 
@@ -65,7 +65,7 @@ Justification :
 
 ---
 
-## 3. Directive d'extraction graphify
+## 3. Directive d'extraction engram
 
 ### 3.1 Principe général
 
@@ -122,7 +122,7 @@ reste soumis aux règles d'anonymisation usuelles (`demandeur_corporate` seuleme
 
 ---
 
-**OBJET : RE-GRAPHIFY axe ANTICIPATION — champ `etape` / `etape_date` (villes M–Z)**
+**OBJET : RE-ENGRAM axe ANTICIPATION — champ `etape` / `etape_date` (villes M–Z)**
 
 Bonjour `claude:immo_subagents`,
 
@@ -131,10 +131,10 @@ et peupler les champs `etape` et `etape_date` sur chaque nœud Signal et Designa
 Ces champs alimentent l'axe ANTICIPATION du scoring radar.
 
 **Ontologie de référence :** `radar/ontology/ontology-profile.yaml` v2.1 (branche `docs/ontologie-etape`,
-PR ouverte). Tu dois lire ce profil avant de lancer graphify. La `ontology_version` de
+PR ouverte). Tu dois lire ce profil avant de lancer engram. La `ontology_version` de
 sortie doit être `"2.1"`.
 
-**Contrat de sortie :** `radar/ontology/graphify-output-contract.md` §8 (champs v2.1).
+**Contrat de sortie :** `radar/ontology/engram-output-contract.md` §8 (champs v2.1).
 
 **Directive d'extraction :**
 
@@ -150,7 +150,7 @@ sortie doit être `"2.1"`.
 - Écrire aussi `etape_date` (YYYY-MM-DD) = date de l'étape ou date de séance du PV.
 - Pour les instruments : écrire l'issue dans `properties.outcome` (`accordee`/`refusee`).
 
-**Périmètre :** tranche M–Z de la directive `radar/ontology/regraphify-directive.md` §4.
+**Périmètre :** tranche M–Z de la directive `radar/ontology/reengram-directive.md` §4.
 Soit les villes dont le slug normalisé (sans accents, kebab-case) commence par m–z.
 ~231 villes (dont 16 en priorité absolue : mont-*, nantes, notre-dame-*, ogden, orford,
 otterburn-park, parisville, rosemere, roxton-pond).
@@ -165,7 +165,7 @@ otterburn-park, parisville, rosemere, roxton-pond).
 | 4   | s*      | ~70        | saint-*, sainte-*, sep-iles, sherbrooke |
 | 5   | t*, u*, v*, w*, x*, y*, z* | ~41 | terrebonne, thetford, trois-rivieres… |
 
-Travailler chaque lot en séquentiel (un seul `graphify run` à la fois) pour éviter OOM.
+Travailler chaque lot en séquentiel (un seul `engram run` à la fois) pour éviter OOM.
 
 **Critères d'acceptation par lot :**
 
@@ -203,7 +203,7 @@ des gates ci-dessus sur l'ensemble des lots.
 - Slug des villes traitées.
 - Nb de Signal/DesignationEvent avec `etape != "inconnu"` vs total.
 - Nb de villes où le gate jq est `true` sur les 4 critères.
-- Toute anomalie (ville sans Signal, gate false, erreur graphify).
+- Toute anomalie (ville sans Signal, gate false, erreur engram).
 
 Merci.
 
@@ -253,8 +253,8 @@ ORDER BY 2 DESC LIMIT 20;
 ## 7. Références
 
 - Profil ontologie v2.1 : `radar/ontology/ontology-profile.yaml`
-- Contrat de sortie v2.1 : `radar/ontology/graphify-output-contract.md` §8
-- Directive re-graphify : `radar/ontology/regraphify-directive.md`
-- Partition villes codex/immo : `radar/ontology/regraphify-directive.md` §4
+- Contrat de sortie v2.1 : `radar/ontology/engram-output-contract.md` §8
+- Directive re-engram : `radar/ontology/reengram-directive.md`
+- Partition villes codex/immo : `radar/ontology/reengram-directive.md` §4
 - Mémoire OOM : `agents-need-worktree-isolation.md` + `oom-parallel-test-stacks.md`
   → travailler EN SÉQUENTIEL, un lot à la fois

@@ -1,6 +1,6 @@
 # WP6 — Branchement des agents remote → Track/projection (via h2a)
 
-> But : permettre à N agents remote (scraping/graphify/geo en background) de pousser
+> But : permettre à N agents remote (scraping/engram/geo en background) de pousser
 > leur avancement dans la structure de suivi, SANS casser l'invariant single-writer
 > du sidecar `.track` ni la règle d'honnêteté (AWAITED done non signé = needs_review).
 
@@ -62,7 +62,7 @@ track ingest progress.jsonl --workspace wp1-data
 2. **Canal signé** : brancher `h2a_sign` → `prov.auth='signed'` pour autoriser les
    agents de confiance à settler (M3). 1 todo WP5 (sécurité) + WP6 (politique signoff).
 3. **Workspaces agents** : chaque agent remote écrit dans le slug WP de sa mission
-   (wp1-data pour scraping, wp2-extraction pour graphify). Pré-requis : la migration
+   (wp1-data pour scraping, wp2-extraction pour engram). Pré-requis : la migration
    item→workspace WP (cf. patch-plan `item reassign-workspace`, wp6-socle-status.md),
    sinon l'agent écrit dans le workspace hérité et la projection WP s'applique en lecture.
 4. **Projection live** : la route API kanban (étape 5) lit le sidecar foldé + la

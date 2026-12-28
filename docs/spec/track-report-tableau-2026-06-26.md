@@ -27,7 +27,7 @@ Baseline commit: `f67814901657d5f2607b7cc2794e63dde280d28e`
 
 | # | Item | Réalisation | Acceptance | WSJF |
 |---:|---|---|---|---:|
-| 1 | Graphify legacy redo OBSOLÈTE — rerun deterministic outputs with Sonnet 4.6 quota | cancelled | unknown |  |
+| 1 | Engram legacy redo OBSOLÈTE — rerun deterministic outputs with Sonnet 4.6 quota | cancelled | unknown |  |
 
 ## DONE (68)
 
@@ -44,23 +44,23 @@ Baseline commit: `f67814901657d5f2607b7cc2794e63dde280d28e`
 | 9 | WP4-A — Investigation données réelles multi-villes | done | stale |  |
 | 10 | WP4-B — Recueil substrat (RawDocument + S3) + 1ʳᵉ source | done | stale |  |
 | 11 | WP4 — Pipeline exploitation (mentions -> réconciliation -> projection -> signaux) | done | stale |  |
-| 12 | WP5-V1 — Ontologie graphify + modèle bitemporel Zod+PostGIS | done | stale |  |
+| 12 | WP5-V1 — Ontologie engram + modèle bitemporel Zod+PostGIS | done | stale |  |
 | 13 | WP5 — Studio réconciliation (UI) + seed données réelles + valideurs D3 | done | stale |  |
 | 14 | WP4 — Sources #2-5 (1 PR/source) | done | unknown |  |
-| 15 | WP5 — Studio write-core (accept/reject -> patches graphify) | done | unknown |  |
+| 15 | WP5 — Studio write-core (accept/reject -> patches engram) | done | unknown |  |
 | 16 | Provincial graph — partition par MRC quand N villes ingérées (différé) | done | unknown |  |
 | 17 | WP4 source #2 — avis-publics Beauharnois adapter + seed ontologie enrichi | done | stale |  |
 | 18 | WP4 source #3 — rôle d'évaluation MAMH SourceAdapter (collect->exploitation) | done | stale |  |
 | 19 | WP4 source #4 — Adresses Québec adapter + mentions Adresse | done | stale |  |
 | 20 | WP4 source #5 — règlements d'urbanisme adapter + Bylaw/Zone mentions | done | stale |  |
-| 21 | Reconciliation graphify VISIBLE — chevauchement cross-source reel (avis<->reglement meme Bylaw) | done | stale |  |
+| 21 | Reconciliation engram VISIBLE — chevauchement cross-source reel (avis<->reglement meme Bylaw) | done | stale |  |
 | 22 | Ciblage — stage CiblagePlan (modele + UI editable, no I/O) pilotable | done | stale |  |
 | 23 | Pipelines executables — declencher recueil(live)+exploitation depuis l'UI | done | stale |  |
-| 24 | llmesh — extraction semantique graphify via @sentropic/llm-mesh (enrolment token) | done | stale |  |
+| 24 | llmesh — extraction semantique engram via @sentropic/llm-mesh (enrolment token) | done | stale |  |
 | 25 | Backlog <-> track — brancher la vue Backlog sur le store track (au lieu de l'in-memory demo) | done | stale |  |
 | 26 | Deploiement — k8s (PR #8) ou via sentropic | done | stale |  |
 | 27 | Exploitation: l'etat projet est ECRASE par source au lieu d'accumuler (executor multi-sources) | done | stale |  |
-| 28 | WP5 — Studio write-core (accept/reject -> patches graphify, token-gated) | done | stale |  |
+| 28 | WP5 — Studio write-core (accept/reject -> patches engram, token-gated) | done | stale |  |
 | 29 | Backlog actualisation live (auto-refresh depuis le sidecar track) | done | stale |  |
 | 30 | Write-core: candidat decide reste en file + set_status UI + token durable compose | done | stale |  |
 | 31 | Réorientation « Grand filet » — radar changement de zonage, carte-first, multi-villes | done | unknown |  |
@@ -70,8 +70,8 @@ Baseline commit: `f67814901657d5f2607b7cc2794e63dde280d28e`
 | 35 | A.1.4 Vue Sources (maille Quebec, maturite recueil) — villes GeoJSON coloriees par maturite; clic -> liste donnees recueillies (site, PV scrappes/graphifies, avis, YouTube transcrits/graphifies, zonages/ilots/proprietaires PDF\|GeoJSON, statut) | done | unknown |  |
 | 36 | A.2.1 Liste des villes + perimetre (rayon MTL extensible QC) via CiblagePlan | done | unknown |  |
 | 37 | A.2.2 Scraper procès-verbaux GENERIQUE (avis de motion + changement de zonage + n. reglement a suivre) | done | unknown |  |
-| 38 | A.2.3 YouTube seances: download + transcrit (Voxtral si besoin) + graphify | done | unknown |  |
-| 39 | A.3.1 Graph DB / table graphe Postgres (nodes/edges) — persistance graphe ontologique (graphify graph.json) | done | unknown |  |
+| 38 | A.2.3 YouTube seances: download + transcrit (Voxtral si besoin) + engram | done | unknown |  |
+| 39 | A.3.1 Graph DB / table graphe Postgres (nodes/edges) — persistance graphe ontologique (engram graph.json) | done | unknown |  |
 | 40 | A.3.3 UI de gestion (dont chat-ui) | done | unknown |  |
 | 41 | Tracking progressif scraping par ville x source (automation 1shot/refresh, fenetre) | done | unknown |  |
 | 42 | Source conseils-municipaux (PV) — automation=refresh | done | unknown |  |
@@ -80,10 +80,10 @@ Baseline commit: `f67814901657d5f2607b7cc2794e63dde280d28e`
 | 45 | chat.test.ts dépend des clés provider du .env (faux-négatif make test) | done | unknown |  |
 | 46 | L1 — Geler l'anti-pattern + 2 bugs: rawObjectKey en CAS pur (retirer date-in-key) + sharder scrape-status (state/{city}/{kind}.json); aucune nouvelle fixture ville | done | unknown |  |
 | 47 | L2 — Worker scrape -> S3: port Storage (PUT raw cas+meta) + manifestes de run (runs/.../manifest.jsonl); re-scraper les ~40 fixtures vers SCW | done | unknown |  |
-| 48 | L3 — Persister parsed/ + graph/ sur S3 (docSha x parserVersion ; graphifyVersion x inputsetHash ; latest.json); le seed Postgres devient le projecteur (projection_meta) | done | unknown |  |
-| 49 | graphify → DB graphe Postgres (persistance nodes/edges) | done | unknown |  |
-| 50 | Mount S3 SCW read-only (substrat graphify) — rclone mount-scw.sh | done | unknown |  |
-| 51 | Graphify evidence contract — signal description, citation and PDF link | done | stale |  |
+| 48 | L3 — Persister parsed/ + graph/ sur S3 (docSha x parserVersion ; engramVersion x inputsetHash ; latest.json); le seed Postgres devient le projecteur (projection_meta) | done | unknown |  |
+| 49 | engram → DB graphe Postgres (persistance nodes/edges) | done | unknown |  |
+| 50 | Mount S3 SCW read-only (substrat engram) — rclone mount-scw.sh | done | unknown |  |
+| 51 | Engram evidence contract — signal description, citation and PDF link | done | stale |  |
 | 52 | P3 Zones and lots display — priority detections with geometry fallback | done | unknown |  |
 | 53 | P5 Admin validation view — approve reject suspend users | done | stale |  |
 | 54 | Evidence-backed signal document cards | done | unknown |  |
@@ -92,7 +92,7 @@ Baseline commit: `f67814901657d5f2607b7cc2794e63dde280d28e`
 | 57 | Metadata repair from existing S3 | done | unknown |  |
 | 58 | API evidence DTO and document route | done | unknown |  |
 | 59 | UI signal card and PDF overlay | done | unknown |  |
-| 60 | Graphify contract and non-regression gate notes | done | unknown |  |
+| 60 | Engram contract and non-regression gate notes | done | unknown |  |
 | 61 | Merge readiness | done | unknown |  |
 | 62 | Geo router compatibility layer — real /geo/* routes with hash compatibility | done | unknown |  |
 | 63 | Geo URL state contract — mode selection focus filters viewport | done | unknown |  |
@@ -121,21 +121,21 @@ Baseline commit: `f67814901657d5f2607b7cc2794e63dde280d28e`
 | 13 | CS-P2 — Compléments P2: annonces en vente, lookup code postal, éditeur zonage manuel, mobile, dashboard couverture | to-do | unknown |  |
 | 14 | CS-P3 — Infra: backend sync temps réel multi-utilisateurs (+ AUTH) + export/import JSON (sorti de CS-P1) | to-do | unknown |  |
 | 15 | CS-P2-S13 — Lookup code postal (Adresses Québec/IGO A7 + geocoder.ca fallback, cache) | to-do | unknown |  |
-| 16 | Parsing graphify PV — exploitation sémantique (Sonnet 4.6) | in-progress | unknown |  |
-| 17 | Script one-shot — bootstrap simulation (4 villes Steve + graphify) | to-do | unknown |  |
-| 18 | Entités additionnelles ontologie graphify (dates, adresses, résolutions, personnes publiques) | to-do | unknown |  |
-| 19 | Orchestration agentique remote — parsing graphify parallèle à l'échelle (3272 docs) | to-do | unknown |  |
+| 16 | Parsing engram PV — exploitation sémantique (Sonnet 4.6) | in-progress | unknown |  |
+| 17 | Script one-shot — bootstrap simulation (4 villes Steve + engram) | to-do | unknown |  |
+| 18 | Entités additionnelles ontologie engram (dates, adresses, résolutions, personnes publiques) | to-do | unknown |  |
+| 19 | Orchestration agentique remote — parsing engram parallèle à l'échelle (3272 docs) | to-do | unknown |  |
 | 20 | Evaluate deterministic extraction performance for ontology entities | to-do | unknown |  |
 | 21 | DS redesign — map selection buckets and right-pane detail cards | in-progress | unknown |  |
-| 22 | Graphify version parity — repo/container still pinned below global CLI | to-do | unknown |  |
-| 23 | Graphify v2.3 — Sonnet 4.6 descriptions and exhaustive citations | in-progress | unknown |  |
+| 22 | Engram version parity — repo/container still pinned below global CLI | to-do | unknown |  |
+| 23 | Engram v2.3 — Sonnet 4.6 descriptions and exhaustive citations | in-progress | unknown |  |
 | 24 | Geo selection — zones/lots incorporation for priority detections | in-progress | unknown |  |
 | 25 | Data quality and admin validation views | in-progress | unknown |  |
 | 26 | P1 DS alignment — AppShell header and rails on DS v3 | in-progress | unknown |  |
 | 27 | P4 Data quality view — per-city PV YouTube ontology zones lots | in-progress | unknown |  |
 | 28 | P2 Selection bucket UX — map selection and right-pane cards | in-progress | unknown |  |
-| 29 | Recalage Track — drift post-2026-06-23 et consolidation Graphify/PDF/Geo/Auth | in-progress | unknown |  |
-| 30 | Consolidation couche preuve — citation/PDF/rawRef de graphify au viewer | in-progress | unknown |  |
+| 29 | Recalage Track — drift post-2026-06-23 et consolidation Engram/PDF/Geo/Auth | in-progress | unknown |  |
+| 30 | Consolidation couche preuve — citation/PDF/rawRef de engram au viewer | in-progress | unknown |  |
 | 31 | Ownership geo de la preuve PDF liée aux signaux/zones/lots | in-progress | unknown |  |
 | 32 | Auth durable Sentropic — éviter redemande permanente, session 15j, autorisation persistée | in-progress | unknown |  |
 | 33 | Reliquats grounding citations — laurierville / saint-eustache / villes bloquées | in-progress | unknown |  |

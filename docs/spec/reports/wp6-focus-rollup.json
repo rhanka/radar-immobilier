@@ -97,7 +97,7 @@
     },
     "WP2.1": {
       "id": "01KW7HWB54R8TB03EW9685YDTY",
-      "title": "WP2.1 Graphify — pipeline v2.3",
+      "title": "WP2.1 Engram — pipeline v2.3",
       "axes": [
         {
           "axis": "focus:30",
@@ -533,7 +533,7 @@
       },
       {
         "subItem": "WP2.1",
-        "title": "WP2.1 Graphify — pipeline v2.3",
+        "title": "WP2.1 Engram — pipeline v2.3",
         "num": 25,
         "den": 30,
         "note": "v2.3"
@@ -643,7 +643,7 @@
       },
       {
         "subItem": "WP2.1",
-        "title": "WP2.1 Graphify — pipeline v2.3",
+        "title": "WP2.1 Engram — pipeline v2.3",
         "num": 976,
         "den": 1104,
         "note": "v2.3 88,4 % ; 31 v2.2 + 97 sans graphe"
