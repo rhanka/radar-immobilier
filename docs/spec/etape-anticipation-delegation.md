@@ -134,7 +134,7 @@ Ces champs alimentent l'axe ANTICIPATION du scoring radar.
 PR ouverte). Tu dois lire ce profil avant de lancer engram. La `ontology_version` de
 sortie doit être `"2.1"`.
 
-**Contrat de sortie :** `radar/ontology/.engramput-contract.md` §8 (champs v2.1).
+**Contrat de sortie :** `radar/ontology/engram-output-contract.md` §8 (champs v2.1).
 
 **Directive d'extraction :**
 
@@ -253,7 +253,7 @@ ORDER BY 2 DESC LIMIT 20;
 ## 7. Références
 
 - Profil ontologie v2.1 : `radar/ontology/ontology-profile.yaml`
-- Contrat de sortie v2.1 : `radar/ontology/.engramput-contract.md` §8
+- Contrat de sortie v2.1 : `radar/ontology/engram-output-contract.md` §8
 - Directive re-engram : `radar/ontology/reengram-directive.md`
 - Partition villes codex/immo : `radar/ontology/reengram-directive.md` §4
 - Mémoire OOM : `agents-need-worktree-isolation.md` + `oom-parallel-test-stacks.md`

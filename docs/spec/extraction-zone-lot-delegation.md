@@ -142,7 +142,7 @@ vs ~30 % avec regex post-hoc).
 `feat/ontology-legacy OBSOLÈTE-extraction`). Tu dois lire ce profil avant de lancer engram.
 La `ontology_version` de sortie doit être `"2.2"`.
 
-**Contrat de sortie :** `radar/ontology/.engramput-contract.md` §9 (champs legacy OBSOLÈTE).
+**Contrat de sortie :** `radar/ontology/engram-output-contract.md` §9 (champs legacy OBSOLÈTE).
 
 **Directive d'extraction :**
 
@@ -335,7 +335,7 @@ des couches géo, pas la qualité de l'extraction.
 ## 8. Références
 
 - Profil ontologie legacy OBSOLÈTE : `radar/ontology/ontology-profile.yaml`
-- Contrat de sortie legacy OBSOLÈTE : `radar/ontology/.engramput-contract.md` §9
+- Contrat de sortie legacy OBSOLÈTE : `radar/ontology/engram-output-contract.md` §9
 - Directive re-engram : `radar/ontology/reengram-directive.md`
 - Mapper géo : `api/src/services/geo/extract-refs.ts` + `api/src/services/geo/resolve-refs.ts`
 - Cadrage geo-intégration : `docs/spec/cadrage-geo-integration-mapper.md` §2.5
