@@ -10,6 +10,7 @@ const packages = {
   "node_modules/zod": { version: "3.25.76" },
   "node_modules/ollama-ai-provider": { version: "1.2.0" },
   "node_modules/fast-uri": { version: "3.1.0" },
+  "api/node_modules/@sentropic/engram": { version: "0.36.0" },
 };
 const entry = (name, path, severity, url = URL) => ({ name, severity, via: [{ url }], nodes: [path] });
 const auditOf = (entries) => ({ vulnerabilities: Object.fromEntries(entries.map((e) => [e.name, e])) });
@@ -99,4 +100,36 @@ test("collectFindings expands one entry per node path", () => {
   const findings = collectFindings(auditOf([{ ...entry("zod", "node_modules/zod", "high"), nodes: ["node_modules/zod", "./node_modules/zod/"] }]), packages);
   assert.equal(findings.length, 2);
   assert.ok(findings.every((f) => f.path === "node_modules/zod" && f.version === "3.25.76"));
+});
+
+test("workspace-nested audit node normalizes to the canonical suffix and matches the register", () => {
+  const audit = auditOf([entry("@sentropic/engram", "api/node_modules/@sentropic/engram", "high")]);
+  const findings = collectFindings(audit, packages);
+  assert.equal(findings.length, 1);
+  assert.deepEqual([findings[0].path, findings[0].version], ["node_modules/@sentropic/engram", "0.36.0"]);
+  const other = collectFindings(
+    auditOf([entry("@sentropic/engram", "packages/api/node_modules/@sentropic/engram", "high")]), packages);
+  assert.equal(other[0].path, "node_modules/@sentropic/engram");
+  const r = run(audit, [row({
+    id: "EXC-2026-10-25-engram", identifier: "@sentropic/engram", version: "0.36.0",
+    embedded_path: "node_modules/@sentropic/engram",
+  })]);
+  assert.equal(r.error, null);
+  assert.equal(r.ok, true);
+  assert.deepEqual([r.covered.length, r.uncovered.length], [1, 0]);
+});
+
+test("audit node without any node_modules segment stays invalid", () => {
+  for (const bad of ["@sentropic/engram", "vendor/@sentropic/engram", "packages/api", "node_modules",
+    "api/node_modules", "", "/api/node_modules/@sentropic/engram", "../node_modules/@sentropic/engram",
+    "xnode_modules/@sentropic/engram", 42, null]) {
+    assert.throws(
+      () => collectFindings(auditOf([entry("@sentropic/engram", bad, "high")]), packages),
+      /invalid audit node: @sentropic\/engram/, JSON.stringify(bad));
+  }
+  const r = run(auditOf([entry("@sentropic/engram", "vendor/@sentropic/engram", "high")]), [row({
+    identifier: "@sentropic/engram", version: "0.36.0", embedded_path: "node_modules/@sentropic/engram",
+  })]);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /invalid audit node: @sentropic\/engram/);
 });
