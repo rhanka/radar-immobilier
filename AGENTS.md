@@ -59,7 +59,7 @@ project rules.
 - `@sentropic/chat-core` + `@sentropic/chat-ui` — chat orchestration + UI.
 - `@sentropic/contracts` + `@sentropic/events` — wire-level types.
 - `@sentropic/design-system-svelte` + `-themes` + `-tokens` — design system.
-- `graphifyy` — knowledge graph (relating documents, regulations, files, lots).
+- `engram` — knowledge graph (relating documents, regulations, files, lots).
 - `obscura` — Rust headless browser (anti-detect, sidecar).
 - `impeccable` — design-skill anti-pattern detection for AI coding agents.
 - `@sentropic/harness` — **native dev-discipline layer and SINGLE front door**

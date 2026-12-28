@@ -13,7 +13,7 @@
 
 ## 1. Objectif
 
-Poser la structure complète du projet `radar-immobilier` (code, infra, specs, plan d'exécution, règles dev multi-agent) en réutilisant au maximum l'écosystème `@sentropic/*`, `graphifyy`, `obscura` et les conventions de `../sentropic/`. La sortie attendue est un repo opérationnel sur lequel un agent (Claude / Codex / Gemini CLI) ou un humain peut démarrer immédiatement une branche feature.
+Poser la structure complète du projet `radar-immobilier` (code, infra, specs, plan d'exécution, règles dev multi-agent) en réutilisant au maximum l'écosystème `@sentropic/*`, `engram`, `obscura` et les conventions de `../sentropic/`. La sortie attendue est un repo opérationnel sur lequel un agent (Claude / Codex / Gemini CLI) ou un humain peut démarrer immédiatement une branche feature.
 
 Le scaffolding est lui-même découpé en branches (BR-00 à BR-09) qui livrent progressivement, jusqu'à une démo Phase 1 servant de support à la **proposition commerciale et au chiffrage** client.
 
@@ -31,7 +31,7 @@ Signal réglementaire → Ancrage foncier → Contraintes → Marché → Contex
 
 ### 3.1 Vertical slice end-to-end (réel)
 - **Source unique** : avis publics municipaux de Salaberry-de-Valleyfield.
-- **Pipeline complet** : scrape (Playwright + Obscura) → ingest → extraction LLM (`@sentropic/llm-mesh`) → liaison docs (`graphifyy`) → scoring (PROCESS §3) → fiche d'opportunité (PROCESS §4) persistée en Postgres → exposition API → chat UI Svelte streamée.
+- **Pipeline complet** : scrape (Playwright + Obscura) → ingest → extraction LLM (`@sentropic/llm-mesh`) → liaison docs (`engram`) → scoring (PROCESS §3) → fiche d'opportunité (PROCESS §4) persistée en Postgres → exposition API → chat UI Svelte streamée.
 
 ### 3.2 Spikes d'investigation (toutes les autres sources)
 - Une investigation courte (~1 page) par source listée dans VISION §4 et PROCESS Annexe B.
@@ -47,7 +47,7 @@ Signal réglementaire → Ancrage foncier → Contraintes → Marché → Contex
 │  SPA Svelte (gh.pages)  │ ──SSE──▶│   API TS Node Hono (K8s tenant)    │
 │  - DS Sentropic (3 pkg) │         │   - chat-core orchestration        │
 │  - chat-ui (panel,...)  │         │   - llm-mesh (multi providers)     │
-│  - imeccable (skills DS)│         │   - graphifyy (graph docs)         │
+│  - imeccable (skills DS)│         │   - engram (graph docs)         │
 └─────────────────────────┘         │   - radar-domain/sources/scoring   │
                                     └───────┬─────────────┬──────────────┘
                                             │             │
@@ -94,7 +94,7 @@ Signal réglementaire → Ancrage foncier → Contraintes → Marché → Contex
       src/SourceAdapter.ts        # interface commune
     radar-scoring/                # règles de scoring PROCESS §3
       src/{weights,scorer,evidence}.ts
-    radar-graph/                  # wrapper graphifyy spécifique radar
+    radar-graph/                  # wrapper engram spécifique radar
       src/index.ts
     radar-ui/                     # composants Svelte radar-spécifiques
       src/components/FicheOpportunite.svelte
@@ -160,7 +160,7 @@ Signal réglementaire → Ancrage foncier → Contraintes → Marché → Contex
 | LLM | `@sentropic/llm-mesh` | ^0.1.0 |
 | Chat orchestration | `@sentropic/chat-core` | ^0.1.0 |
 | Contracts | `@sentropic/contracts`, `@sentropic/events` | ^0.1.0 |
-| Graph | `graphifyy` | ^0.9.1 |
+| Graph | `engram` | ^0.9.1 |
 | Headless browser client | `playwright` | ^1.x |
 | Headless browser engine | `obscura` (binaire Rust en sidecar) | dernière |
 | Object storage | `@aws-sdk/client-s3` (compat S3) | ^3.x |
@@ -189,7 +189,7 @@ Signal réglementaire → Ancrage foncier → Contraintes → Marché → Contex
 |------------|------|
 | `superpowers` (plugin Claude Code) | Méta-skills (brainstorming, writing-plans, TDD, verification) |
 | `impeccable` (npm v2.1.9) | Design skills, anti-pattern detection pour agents de code |
-| `graphifyy` (npm v0.9.1) | Skill multi-agent (Claude/Codex/Gemini/Kimi/Copilot/Aider) — knowledge graph |
+| `engram` (npm v0.9.1) | Skill multi-agent (Claude/Codex/Gemini/Kimi/Copilot/Aider) — knowledge graph |
 
 ### 6.4 Conventions multi-agent
 - **`rules/MASTER.md`** : source unique, **neutre** (terminologie "l'agent", jamais "Claude").
@@ -261,7 +261,7 @@ scores (
   computed_at
 )
 
--- Liens entre entités (graphifyy)
+-- Liens entre entités (engram)
 links (
   id, from_kind, from_id, to_kind, to_id, rel, payload jsonb
 )
@@ -291,7 +291,7 @@ WatcherJob.run() (cron-like)
         ├── SourceAdapter.fetch() ──▶ S3 (raw object) + ingestions + documents
         ├── Extractor.extract(doc, mesh) ──▶ documents.extracted (jsonb)
         ├── SignalDetector.detect(extract) ──▶ signals (payload jsonb)
-        ├── Linker.link(signal, doc) ──▶ links (graphifyy)
+        ├── Linker.link(signal, doc) ──▶ links (engram)
         ├── LotAnchor.anchor(signal) ──▶ lots intersectés (PostGIS)
         ├── Scorer.score(opportunity) ──▶ scores + evidence jsonb
         └── OpportunityWriter.persist() ──▶ opportunities.fiche (jsonb)
@@ -395,7 +395,7 @@ BR-07  feat/vertical-slice-avis-publics
        - Endpoint API + tests e2e
 
 BR-08  feat/engram-radar-integration
-       - radar-graph wrapper graphifyy
+       - radar-graph wrapper engram
        - Indexation des documents (S3 + extracts) + signaux + lots
        - Table links peuplée
 

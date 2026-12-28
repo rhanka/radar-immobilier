@@ -110,7 +110,7 @@ Three parallel tracks become possible afterwards: API skeleton (`BR-02`), UI ske
 - **Dependencies**: BR-06.
 
 ### BR-08 `feat/engram-radar-integration` — **ABSORBED by ÉV5**
-- **Goal**: wrap `graphifyy` in `packages/radar-graph`; index documents and link entities.
+- **Goal**: wrap `engram` in `packages/radar-graph`; index documents and link entities.
 - **Status**: knowledge-graph linking now lives in the ÉV5 chat/coordination evolution.
 - **Allowed**: `packages/radar-graph/**`, integration glue in `api/src/services/`.
 - **Dependencies**: BR-07.

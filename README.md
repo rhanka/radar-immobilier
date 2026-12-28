@@ -37,7 +37,7 @@ packages/             # Shared workspace packages — BR-02+
   radar-domain/       #   types, Zod schemas (versioned)
   radar-sources/      #   source adapters (avis publics, PV, etc.)
   radar-scoring/      #   scoring rules from PROCESS.md §3
-  radar-graph/        #   graphifyy wrapper for the radar
+  radar-graph/        #   engram wrapper for the radar
   radar-ui/           #   radar-specific Svelte components
 e2e/                  # Playwright e2e tests — BR-07+
 obscura/              # Dockerfile wrapping the upstream Rust headless browser
@@ -57,7 +57,7 @@ CLAUDE.md / AGENTS.md / GEMINI.md   # per-agent pointers to rules/MASTER.md
 
 ## Stack at a glance
 
-- **API** : Hono on Node 24, Drizzle on Postgres 16 (PostGIS), OVH S3-compatible object storage in deployed environments (MinIO locally), `@sentropic/llm-mesh` for multi-provider LLM access, `@sentropic/chat-core` for orchestration, `graphifyy` for the knowledge graph linking documents.
+- **API** : Hono on Node 24, Drizzle on Postgres 16 (PostGIS), OVH S3-compatible object storage in deployed environments (MinIO locally), `@sentropic/llm-mesh` for multi-provider LLM access, `@sentropic/chat-core` for orchestration, `engram` for the knowledge graph linking documents.
 - **UI** : Svelte 5 + Vite + Tailwind, design system `@sentropic/design-system-{svelte,themes,tokens}`, chat panel from `@sentropic/chat-ui`, map via MapLibre (BR-10).
 - **Scraping** : `playwright` connected to an `obscura` (Rust headless) sidecar with anti-detect.
 - **Auth** : passkey (WebAuthn) + magic-link, replicated from sentropic (BR-09).

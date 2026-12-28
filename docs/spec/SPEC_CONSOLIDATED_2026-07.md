@@ -139,7 +139,7 @@ Sources municipales / géo → Acquisition & scraping (Obscura) → OCR / engram
 Packages du monorepo : `packages/immo-mcp`, `packages/radar-domain`, `packages/radar-scoring`,
 `packages/radar-sources`. Écosystème sentropic réutilisé (`AGENTS.md`) : `@sentropic/design-system-svelte`
 (+ themes/tokens), `@sentropic/geo-core`/`geo-ui-svelte`, `maplibre-gl`, `@sentropic/chat-ui`,
-`@sentropic/llm-mesh`, `@sentropic/mcp-auth`/`oauth-verify`, `graphifyy`, `obscura`, `@sentropic/harness`.
+`@sentropic/llm-mesh`, `@sentropic/mcp-auth`/`oauth-verify`, `engram`, `obscura`, `@sentropic/harness`.
 
 ### 2.3 API de domaine (Hono — `api/src/app.ts`, ~25 sous-routeurs)
 
@@ -259,7 +259,7 @@ anti-bot). YouTube des séances transcrit (Voxtral) — avis anticipé ~15 j ava
 
 ### 3.2 Signaux & ontologie versionnée (immo, engram)
 
-Signaux réglementaires extraits des PV via **engram** (CLI `graphifyy` v0.10.0, run Sonnet 4.6). Le
+Signaux réglementaires extraits des PV via **engram** (CLI `engram` v0.10.0, run Sonnet 4.6). Le
 graphe est la **méthode de parsing**, pas la finalité : la finalité est un signal daté, typé, **cité**
 et localisable. Versions **réellement déployées** (`ontology_version`) :
 

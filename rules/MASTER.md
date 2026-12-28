@@ -160,7 +160,7 @@ Canonical hostnames — never guess or derive them, copy them from here:
 ## Multi-agent Policy
 - This file is the single source of truth. Agent-specific pointers (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`) reference it and only add per-tool glue.
 - Never introduce agent-specific terminology in `rules/`; refer to "the agent".
-- Skill packs (`superpowers`, `impeccable`, `graphifyy`) are multi-agent by design; rely on their cross-agent metadata.
+- Skill packs (`superpowers`, `impeccable`, `engram`) are multi-agent by design; rely on their cross-agent metadata.
 
 ## Fair Benchmarking — No Cheating vs Human (ABSOLUTE)
 This is a non-negotiable rule whenever our agents/automation are compared against a

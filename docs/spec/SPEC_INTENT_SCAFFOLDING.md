@@ -40,7 +40,7 @@ Mettre en place dès maintenant la structure du projet `radar-immobilier` (code,
 - **Design system sentropic** (à identifier précisément dans `ui/` de sentropic — Tailwind config, composants partagés).
 
 ### 3.3 Réutilisation `engram`
-- `graphifyy` (npm, pas encore migré sur `@sentropic/*`) — graphe de connaissances pour relier documents municipaux, règlements, dossiers, lots. Utile pour la couche "intelligence" du radar (relier les documents entre eux, reconstruire le contexte d'un règlement).
+- `engram` (npm, pas encore migré sur `@sentropic/*`) — graphe de connaissances pour relier documents municipaux, règlements, dossiers, lots. Utile pour la couche "intelligence" du radar (relier les documents entre eux, reconstruire le contexte d'un règlement).
 
 ### 3.4 Réutilisation des mécanismes dev sentropic (`../sentropic/`)
 - **`rules/`** (MASTER.md, workflow.md, conductor.md, subagents.md, testing.md, etc.) — règles consolidées chargées par `CLAUDE.md` / `AGENTS.md`.
