@@ -7,7 +7,7 @@ Make graph-backed signal cards evidence-complete: preserve source publication da
 - Scope limited to PV/document metadata persistence, graph signal evidence DTOs, document serving, and signal card UI.
 - One migration max in `api/drizzle/*.sql` only if the existing JSONB/document projection cannot satisfy the API contract.
 - No full municipal document rescrape for the metadata repair path.
-- No graphify `latest.json` patching as a substitute for v2.3; graphify output changes remain gated by the graphify contract.
+- No engram `latest.json` patching as a substitute for v2.3; engram output changes remain gated by the engram contract.
 - Raw S3 documents stay private; UI uses public `sourceUrl` when available or an API-controlled document route.
 - Make-only workflow, no direct Docker commands.
 - Root workspace `~/src/radar-immobilier` is reserved for user dev/UAT (`ENV=dev`) and must remain stable.
@@ -19,7 +19,7 @@ Make graph-backed signal cards evidence-complete: preserve source publication da
 ## Branch Scope Boundaries (MANDATORY)
 - **Allowed Paths (implementation scope)**:
   - `plan/EVDOC-BRANCH_feat-evidence-doc-cards.md`
-  - `docs/spec/SPEC_INTENT_GRAPHIFY_V23_EVIDENCE.md`
+  - `docs/spec/SPEC_INTENT_ENGRAM_V23_EVIDENCE.md`
   - `docs/spec/SPEC_INTENT_REDESIGN_SELECTION_BUCKETS.md`
   - `docs/spec/SPEC_PERSISTENCE_S3_FIRST.md`
   - `packages/radar-sources/src/RawDocument.ts`
@@ -35,7 +35,7 @@ Make graph-backed signal cards evidence-complete: preserve source publication da
   - `ui/src/lib/components/maps/DocumentOverlay.svelte`
   - `ui/src/lib/components/maps/SignauxMapView.svelte`
   - `ui/src/lib/components/signals/**`
-  - `radar/ontology/graphify-output-contract.md`
+  - `radar/ontology/engram-output-contract.md`
 - **Forbidden Paths (must not change in this branch)**:
   - `Makefile`
   - `docker-compose*.yml`
@@ -53,7 +53,7 @@ Make graph-backed signal cards evidence-complete: preserve source publication da
 
 ## Feedback Loop
 - `EVDOC-WP-PV`: Data PV / S3-first persistence. Owns `publishedAt` capture, metadata repair, and rebuild projection.
-- `EVDOC-WP-GRAPHIFY`: Graphify ontology v2.3. Owns mandatory description/citation/document refs and gates; no rerun in this branch.
+- `EVDOC-WP-ENGRAM`: Engram ontology v2.3. Owns mandatory description/citation/document refs and gates; no rerun in this branch.
 - `EVDOC-WP-API-UI`: Data model/API/UI selection bucket. Owns `GraphSignalCard`, document route, PDF overlay, and card rendering.
 
 ## Orchestration Mode (AI-selected)
@@ -68,7 +68,7 @@ Make graph-backed signal cards evidence-complete: preserve source publication da
 ## Plan / Todo (lot-based)
 - [x] **Lot 0 — Baseline, specs, and track**
   - [x] Run two read-only `gpt-5.5` xhigh analyses for provenance/API/UI.
-  - [x] Update intent specs with the final PV metadata, repair, graphify, API, and UI contract.
+  - [x] Update intent specs with the final PV metadata, repair, engram, API, and UI contract.
   - [x] Import this plan into track from the repository root.
   - [x] Lot gate: no runtime gate; branch plan and specs reviewed.
 
@@ -106,8 +106,8 @@ Make graph-backed signal cards evidence-complete: preserve source publication da
     - [x] `make test-api SCOPE=src/routes/graph-signals.test.ts ENV=test-evidence-doc-cards-lot4`
     - [x] `make typecheck ENV=test-evidence-doc-cards-lot4`
 
-- [x] **Lot 5 — Graphify contract and non-regression gate notes**
-  - [x] Update `radar/ontology/graphify-output-contract.md` to align v2.3 with the intent spec.
+- [x] **Lot 5 — Engram contract and non-regression gate notes**
+  - [x] Update `radar/ontology/engram-output-contract.md` to align v2.3 with the intent spec.
   - [x] Document that v2.3 uses existing raw/parsed/manifests, not full rescrape, and must protect the 33 priority detections.
   - [x] Lot gate:
     - [x] `make install ENV=test-evidence-doc-cards-lot5`

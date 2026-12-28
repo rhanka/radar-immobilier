@@ -58,6 +58,6 @@ Beyond downtime, RPO/RTO and retention, missing owner criteria include:
 - Acceptable duration and operational burden of workstation dependence.
 - Budget or effort ceiling, including tolerance for temporary orchestration rework.
 - Required freshness, coverage and evidence availability for initial acceptance.
-- Who accepts the affected Immo, Graphify, Geo and poc-k8s contracts.
+- Who accepts the affected Immo, Engram, Geo and poc-k8s contracts.
 
 **Safe to present as INCOMPLETE: yes**, with these findings visible and unresolved. It provides a useful decision frame without inventing production details. It does not authorize implementation, migration, package integration, infrastructure startup or deployment.

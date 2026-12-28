@@ -16,7 +16,7 @@
   },
   "transitionState": {
     "refresh": {
-      "graphify": "0.18.0",
+      "engram": "0.18.0",
       "llmMesh": "0.19.1",
       "cronUtc": "05:17",
       "preproduction": "accepted",
@@ -594,7 +594,7 @@
               "id": "A_WS__A_GRAPH_S3__ccdcfe6ec99d",
               "source": "A_WS",
               "target": "A_GRAPH_S3",
-              "label": "étape 3 · Graphify local",
+              "label": "étape 3 · Engram local",
               "dashed": false,
               "both": false,
               "evidenceClass": "historical",
@@ -1115,7 +1115,7 @@
               "id": "A_WS__A_GRAPH_S3__ccdcfe6ec99d",
               "source": "A_WS",
               "target": "A_GRAPH_S3",
-              "label": "étape 3 · Graphify local",
+              "label": "étape 3 · Engram local",
               "dashed": false,
               "both": false,
               "evidenceClass": "historical",
@@ -1917,7 +1917,7 @@
             {
               "id": "B_EXTRACT",
               "kind": "process",
-              "label": "Étape 3 · Graphify 2.3 local",
+              "label": "Étape 3 · Engram 2.3 local",
               "evidenceClass": "historical",
               "runtimeState": "manual",
               "parentId": "B_WORKSTATION",
@@ -2387,9 +2387,9 @@
               ]
             },
             {
-              "id": "B_GRAPHIFY",
+              "id": "B_ENGRAM",
               "kind": "process",
-              "label": "Étape 3 · Graphify 0.18.0",
+              "label": "Étape 3 · Engram 0.18.0",
               "evidenceClass": "observed",
               "runtimeState": "active",
               "parentId": "B_PREPROD",
@@ -2595,9 +2595,9 @@
               "runtimeState": "active"
             },
             {
-              "id": "B_CORPUS__B_GRAPHIFY__578eb8d4f908",
+              "id": "B_CORPUS__B_ENGRAM__578eb8d4f908",
               "source": "B_CORPUS",
-              "target": "B_GRAPHIFY",
+              "target": "B_ENGRAM",
               "label": "lecture des preuves",
               "dashed": false,
               "both": false,
@@ -2635,9 +2635,9 @@
               "runtimeState": "active"
             },
             {
-              "id": "B_DRIVER__B_GRAPHIFY__e3b0c44298fc",
+              "id": "B_DRIVER__B_ENGRAM__e3b0c44298fc",
               "source": "B_DRIVER",
-              "target": "B_GRAPHIFY",
+              "target": "B_ENGRAM",
               "label": "",
               "dashed": false,
               "both": false,
@@ -2665,8 +2665,8 @@
               "runtimeState": "active"
             },
             {
-              "id": "B_GRAPHIFY__B_MESH__e3b0c44298fc",
-              "source": "B_GRAPHIFY",
+              "id": "B_ENGRAM__B_MESH__e3b0c44298fc",
+              "source": "B_ENGRAM",
               "target": "B_MESH",
               "label": "",
               "dashed": false,

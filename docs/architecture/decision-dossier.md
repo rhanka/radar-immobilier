@@ -22,7 +22,7 @@ icon, repository provenance and role. The verified user addresses remain
 The complete [AFTER source](transitions-target.md) is the one-b3-8 target after
 T1, T2 and T3 acceptance. It keeps the same user/SSO, Immo, Geo and platform
 boundaries while moving RAW/DOCS object roles to OVH and running the Immo refresh
-with in-process Graphify/llm-mesh in Kubernetes. SCW TEM remains shown until a
+with in-process Engram/llm-mesh in Kubernetes. SCW TEM remains shown until a
 replacement is validated.
 
 AFTER is not deployed as a complete architecture. Its preproduction T2 storage
@@ -32,7 +32,7 @@ pre-T2 audit found one node exposes 1,840m CPU and 5,907.82 Mi allocatable versu
 
 ## 3. Effective delta — context, not a third architecture
 
-Graphify **0.18.0** is integrated and **Luna high** selected. The first
+Engram **0.18.0** is integrated and **Luna high** selected. The first
 Kubernetes run failed before invoking the LLM because its input was `.html`, not
 a PDF. Preproduction RAW passed parity and its API was rebound to OVH.
 

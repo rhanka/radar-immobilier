@@ -1,4 +1,4 @@
-# Graphify 3.4 replayable materializer — execution handoff
+# Engram 3.4 replayable materializer — execution handoff
 
 Date: 2026-07-22
 Scope: design handoff only. This document changes no production code, live
@@ -9,12 +9,12 @@ specification, GEO data, object-store object, pointer, projection, or deployment
 ### Evidence inspected
 
 - Current HEAD is 0fd8908db0dd4e883d1860bef3ebcd0cbbf8b2e2f.
-- feat/graphify-3-4-replayable is d58eb53053324105970616bed2a37bde337b6b78,
+- feat/engram-3-4-replayable is d58eb53053324105970616bed2a37bde337b6b78,
   42 commits ahead of HEAD. Its last commit adds
-  plan/EVOLV2-L2-BRANCH_feat-graphify-3-4-replayable.md; FL-01 through FL-04
+  plan/EVOLV2-L2-BRANCH_feat-engram-3-4-replayable.md; FL-01 through FL-04
   remain blocked. Its Vivier and graph-store changes are adjacent work, not a
   replayable 3.4 materializer.
-- tools/graphify-v23 is unchanged between HEAD and that branch. It is historical
+- tools/engram-v23 is unchanged between HEAD and that branch. It is historical
   evidence, not the 3.4 contract.
 - Two independent read-only reviews were reconciled before this handoff.
 
@@ -83,8 +83,8 @@ in the hashed graph.
 | --- | --- | --- |
 | InputSet | graph-inputsets/{city}/{inputsetHash}.json | sorted raw CAS entries, source manifests, explicit tombstones/exclusions, patchLogHash, contract/extractor versions |
 | Raw index | graph-runs/{runId}/raw-index.json | resolved CAS key, raw SHA recheck, sidecar, and disposition of every InputSet entry |
-| Deterministic extraction | parsed/{city}/graphify/3.4/{inputsetHash}/deterministic.json | parser/config hashes, stable segments/candidates, citations, source hashes, proof references |
-| LLM proposal CAS | parsed/{city}/graphify/3.4/{inputsetHash}/llm/{proposalHash}.json | candidate hash, model/prompt/parameters, cited input ids, structured result, validation outcome |
+| Deterministic extraction | parsed/{city}/engram/3.4/{inputsetHash}/deterministic.json | parser/config hashes, stable segments/candidates, citations, source hashes, proof references |
+| LLM proposal CAS | parsed/{city}/engram/3.4/{inputsetHash}/llm/{proposalHash}.json | candidate hash, model/prompt/parameters, cited input ids, structured result, validation outcome |
 | Canonical graph | graph/{city}/immutable/{graphHash}.json | complete canonical graph; graphHash rehashes to exact content |
 | Candidate manifest | graph/{city}/immutable/{graphHash}.manifest.json | upstream/version hashes, counts, exclusions, protected diff, GEO counters, gate outcomes |
 | Comparison report | graph/{city}/runs/{runId}/comparison-{graphHash}.json | full/incremental and replay hashes plus classified diff |
@@ -110,7 +110,7 @@ Protected fields are node ID/type, edge endpoints/type, business keys,
 classification, stage/history, structured facts, citations, rawRef, source
 hashes, and the complete GEO proof. The comparator excludes only named
 volatile-envelope fields. The current generated_at from
-tools/graphify-v23/extraction_to_v23_graph.js must therefore leave the
+tools/engram-v23/extraction_to_v23_graph.js must therefore leave the
 canonical graph; it does not authorize ignoring any business field.
 
 ## GEO boundary
@@ -163,7 +163,7 @@ They are named for future work only. This handoff edits none of them.
    candidate-not-direct-signal rule.
 2. Freeze the InputSet, extraction, LLM proposal, graph manifest, latest pointer,
    rollback receipt, and GEO-proof schemas.
-3. Inventory every latest.json reader/writer: tools/graphify-v23/gate.sh,
+3. Inventory every latest.json reader/writer: tools/engram-v23/gate.sh,
    api/src/scripts/filet-auto-link-pv.ts,
    api/src/scripts/project-graph-from-s3.ts, and tools/grounding. Give each a
    migration owner/order; no direct writer survives cutover.
@@ -172,8 +172,8 @@ They are named for future work only. This handoff edits none of them.
 
 Future modules: new api/src/services/graph/replay/{input-set,canonical-json,
 business-keys,protected-fields,graph-run-manifest}.ts and tests; new
-api/tests/fixtures/graphify. Reuse api/src/services/sources/run-manifest.ts as
-collection evidence; do not confuse it with a Graphify manifest.
+api/tests/fixtures/engram. Reuse api/src/services/sources/run-manifest.ts as
+collection evidence; do not confuse it with a Engram manifest.
 
 Gate: schema ordering/protected fields and reader/writer inventory are complete.
 No production object is written.
@@ -246,7 +246,7 @@ zero.
    mapping; it is not an LLM or publication path.
 
 Future modules: replay/{materialize-current,canonical-graph,graph-diff,
-replay-gates}.ts and golden tests. The two graphify-v23 JavaScript transformers
+replay-gates}.ts and golden tests. The two engram-v23 JavaScript transformers
 are historical references only, not 3.4 producers.
 
 Gate: all artifacts rehash; IDs are unique/stable; every effect is inconnu; the

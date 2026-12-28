@@ -392,8 +392,8 @@
       "store": true
     },
     {
-      "id": "B_GRAPHIFY",
-      "label": "Étape 3 · Graphify 0.18.0",
+      "id": "B_ENGRAM",
+      "label": "Étape 3 · Engram 0.18.0",
       "parentId": "B_PREPROD",
       "kind": "process",
       "repo": [
@@ -418,7 +418,7 @@
       "icon": "graph",
       "code": "STEP-3",
       "role": "Étape 3 · extraction",
-      "name": "Graphify 0.18.0",
+      "name": "Engram 0.18.0",
       "detail": "bibliothèque in-process",
       "store": false
     },
@@ -833,9 +833,9 @@
       "labelPosition": null
     },
     {
-      "id": "B_CORPUS__B_GRAPHIFY__578eb8d4f908",
+      "id": "B_CORPUS__B_ENGRAM__578eb8d4f908",
       "source": "B_CORPUS",
-      "target": "B_GRAPHIFY",
+      "target": "B_ENGRAM",
       "label": "lecture des preuves",
       "dashed": false,
       "bidirectional": false,
@@ -884,9 +884,9 @@
       "labelPosition": null
     },
     {
-      "id": "B_DRIVER__B_GRAPHIFY__e3b0c44298fc",
+      "id": "B_DRIVER__B_ENGRAM__e3b0c44298fc",
       "source": "B_DRIVER",
-      "target": "B_GRAPHIFY",
+      "target": "B_ENGRAM",
       "label": "",
       "dashed": false,
       "bidirectional": false,
@@ -920,8 +920,8 @@
       "labelPosition": null
     },
     {
-      "id": "B_GRAPHIFY__B_MESH__e3b0c44298fc",
-      "source": "B_GRAPHIFY",
+      "id": "B_ENGRAM__B_MESH__e3b0c44298fc",
+      "source": "B_ENGRAM",
       "target": "B_MESH",
       "label": "",
       "dashed": false,

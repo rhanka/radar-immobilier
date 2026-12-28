@@ -16,7 +16,7 @@
     <article><p class="label">Période</p><strong>35 jours · 840 h</strong><p>America/Toronto, sans trou après le rapport terminé le 9 août.</p></article>
     <article><p class="label">Hébergement</p><strong>1 × r2-15</strong><p>Migration terminée; préproduction et production consolidées.</p></article>
     <article><p class="label">Stockage objet</p><strong>Sans MinIO</strong><p>Préproduction et production utilisent OVH S3.</p></article>
-    <article><p class="label">Pipeline préprod</p><strong>Accepté</strong><p>CronJob autonome, Graphify bibliothèque, llm-mesh in-process.</p></article>
+    <article><p class="label">Pipeline préprod</p><strong>Accepté</strong><p>CronJob autonome, Engram bibliothèque, llm-mesh in-process.</p></article>
     <article><p class="label">Pipeline prod</p><strong>DORMANT</strong><p>Aucune promotion avant la PR #682.</p></article>
   </div>
   <h3>État des transitions</h3>

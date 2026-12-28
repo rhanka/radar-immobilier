@@ -131,7 +131,7 @@
       "quoi": "Extraction/backfill du nombre de logements (nb_unites_max) depuis descr/citation quand le champ est null",
       "pourquoi": "C'est la preuve chiffrée de densification la plus directement actionnable pour Steve (section 6) ; elle existe souvent en texte libre mais n'est pas reportée au champ.",
       "deja_dans_le_texte": true,
-      "cible": "graphify 3.4",
+      "cible": "engram 3.4",
       "preuve_ids": ["event-lassomption-ppcmoi-15-2026", "event-saint-jean-de-matha-piia-lot6651580-projet-integre-2026-05-06", "signal-saint-jean-de-matha-piia-projet-integre-36-logements", "event-campbells-bay-dm-stationnement-ringrose"],
       "gain_estime": "débloque potentiellement une partie des 87/732 signaux qualifiés (11,9% sur le corpus) où le compte est déjà dans le texte, plus une partie des 40 PIIA-sans-champ échantillonnés (au moins 1/40 avec compte explicite, ex. 36 logements)"
     },
@@ -139,7 +139,7 @@
       "quoi": "Champ structuré reglement_number / dossier_ref pour relier les enregistrements d'un même règlement/dossier à travers ses étapes",
       "pourquoi": "Steve demande explicitement (§4.4) de relier les documents entre eux et reconstruire le contexte complet ; aujourd'hui ce lien n'existe qu'en texte libre (numéro de règlement mentionné dans descr/citation).",
       "deja_dans_le_texte": true,
-      "cible": "graphify 3.4",
+      "cible": "engram 3.4",
       "preuve_ids": ["event-saint-jean-baptiste-rezonage-1011-26-am", "event-saint-jean-baptiste-adoption-1011-26", "event-lachute-ppcmoi-hc415-multilogements-2026"],
       "gain_estime": "sur les 732 du corpus, 91 signaux (12,4%) portent déjà un numéro de règlement en texte, exploitable pour du chaînage sans nouvelle collecte"
     },
@@ -147,7 +147,7 @@
       "quoi": "Classification (category) des enregistrements de type DesignationEvent (préfixe id « event- »), aujourd'hui presque jamais classés",
       "pourquoi": "Ces enregistrements portent l'etape (piia/ppcmoi/derogation_mineure) mais restent hors des priorités P1-P4 de Steve faute de category, alors que le même fait est parfois classé côté « signal- ».",
       "deja_dans_le_texte": false,
-      "cible": "graphify 3.4",
+      "cible": "engram 3.4",
       "preuve_ids": ["event-lachute-ppcmoi-hc415-multilogements-2026", "event-contrecoeur-piia-2026-008-lot-6546172", "event-saint-jean-baptiste-rezonage-1011-26-am"],
       "gain_estime": "sur les 732 du corpus, 279/283 ids « event- » (98,6%) ont category=null contre 56/449 ids « signal- » (12,5%) — reclasser les event- rapprocherait la couverture P1-P4 de son plafond réel"
     },
@@ -155,7 +155,7 @@
       "quoi": "Déduplication event/signal du même dossier réel avant présentation à Steve",
       "pourquoi": "Le même fait terrain peut apparaître sous 2 ids distincts avec des champs différents (l'un enrichi, l'autre pas), ce qui crée du bruit de comptage et une fausse impression de deux opportunités.",
       "deja_dans_le_texte": false,
-      "cible": "graphify 3.4",
+      "cible": "engram 3.4",
       "preuve_ids": ["event-contrecoeur-piia-2026-008-lot-6546172", "signal-contrecoeur-multilogement-28-logements", "event-campbells-bay-dm-stationnement-ringrose", "signal-campbells-bay-derogation-stationnement-ringrose"],
       "gain_estime": "sur l'échantillon de 120 signaux du gisement (strate3), 16/120 (13,3%) portent un id déjà présent dans les 732 du vivier qualifié — une partie du « gisement » à trancher est en fait déjà couverte ailleurs"
     },
@@ -184,19 +184,19 @@
     {
       "type": "Doublons event-/signal- du même dossier réel (même lot/adresse) avec champs incohérents entre les deux copies",
       "sur_echantillon": "16/120 signaux de l'échantillon gisement déjà présents dans le vivier qualifié de 732 ; 3 paires event-/signal- identifiées explicitement dans le corpus",
-      "recuperable_par": "graphify 3.4",
+      "recuperable_par": "engram 3.4",
       "exemples_ids": ["event-contrecoeur-piia-2026-008-lot-6546172", "signal-contrecoeur-multilogement-28-logements", "event-campbells-bay-dm-stationnement-ringrose", "signal-campbells-bay-derogation-stationnement-ringrose"]
     },
     {
       "type": "Dérogations mineures ambiguës : ni mot-clé « à retenir » ni « à filtrer », descr trop générique pour trancher",
       "sur_echantillon": "52/80 dérogations mineures (dont 27/80 à citation vide)",
-      "recuperable_par": "graphify 3.4",
+      "recuperable_par": "engram 3.4",
       "exemples_ids": ["signal-derogation-mineure-2026-04-086", "event-saint-mathieu-du-parc-derogation-3501-presquile", "event-adstock-derogation-16-rue-lachance"]
     }
   ],
   "verdict_gisement": "Sur l'échantillon fourni, le gisement n'est ni du pur bruit ni un vivier de vrais projets illisibles homogène : il se scinde en trois blocs mesurés. Un premier bloc (8/80 dérogations mineures) est du bruit avéré (garage/clôture/piscine sans aucun signal de densité), conforme à la définition même de Steve des éléments « à filtrer ». Un deuxième bloc (20/80 dérogations + 10/40 PIIA-sans-champ) contient des signaux de densification réels mais non chiffrés en champ, dont au moins 3 exemples (event-saint-jean-de-matha-piia-lot6651580, event-contrecoeur-piia-2026-008-lot-6546172, event-lassomption-ppcmoi-15-2026) portent un nombre de logements explicite en texte alors que nb_unites_max reste null — la preuve que l'extraction réussit ailleurs sur des cas identiques (16/120 signaux de cet échantillon existent même en double dans le vivier déjà qualifié). Le troisième bloc, le plus large (52/80 dérogations ambiguës + 20/40 PIIA-sans-champ à citation vide), n'est ni bruit ni projet prouvé : c'est un déficit d'extraction/texte-source, à trancher au cas par cas, pas à écarter en masse.",
   "top_3_leviers": [
-    "Backfill nb_unites_max depuis descr/citation par extraction ciblée (graphify 3.4) — cas déjà prouvés sur 87/732 signaux qualifiés et au moins 3 cas dans l'échantillon gisement où le nombre de logements est explicite en texte mais absent du champ",
+    "Backfill nb_unites_max depuis descr/citation par extraction ciblée (engram 3.4) — cas déjà prouvés sur 87/732 signaux qualifiés et au moins 3 cas dans l'échantillon gisement où le nombre de logements est explicite en texte mais absent du champ",
     "Reclasser systématiquement les enregistrements « event- » (98,6% de category null sur 732, contre 12,5% côté « signal- ») et dédupliquer les paires event-/signal- du même dossier (cas Contrecœur, Campbell's Bay) pour éviter le double comptage et fiabiliser les priorités P1-P4",
     "Créer un champ structuré reglement_number/dossier_ref pour relier les étapes d'un même dossier dans le temps (§4.2/§4.4), exploitable immédiatement sur 91/732 signaux qui portent déjà un numéro de règlement en texte, et instrumenter une classe CPTAQ dédiée (0 aujourd'hui malgré 18 mentions textuelles) et l'ingestion vidéo YouTube (0/881, angle mort total)"
   ]

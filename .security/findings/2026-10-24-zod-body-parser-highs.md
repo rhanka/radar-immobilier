@@ -5,7 +5,7 @@
 ## Security hotfix 3 resolution (2026-10-27)
 
 The five workspace consumers use Zod ^4.6.6, resolved to one physical 4.6.7
-instance. Engram 0.21.2 replaces Graphify/Ollama, removing the Zod 3-only peers.
+instance. Engram 0.21.2 replaces Engram/Ollama, removing the Zod 3-only peers.
 A clean install and npm ls --all pass; the physical-tree checker rejects affected
 Zod copies and invalid peers. Both raw root audits report zero vulnerabilities,
 without suppression. The three temporary Zod acceptance rows are deleted.
@@ -65,7 +65,7 @@ The initial root tree inspected on 2026-10-24 had two relevant instances: `node_
 The audit marks every version below 4.6.6 affected, including installed 3.25.76. The registry provides 4.6.6, but no patched stable 3.x release. A global override to 4.x would both change the installed major and violate five workspace dependency ranges and both Ollama peer ranges. Adding another 4.x copy would leave the affected 3.x instance installed. Neither is a fix permitted by this campaign.
 
 1. **Compatible upstream backport:** retain Zod 3 until a published 3.x security backport is available and the advisory recognizes it. Impact: no application migration; the high finding is temporarily covered by the owner's 2026-10-25 acceptance through 2026-11-08 UTC inclusive, and blocks again from 2026-11-09 UTC unless remediated or explicitly renewed. Acceptance: compatible installed tree and read-only audit showing the advisory removed.
-2. **Separately authorized Zod 4 migration:** migrate the five workspace consumers and replace/remove the Ollama/provider-utils 2.x dependency chain through a compatible Graphify/provider migration. Impact: schema, error/default behavior, JSON-schema and provider contract changes requiring dedicated API/domain/MCP/provider validation. Updating Graphify alone cannot fix the five direct Zod 3 consumers. Acceptance: no installed affected Zod instance, no invalid peers, full gates and zero high/critical findings.
+2. **Separately authorized Zod 4 migration:** migrate the five workspace consumers and replace/remove the Ollama/provider-utils 2.x dependency chain through a compatible Engram/provider migration. Impact: schema, error/default behavior, JSON-schema and provider contract changes requiring dedicated API/domain/MCP/provider validation. Updating Engram alone cannot fix the five direct Zod 3 consumers. Acceptance: no installed affected Zod instance, no invalid peers, full gates and zero high/critical findings.
 
 The initial remediation on 2026-10-24 introduced no major upgrade, peer override or security-register suppression, and did not reach zero high findings. The owner's separate 2026-10-25 decision now covers the three exact Zod-related high entries through 2026-11-08 UTC inclusive; the audit gate enforces that time-boxed register acceptance. Zod itself remains vulnerable.
 
@@ -84,7 +84,7 @@ The initial remediation on 2026-10-24 introduced no major upgrade, peer override
 ## Remaining findings
 
 - Zod high [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5), propagated through Ollama/provider-utils; the three high package entries represent one high advisory. During the acceptance window it is covered by register rows EXC-2026-10-25-zod, EXC-2026-10-25-zod-ollama-ai-provider and EXC-2026-10-25-zod-provider-utils-ollama, enforced by `tools/security/audit-gate.mjs` (`make audit-security`, CI Quality gates).
-- provider-utils 2.x low [GHSA-866g-f22w-33x8](https://github.com/advisories/GHSA-866g-f22w-33x8); Ollama/Graphify propagation. See the existing provider-utils finding; its proposed exception remains unsigned.
+- provider-utils 2.x low [GHSA-866g-f22w-33x8](https://github.com/advisories/GHSA-866g-f22w-33x8); Ollama/Engram propagation. See the existing provider-utils finding; its proposed exception remains unsigned.
 - fast-uri moderate [GHSA-w74x-v6f9-j3xg](https://github.com/advisories/GHSA-w74x-v6f9-j3xg), [GHSA-wjr9-j795-jxcr](https://github.com/advisories/GHSA-wjr9-j795-jxcr); low [GHSA-xhq7-xmqj-769h](https://github.com/advisories/GHSA-xhq7-xmqj-769h), [GHSA-333x-w4r6-6crp](https://github.com/advisories/GHSA-333x-w4r6-6crp).
 - ip-address moderate [GHSA-rxp7-6hxx-x8q5](https://github.com/advisories/GHSA-rxp7-6hxx-x8q5).
 - All non-body-parser vulnerability records are identical before/after. Before the 2026-10-25 owner sign-off the zero-high/critical condition was not met and Zod was PR-blocking under `rules/security.md`. During the acceptance window (2026-10-25 to 2026-11-08) this advisory does not block merges; at expiry it becomes PR-blocking again unless the owner renews it explicitly. No push, remote CI result, merge, or deployment is claimed.

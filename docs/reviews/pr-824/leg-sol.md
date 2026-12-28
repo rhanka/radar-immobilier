@@ -237,7 +237,7 @@ TSX_DISABLE_CACHE=1 REVIEW_INPUT=.review-tmp/reference.ndjson rtk proxy node --r
 Observed in `apply-final.log`, exit **2**:
 
 ```text
-[residential-tristate] --apply refused: the residential verdict is derived at read time; no persisted field to write. Deploy the predicate fix. Missing Graphify 3.4 fields are backfilled by graphify-34-enrich.ts (dry-run by default, S3-first).
+[residential-tristate] --apply refused: the residential verdict is derived at read time; no persisted field to write. Deploy the predicate fix. Missing Engram 3.4 fields are backfilled by engram-34-enrich.ts (dry-run by default, S3-first).
 IO_GUARD {"exitCode":2,"filesystemWrites":0,"network":0,"blockedLocalIpc":2,"inputReads":0,...}
 ```
 

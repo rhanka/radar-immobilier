@@ -1,9 +1,9 @@
-# Feature: WP5 V1 — Ontology data model (Zod + PostGIS) + graphify profile
+# Feature: WP5 V1 — Ontology data model (Zod + PostGIS) + engram profile
 
 ## Objective
 Implement the SIGNED WP5 ontology spec V1 foundation: Zod schemas + bitemporal
 as-of-date helpers for the 12 V1 entities, PostGIS/Drizzle tables + one migration
-for entities and dated relations, and the real graphify profile + per-city/provincial
+for entities and dated relations, and the real engram profile + per-city/provincial
 project files. Foundation only — no radar validators, no studio (next lot).
 
 ## Scope / Guardrails
@@ -44,7 +44,7 @@ project files. Foundation only — no radar validators, no studio (next lot).
 - [x] **Lot 0 — Baseline & constraints**
   - [x] Read `rules/MASTER.md`, `CLAUDE.md`, both specs, existing schemas.
   - [x] Confirm worktree `./tmp/wp5-v1`, env `test-wp5v1`, `ENV` last.
-  - [x] Verify real graphify profile field names against `@sentropic/graphify@0.10.0`.
+  - [x] Verify real engram profile field names against `@sentropic/engram@0.10.0`.
 
 - [ ] **Lot 1 — Zod schemas (V1 entities + bitemporal + provenance)**
   - [ ] `temporal.ts` (TemporalSpan, resolveAsOf, projectAsOf).
@@ -63,11 +63,11 @@ project files. Foundation only — no radar validators, no studio (next lot).
   - [ ] Lot gate: `make typecheck` + `make lint` + `make test ENV=test-wp5v1`
         (boots postgres, db-migrate smoke).
 
-- [ ] **Lot 3 — graphify profile files**
+- [ ] **Lot 3 — engram profile files**
   - [ ] `radar/ontology/ontology-profile.yaml` (10 node types + relations +
         hardening.status_transitions + evidence_policy + inference_policy + registries).
-  - [ ] `radar/cities/graphify.template.yaml` (per-city) + `radar/cities/_provincial/graphify.yaml`.
-  - [ ] Validate against the real graphify profile format.
+  - [ ] `radar/cities/engram.template.yaml` (per-city) + `radar/cities/_provincial/engram.yaml`.
+  - [ ] Validate against the real engram profile format.
 
 - [ ] **Lot 4 — Merge & close**
   - [ ] `make typecheck`/`lint`/`test`/`build` clean on `ENV=test-wp5v1`.

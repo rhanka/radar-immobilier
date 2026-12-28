@@ -109,7 +109,7 @@ Three parallel tracks become possible afterwards: API skeleton (`BR-02`), UI ske
 - **Allowed**: `api/src/services/**`, `packages/radar-sources/src/sources/avis-publics-valleyfield/**`, `packages/radar-scoring/**`, `api/src/routes/**`, `e2e/**`.
 - **Dependencies**: BR-06.
 
-### BR-08 `feat/graphify-radar-integration` — **ABSORBED by ÉV5**
+### BR-08 `feat/engram-radar-integration` — **ABSORBED by ÉV5**
 - **Goal**: wrap `graphifyy` in `packages/radar-graph`; index documents and link entities.
 - **Status**: knowledge-graph linking now lives in the ÉV5 chat/coordination evolution.
 - **Allowed**: `packages/radar-graph/**`, integration glue in `api/src/services/`.
@@ -161,7 +161,7 @@ Forward roadmap. Each evolution declares its own `plan/ÉVn-BRANCH_*.md` at `bra
 - **Dependencies**: ÉV3. **Spec**: §2 (T0), §3.
 
 ### ÉV5 `feat/h2a-spike-chat` — absorbs BR-08 + BR-11
-- **Goal**: spike `@sentropic/h2a` (runtime compat, surface) → V1 = `POLICY` anti-cheat + role label + simple append-only journal, **decoupled behind an interface**; global chat on `@sentropic/flow` (after its spike); graphify entity linking. Crypto signing = deferred technical report; modes/ABC/B2B2C = business hypothesis (`SPEC_EVOL_OPERATING_MODEL.md`).
+- **Goal**: spike `@sentropic/h2a` (runtime compat, surface) → V1 = `POLICY` anti-cheat + role label + simple append-only journal, **decoupled behind an interface**; global chat on `@sentropic/flow` (after its spike); engram entity linking. Crypto signing = deferred technical report; modes/ABC/B2B2C = business hypothesis (`SPEC_EVOL_OPERATING_MODEL.md`).
 - **Allowed**: `packages/radar-coordination/**`, `packages/radar-graph/**`, `ui/src/lib/chat/**`, integration glue in `api/src/services/`.
 - **Dependencies**: ÉV3 (memory/journal). **Spec**: §5, §6, §11.
 

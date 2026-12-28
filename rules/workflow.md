@@ -61,7 +61,7 @@ tags: [workflow]
 
 ## Cross-repo work
 
-- Changes to `../poc-k8s/`, `../sentropic/`, `../graphify/` require an explicit `BRxx-EXn` exception in the branch file.
+- Changes to `../poc-k8s/`, `../sentropic/`, `../engram/` require an explicit `BRxx-EXn` exception in the branch file.
 - Open a separate PR in the target repo; reference the radar branch in the PR body.
 
 ## Roadmap maintenance

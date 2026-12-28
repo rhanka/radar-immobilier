@@ -5,9 +5,9 @@ est sur Scaleway et rien n'est engagé. Au 10 août, environ 90 % est migré ver
 OVH, mais le stockage objet passe encore par MinIO. Au 13 septembre,
 préproduction et production sont sur OVH S3 sans MinIO. Scaleway TEM reste la
 seule exception radar. [Source canonique](architecture.md).`,
-`[PIPELINE · AVANT/APRÈS] Avant l'intégration, Graphify 2.3 s'exécute localement
+`[PIPELINE · AVANT/APRÈS] Avant l'intégration, Engram 2.3 s'exécute localement
 sur le poste et l'orchestration manuelle empêche l'automatisation. Après,
-radar-refresh-pv est un CronJob autonome à 05:17 UTC; Graphify 0.18.0 est une
+radar-refresh-pv est un CronJob autonome à 05:17 UTC; Engram 0.18.0 est une
 bibliothèque, llm-mesh 0.19.1 s'exécute dans le processus et le keyring radar
 est chiffré. Préproduction acceptée; production dormante jusqu'à la promotion
 de la PR #682. [Source canonique](architecture.md).`,

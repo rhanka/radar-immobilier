@@ -1,6 +1,6 @@
 # T1 detailed refresh pipeline — implemented, acceptance in progress
 
-[FACT] This is the implemented T1 path under acceptance on September 13. Graphify
+[FACT] This is the implemented T1 path under acceptance on September 13. Engram
 stays exactly 0.18.0; the PDF contract name `immo-pv-extraction-v3` is not a
 0.18.3 dependency version. Luna high is selected through llm-mesh. The first
 Kubernetes run failed before invoking the LLM because the chosen input object was
@@ -13,12 +13,12 @@ flowchart LR
   municipal["Municipal PV / CAS documents"]
   subgraph immo_target["T1 · IMMO-owned refresh · IMPLEMENTED / ACCEPTANCE OPEN"]
     acquire["1 Acquire + parse<br/>CAS bytes, original page map, immutable input manifest"]
-    subgraph llm_target["2 Profile extraction + grounding · Immo hosts Graphify 0.18.0"]
+    subgraph llm_target["2 Profile extraction + grounding · Immo hosts Engram 0.18.0"]
       materialize["Materialize checked S3 inputs<br/>stable document/page mappings"]
-      graphify["Graphify 0.18.0 + llm-mesh<br/>Luna high selected · first run did not reach LLM"]
+      engram["Engram 0.18.0 + llm-mesh<br/>Luna high selected · first run did not reach LLM"]
       evidence["Validate profile + grounding<br/>schema, source, page, excerpt before success"]
-      materialize --> graphify
-      graphify --> evidence
+      materialize --> engram
+      engram --> evidence
     end
     candidate["3 Preserved fresh candidate<br/>complete baseline + stable IDs + manifest/hash receipts"]
     post["4 Deterministic 3.4 on FRESH candidate<br/>before canonical publication"]
@@ -60,8 +60,8 @@ flowchart LR
   PP_API -->|"READ OGC / geographic input"| PP_GEO
   PP_UI -->|"Application"| PP_API
   PP_MCP -->|"Authorized tools"| PP_API
-  graphify -.->|"Requires operated identity"| credentials
-  graphify -->|"plan / prepare / complete"| providers
+  engram -.->|"Requires operated identity"| credentials
+  engram -->|"plan / prepare / complete"| providers
   served -.->|"Must prove scheduled Job, not job-green proxy"| credentials
 ```
 

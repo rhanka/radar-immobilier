@@ -10,7 +10,7 @@ any separately gated production promotion.
 
 ## Effective transition — T1 validation + preproduction T2 accepted
 
-Graphify 0.18.0 is integrated and Luna high is selected. The first Kubernetes
+Engram 0.18.0 is integrated and Luna high is selected. The first Kubernetes
 run reached the workload but stopped **before any LLM call**: the selected input
 was HTML, while the extraction contract requires a PDF. This is useful runtime
 evidence, not T1 acceptance. In parallel, preproduction T2 is accepted:

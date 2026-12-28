@@ -734,7 +734,7 @@
       "code": "WS-IMMO",
       "role": "Poste · manuel",
       "name": "poste opérateur",
-      "detail": "Graphify local · étape 3",
+      "detail": "Engram local · étape 3",
       "store": false
     }
   ],
@@ -1091,7 +1091,7 @@
       "id": "A_WS__A_GRAPH_S3__ccdcfe6ec99d",
       "source": "A_WS",
       "target": "A_GRAPH_S3",
-      "label": "étape 3 · Graphify local",
+      "label": "étape 3 · Engram local",
       "dashed": false,
       "bidirectional": false,
       "evidenceClass": "historical",

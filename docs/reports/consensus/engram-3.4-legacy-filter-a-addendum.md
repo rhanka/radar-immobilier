@@ -1,4 +1,4 @@
-# Graphify 3.4 Addendum — Legacy Filter A Is a Release Gate
+# Engram 3.4 Addendum — Legacy Filter A Is a Release Gate
 
 **Status:** blocking. This addendum amends
 [`SPEC_EVOL_FILTRAGE_VIVIER_v2.md`](../../spec/SPEC_EVOL_FILTRAGE_VIVIER_v2.md).
@@ -6,12 +6,12 @@ It applies only to the existing legacy Filter A (`z|m|p`).
 
 ## Non-negotiable invariant
 
-Graphify 3.4 **does not change** the legacy Filter A contract or semantics:
+Engram 3.4 **does not change** the legacy Filter A contract or semantics:
 its members (stable business keys and exposed IDs), counters, deterministic
 order, and URL states remain exactly as they are at the pre-3.4 HEAD. This
 includes the canonical legacy `z|m|p` state and the existing default and
 invalid-state URL behaviour. A change in any of these observables is **NO-GO**;
-it cannot be explained away by a new Graphify classification, a projection
+it cannot be explained away by a new Engram classification, a projection
 change, or a UI interpretation.
 
 ## Required evidence before cutover
@@ -25,7 +25,7 @@ change, or a UI interpretation.
    expected Filter A manifests to that HEAD. Fixtures must exercise membership,
    count, ordering, and URL-state restoration; they are regression inputs, not
    examples to update after a run.
-3. **Issue before/after receipts.** A receipt identifies the HEAD/Graphify
+3. **Issue before/after receipts.** A receipt identifies the HEAD/Engram
    input, run mode, projection version, fixture/manifest hashes, and the exact
    comparison result. It must show the baseline and candidate Filter A outputs
    side by side and fail on the first divergence.
@@ -33,10 +33,10 @@ change, or a UI interpretation.
    snapshot, never a partial delta. The full path starts from raw inputs. Each
    must match the HEAD Filter A manifest, and the two candidate outputs must
    match each other.
-5. **Keep layers separate.** Graphify output, data projection, and UI
+5. **Keep layers separate.** Engram output, data projection, and UI
    presentation each receive their own receipt. The projection preserves the
    legacy contract, and the UI receipt verifies that the unfiltered legacy
-   presentation consumes it unchanged. Graphify output and data projection may
+   presentation consumes it unchanged. Engram output and data projection may
    not recompute, coerce, hide, reorder, or compensate for Filter A data.
    User-controlled presentation lenses applied after the validated projection
    are outside this invariant. In particular, the design-system temporal lens
@@ -70,4 +70,4 @@ is acceptable.
   every receipt must declare both until that mapping is decided.
 
 **Release rule:** without the recreated HEAD inventory, golden fixtures, and
-green full, incremental, projection, and UI receipts, Graphify 3.4 is **NO-GO**.
+green full, incremental, projection, and UI receipts, Engram 3.4 is **NO-GO**.

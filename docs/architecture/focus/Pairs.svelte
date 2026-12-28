@@ -6,7 +6,7 @@
     A: { title: 'Série A · hébergement', scope: 'Trois états',
       labels: ['Scaleway pur · avant décision OVH', 'OVH ≈ 90 % · MinIO encore en place', 'OVH préprod + prod · sans MinIO'] },
     B: { title: 'Série B · pipeline', scope: 'Avant / après intégration cluster',
-      labels: ['Graphify 2.3 local · orchestration manuelle', 'Préprod acceptée · production dormante jusqu’à PR #682'] },
+      labels: ['Engram 2.3 local · orchestration manuelle', 'Préprod acceptée · production dormante jusqu’à PR #682'] },
   };
 </script>
 
@@ -23,7 +23,7 @@
             <Flow {graph} />
             <Mermaid {graph} />
             {#if graph.id === 'pipeline-after-20260913'}
-              <p class="acceptance-note">Préproduction acceptée : CronJob autonome à 05:17 UTC, Graphify en bibliothèque, llm-mesh in-process et keyring radar chiffré. Production dormante jusqu'à promotion de la PR #682.</p>
+              <p class="acceptance-note">Préproduction acceptée : CronJob autonome à 05:17 UTC, Engram en bibliothèque, llm-mesh in-process et keyring radar chiffré. Production dormante jusqu'à promotion de la PR #682.</p>
             {/if}
             <p class="inventory">{graph.nodes.length} cartes · {graph.edges.length} relations · {graph.groups.length} sous-flux natifs <code>parentId</code> · icônes et provenance <code>repo:</code>.</p>
           </article>

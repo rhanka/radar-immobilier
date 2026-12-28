@@ -6,7 +6,7 @@
 > chaque avancée — y compris les chantiers longs (Vagues B/C).
 >
 > **Cadre.** Loi 25 : zéro PII (buckets `raw/` privés, jamais servis tels quels,
-> filtrage PII au parsing, aucun nœud « personne physique » graphify). On produit
+> filtrage PII au parsing, aucun nœud « personne physique » engram). On produit
 > du **code + manifestes + doc** ; on ne **déploie/migre RIEN en prod** (le
 > conducteur builde l'image, push, et lance les jobs k8s).
 
@@ -17,7 +17,7 @@
 | Vague | Périmètre | Statut | Done quand |
 | --- | --- | --- | --- |
 | **A** | Réparer + cron-iser le DÉTERMINISTE *dans immo* (fix projection D1, jobs scrape/projection, CronJob) | **EN COURS — code livré dans cette PR** | Image build les 2+ entrypoints ; le conducteur peut reprojeter ~1000 graphes v2.1 SCW→PG sans erreur ; le refresh quotidien tourne sans humain |
-| **B** | Externaliser SEULEMENT graphify dans un workspace « data » sentropic, piloté chat (RemoteTrigger + conductor h2a + idempotence sidecar) | **DESIGN — spec dans cette PR** (impl ultérieure) | « re-graphifie tout en v2.2 » se dit dans un chat ; la file draine, anti-sature, reprend après crash, projette quand vert |
+| **B** | Externaliser SEULEMENT engram dans un workspace « data » sentropic, piloté chat (RemoteTrigger + conductor h2a + idempotence sidecar) | **DESIGN — spec dans cette PR** (impl ultérieure) | « re-graphifie tout en v2.2 » se dit dans un chat ; la file draine, anti-sature, reprend après crash, projette quand vert |
 | **C** | immo = frontend PUR (frontière S3 `graph/<city>/latest.json`) | **DESIGN — spec dans cette PR** (impl ultérieure) | immo ne possède plus aucune collecte/orchestration ; lecture seule du contrat S3/PG |
 
 ---
@@ -72,7 +72,7 @@ partout en `workingDir: /workspace/api` + `command: ["node", "dist/..."]`.
    PG (`ON CONFLICT`, idempotent).
 
 **Variante projection-seule** : `32-graph-projection-only-job.yaml` (NOUVEAU) —
-projection sans migrate/backfill, pour les reprojections RÉPÉTÉES (re-graphify
+projection sans migrate/backfill, pour les reprojections RÉPÉTÉES (re-engram
 v2.x). 100 % idempotent, aucune mutation de schéma. **C'est le job à privilégier
 pour reprojeter les ~1000 graphes v2.1** une fois le schéma posé.
 
@@ -89,7 +89,7 @@ conteneurs : `requests {cpu 50m, memory 96Mi}`, `limits {cpu 150m, memory 256Mi}
 | `34-refresh-cronjob.yaml` › `radar-refresh-pv` | CronJob | Acquisition, extraction, canonical publication and PG projection | **Four passes a day**: prod 05:00, 11:00, 17:00, 23:00 UTC; preprod 00:00, 06:00, 12:00, 18:00 UTC (since 2026-10-09); replaces the former pair (2026-09-18) |
 
 **Cadences DÉCOUPLÉES** volontairement (brainstorm §4.1) : le scrape déterministe
-(gratuit) tourne tous les jours ; la projection suit. **graphify N'EST PAS
+(gratuit) tourne tous les jours ; la projection suit. **engram N'EST PAS
 cron-isé ici** (maillon agentique → Vague B). Bien séparer les cadences = clé de
 l'anti-saturation.
 
@@ -134,28 +134,28 @@ cohérent avec la convention préexistante du job 31.
 - [ ] **D8 (manifeste de nouveauté)** : agrégateur `runs/* → liste villes neuves`
   + sidecar `graph/<city>/.state.json`. Mentionné en Vague A par le brainstorm
   mais **NON inclus dans cette PR** (le périmètre demandé = fix projection + cron
-  déterministe). C'est la **fondation de la file graphify** (Vague B) → spécifié
+  déterministe). C'est la **fondation de la file engram** (Vague B) → spécifié
   ci-dessous, implémenté avec B.
 
 ---
 
-## VAGUE B — DESIGN : externaliser SEULEMENT graphify (workspace « data », piloté chat)
+## VAGUE B — DESIGN : externaliser SEULEMENT engram (workspace « data », piloté chat)
 
-> Objectif : supprimer le copier-coller h2a manuel ; graphify devient une **file**
+> Objectif : supprimer le copier-coller h2a manuel ; engram devient une **file**
 > consommée par des agents background pilotables depuis un chat. **Seul** le
 > maillon agentique bouge ; le déterministe (scrape/parse/projection) reste tel
 > quel (déjà idempotent/testé/cron-isé en Vague A).
 
 ### B.0 — Pré-requis hérité de A (à finir avant B)
 
-- **D8 — manifeste de nouveauté + sidecar d'état graphify.** C'est la fondation de
+- **D8 — manifeste de nouveauté + sidecar d'état engram.** C'est la fondation de
   la file. À implémenter (petit, déterministe, vit encore dans immo) :
   - Agrégateur post-scrape : pour chaque ville, `rawManifestHash = sha256(tri des
     casKey new+seen de la fenêtre)` lu depuis `runs/<city>/<source>/*/manifest.jsonl`.
   - Sidecar `graph/<city>/.state.json = { rawManifestHash, ontologyVersion,
-    graphifyPromptVersion, builtAt }`, écrit en FIN de graphify.
+    engramPromptVersion, builtAt }`, écrit en FIN de engram.
   - Delta = villes où `state.rawManifestHash != hash courant` **OU**
-    `state.ontologyVersion < cible`. C'est l'**entrée de la file graphify** et le
+    `state.ontologyVersion < cible`. C'est l'**entrée de la file engram** et le
     moteur unique « désiré − présent » (reprise sélective = totale, juste le
     prédicat change).
 
@@ -163,7 +163,7 @@ cohérent avec la convention préexistante du job 31.
 
 - Nouveau workspace sentropic `data` qui **importe l'image immo** (réutilise
   scrape/parse/projection/manifeste — on ne duplique pas le déterministe) et
-  **ajoute UN seul composant neuf** : le **runner graphify agentique**.
+  **ajoute UN seul composant neuf** : le **runner engram agentique**.
 - immo ne change pas : il continue d'exposer le code déterministe comme binaire
   (image) et de lire le contrat S3/PG. La frontière reste **S3** (déjà le cas).
 
@@ -206,11 +206,11 @@ d'abord) :
 
 ### B.4 — Idempotence (sidecar d'état) — la pierre angulaire
 
-- Clé d'idempotence graphify = `(citySlug, rawManifestHash, ontologyVersion,
+- Clé d'idempotence engram = `(citySlug, rawManifestHash, ontologyVersion,
   promptVersion)`. **Skip si inchangé** (le sidecar B.0 répond à la question « ce
   graphe est-il à jour pour ce raw + cette ontologie ? » — aujourd'hui rien ne la
   répond).
-- Rejouabilité sans dégât : un `enqueue` deux fois, un crash en plein graphify, un
+- Rejouabilité sans dégât : un `enqueue` deux fois, un crash en plein engram, un
   `drain` interrompu → tous repris par recalcul « désiré − présent ». La projection
   (upsert ON CONFLICT) reste idempotente en aval.
 
@@ -221,14 +221,14 @@ d'abord) :
 | Delta-only | le sidecar limite aux villes réellement changées (souvent 0–5/jour) |
 | Multi-provider | `@sentropic/llm-mesh` route sur claude/codex/gemini **au quota/coût/qualité mesurée — sans favoriser aucun fournisseur** |
 | Budget + backoff | quota journalier de tâches ; file persistante → si quota atteint, la file ATTEND demain (zéro perte) |
-| Compte machine dédié | sortir graphify du compte Claude HUMAIN interactif (clé machine pour le workspace data) — sépare « je code » de « la prod graphifie » |
-| Batch séquentiel | 1 graphify à la fois (règle OOM `oom-parallel-test-stacks`) |
+| Compte machine dédié | sortir engram du compte Claude HUMAIN interactif (clé machine pour le workspace data) — sépare « je code » de « la prod graphifie » |
+| Batch séquentiel | 1 engram à la fois (règle OOM `oom-parallel-test-stacks`) |
 
 ### B — Étapes incrémentales (le plus simple d'abord) + critères de done
 
 1. **D8 sidecar + agrégateur** (encore dans immo) → la liste exacte du delta existe.
 2. **File S3 + 4 verbes (RT-2 spike)** → `enqueue/drain` manuel marche en local.
-3. **Runner graphify agentique** (1 worker, séquentiel, gates jq mécanisés) →
+3. **Runner engram agentique** (1 worker, séquentiel, gates jq mécanisés) →
    draine la file, écrit sidecar, bloque la projection si gate rouge.
 4. **llm-mesh + quotas + compte machine** → anti-saturation effective.
 5. **RemoteTrigger RT-1 + conductor h2a auto** → pilotage chat (`enqueue`/`drain`/
@@ -276,7 +276,7 @@ immo lit la table). Pas d'API « data » interne en V1 (F3 = YAGNI).
 3. Retirer d'immo les jobs k8s de collecte + `worker-live` du chemin opérationnel.
 4. immo lecture seule S3/PG.
 
-**Done Vague C** : immo ne lance plus aucun scrape/graphify/projection ; tout vit
+**Done Vague C** : immo ne lance plus aucun scrape/engram/projection ; tout vit
 dans data ; immo = API + UI + geo + scoring + lecteur PG.
 
 > **Réversibilité** : Vague A seule vaut déjà le coup (refresh auto). B sans C =
@@ -294,5 +294,5 @@ dans data ; immo = API + UI + geo + scoring + lecteur PG.
   avec B (fondation de la file).
 - **Décision frontière PG** : reste dans immo tant qu'immo est seul lecteur PG ;
   data réutilise le binaire de projection de l'image immo (pas de Drizzle dupliqué).
-- **Décision graphify** : NON cron-isé en Vague A (agentique, saturable) ; passe en
+- **Décision engram** : NON cron-isé en Vague A (agentique, saturable) ; passe en
   file agentique pilotée chat en Vague B uniquement.

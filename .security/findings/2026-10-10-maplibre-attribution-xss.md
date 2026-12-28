@@ -44,7 +44,7 @@ Evidence is retained under sibling ignored `tmp/security-residual-evidence/`:
 - `geo063-integration/resolution-changes.json`: one renderer, exact geo
   releases, historical overrides preserved.
 - `geo063-integration/audit-after.json`: zero critical/high/moderate;
-  three unchanged low graphify/Ollama findings remain visible and unsuppressed.
+  three unchanged low engram/Ollama findings remain visible and unsuppressed.
 
 ## Compatibility verification
 

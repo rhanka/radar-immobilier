@@ -61,7 +61,7 @@ URL. No Secret value was printed or recorded.
 
 The environment-specific inventory, proof, and copy Job manifests used during
 the transition are now removed. Their Make launch targets fail closed, as do
-the eight direct legacy graphify/grounding tools that could bypass those
+the eight direct legacy engram/grounding tools that could bypass those
 targets. The kustomizations no longer package migration tool ConfigMaps, and
 the binding gate rejects restoration or rearming of these paths and their old
 launch instructions. Generic migration code remains only as a hermetic
@@ -154,7 +154,7 @@ copy and cutover must preserve this single-writer contract.
 | `.github/workflows/grounding-publish-prod.yml` | Armed manual write to `https://s3.fr-par.scw.cloud/radar-immobilier-docs-pocs`; consumes `SCW_DOCS_POCS_*` | Active, critical |
 | `.github/workflows/grounding-preprod.yml`, `deploy/k8s/41-grounding-citation-job.yaml`, `deploy/k8s/grounding-preprod/**` | Manual SCW-to-MinIO copy followed by MinIO projection | Active manual |
 | `.github/workflows/build-push-images.yml` | GHCR builds; deploy-preprod, OVH backups and MinIO refresh diagnostic are armed | Active; registry cutover landed, storage is mixed |
-| `.github/workflows/run-job.yaml` | Exposes mapper, snapshot, projection, scrape, graphify, candidate and export Jobs; duplicate scrape routing exists | Active manual |
+| `.github/workflows/run-job.yaml` | Exposes mapper, snapshot, projection, scrape, engram, candidate and export Jobs; duplicate scrape routing exists | Active manual |
 | `.github/workflows/rollback.yml`, `deploy/ci/rollback-release.sh` | Image-only rollback; no object or database recovery orchestration | Active manual; recovery gap |
 | `deploy/ci/db-backup-job.tmpl.yaml`, `run-db-backup.sh` | Generic S3 client; effective GitHub bindings are OVH | Active, retain |
 | `deploy/k8s/25-minio.yaml`, `30-api.yaml`, `70-networkpolicy.yaml` | StatefulSet/PVC, deployed API binding and API-to-MinIO policy are in base kustomization | Active |
@@ -176,7 +176,7 @@ copy and cutover must preserve this single-writer contract.
 | `35-consistency-snapshot-job.yaml`, `35-consistency-snapshot-cronjob.yaml`, `35-run-geo-mapper-job.yaml` | PostgreSQL only; CronJob is suspended | Retain; not an object-store dependency |
 | `35a-populate-geo-job.yaml`, `35b-populate-geo-cronjob.yaml` | PostgreSQL/Geo HTTP; scheduled definition not bundled | Retain; prove absence/presence in runtime inventory |
 | `36-db-migrate-job.yaml` | PostgreSQL-only command; unused S3 Secret reference removed | Source-prepared; safe for existing CD path |
-| `37-graphify34-apply-job.yaml`, `38-graphify34-emit-candidates-job.yaml`, `39-export-graph-nodes-job.yaml`, `40-export-gt-designation-events-job.yaml` | Required `GRAPH_S3_*` ConfigMap/Secret refs; no literal or optional fallback | Source-prepared; dispatch blocked until namespace bindings are verified |
+| `37-engram34-apply-job.yaml`, `38-engram34-emit-candidates-job.yaml`, `39-export-graph-nodes-job.yaml`, `40-export-gt-designation-events-job.yaml` | Required `GRAPH_S3_*` ConfigMap/Secret refs; no literal or optional fallback | Source-prepared; dispatch blocked until namespace bindings are verified |
 | `41-grounding-citation-job.yaml` | SCW source to MinIO destination | Retire after T1 replacement and parity proof |
 | preprod projection and refresh diagnostic Jobs | Direct MinIO destinations | Rebind before MinIO decommission |
 
@@ -232,7 +232,7 @@ two-host consensus claim.
 | Refresh stores | `deploy/k8s/34-refresh-cronjob.yaml`; `deploy/k8s/refresh-cronjobs/kustomization.yaml`; `deploy/k8s/refresh-cronjobs-prod/kustomization.yaml` | Provider-neutral base; explicit OVH bucket/region/path-style values in both overlays before either is unsuspended |
 | Diagnostic writer | `deploy/k8s/refresh-diag/diag-refresh-job.yaml`; `.github/workflows/build-push-images.yml` | Diagnostic uses the same environment-specific OVH contract, without an independent MinIO default |
 | Legacy grounding | `.github/workflows/grounding-{preprod,publish-prod}.yml`; `deploy/k8s/41-grounding-citation-job.yaml`; `deploy/k8s/grounding-preprod/**`; `deploy/k8s/72-networkpolicy-grounding-minio-preprod.yaml` | Retire once T1 publishes canonical graph/evidence and source/destination parity is recorded |
-| Manual Jobs | `.github/workflows/run-job.yaml`; `deploy/k8s/31-graph-projection-job.yaml`; `32-graph-projection-only-job.yaml`; `32b-reproject-etape-job.yaml`; `33-scrape-job.yaml`; `33b-scrape-cities-job.yaml`; `37-graphify34-apply-job.yaml`; `38-graphify34-emit-candidates-job.yaml`; `39-export-graph-nodes-job.yaml`; `40-export-gt-designation-events-job.yaml` | Remove obsolete Jobs/routes; remaining clients inherit only an explicit environment OVH binding; eliminate duplicate scrape route |
+| Manual Jobs | `.github/workflows/run-job.yaml`; `deploy/k8s/31-graph-projection-job.yaml`; `32-graph-projection-only-job.yaml`; `32b-reproject-etape-job.yaml`; `33-scrape-job.yaml`; `33b-scrape-cities-job.yaml`; `37-engram34-apply-job.yaml`; `38-engram34-emit-candidates-job.yaml`; `39-export-graph-nodes-job.yaml`; `40-export-gt-designation-events-job.yaml` | Remove obsolete Jobs/routes; remaining clients inherit only an explicit environment OVH binding; eliminate duplicate scrape route |
 | MinIO workload | `deploy/k8s/{25-minio,70-networkpolicy,71-networkpolicy-graph-projection-minio-preprod}.yaml`; `deploy/k8s/kustomization.yaml` | Remove cluster MinIO service, StatefulSet, PVC declaration, and policies only after consumer and recovery gates pass |
 | Secrets/least privilege | `deploy/k8s/{30-api,36-db-migrate,secrets.example}.yaml`; active workflow secret references | Provider-neutral names, no unused S3 access on DB migration, no deployed SCW object credential consumer; TEM secret remains |
 | Registry residue | `deploy/k8s/10-rbac.yaml`; `deploy/k8s/11-ci-deployer-preprod-rbac.yaml`; `deploy/k8s/secrets.example.yaml`; `deploy/k8s/README.md` | Remove `radar-registry-pull` only after both live namespaces prove GHCR/public images and no pull dependency |

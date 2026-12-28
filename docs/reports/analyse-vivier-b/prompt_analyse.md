@@ -17,7 +17,7 @@ Champs d'un signal : id, ville, category, etape, nb_unites_max, intensite, descr
 1. Chaque affirmation chiffrée doit être soit tirée de contexte_chiffres.md, soit COMPTÉE par toi sur le corpus fourni (précise « sur les N du corpus »).
 2. Chaque constat porte AU MOINS un `id` de signal réel en preuve. Zéro affirmation sans exemple.
 3. Interdiction d'inventer ou d'estimer. Si tu ne peux pas mesurer, écris "non_mesuré".
-4. Distingue toujours « l'info est absente » de « l'info est dans le texte mais pas dans un champ structuré » — c'est le cœur du sujet (levier graphify).
+4. Distingue toujours « l'info est absente » de « l'info est dans le texte mais pas dans un champ structuré » — c'est le cœur du sujet (levier engram).
 
 ## SORTIE — un seul bloc JSON, ce schéma exact, rien d'autre autour :
 {
@@ -31,13 +31,13 @@ Champs d'un signal : id, ville, category, etape, nb_unites_max, intensite, descr
   ],
   "elements_complementaires": [
     {"quoi": "<donnée/champ/source à ajouter>", "pourquoi": "<...>",
-     "deja_dans_le_texte": true|false, "cible": "graphify 3.4|geo|scraping|autre",
+     "deja_dans_le_texte": true|false, "cible": "engram 3.4|geo|scraping|autre",
      "preuve_ids": ["<signaux où l'info est dans descr/citation mais pas en champ>"],
      "gain_estime": "<qualitatif, ex: débloque le rescue sur ~168 PIIA>"}
   ],
   "bruit": [
     {"type": "<catégorie de bruit>", "sur_echantillon": "<ex: 55/80 dérog. mineures>",
-     "recuperable_par": "<graphify 3.4|jamais|autre>", "exemples_ids": ["..."]}
+     "recuperable_par": "<engram 3.4|jamais|autre>", "exemples_ids": ["..."]}
   ],
   "verdict_gisement": "<2-3 phrases: les PIIA-sans-champ et dérog. mineures sont-ils du bruit ou des vrais projets illisibles ? tranché sur preuves>",
   "top_3_leviers": ["<les 3 actions à plus fort impact, ordonnées>"]

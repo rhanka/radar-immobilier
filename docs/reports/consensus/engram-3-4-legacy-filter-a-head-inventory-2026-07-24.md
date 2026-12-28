@@ -1,13 +1,13 @@
-# Graphify 3.4 — Legacy Filter A (z|m|p) HEAD inventory
+# Engram 3.4 — Legacy Filter A (z|m|p) HEAD inventory
 
 **Date:** 2026-07-24
-**Base:** worktree `feat/graphify-3-4-foundation` (branched off `origin/main`),
+**Base:** worktree `feat/engram-3-4-foundation` (branched off `origin/main`),
 base commit `5f036a5`.
 **Status:** reference inventory (foundation lot). No change to runtime A
 behaviour — this document describes what EXISTS at HEAD.
 
 This document satisfies requirement #1 of the addendum
-[`graphify-3.4-legacy-filter-a-addendum.md`](graphify-3.4-legacy-filter-a-addendum.md)
+[`engram-3.4-legacy-filter-a-addendum.md`](engram-3.4-legacy-filter-a-addendum.md)
 ("Redo the HEAD inventory"): the exact map of HEAD files and functions that carry
 the legacy `z|m|p` Filter A, its counters, its order, and its URL states. Every
 path and symbol below was verified against the code on the stated date. The
@@ -148,7 +148,7 @@ golden (§4.2).
 
 ### 4.1 Server golden
 - Test: `api/src/services/graph/legacy-filter-a-golden.test.ts`
-- Fixtures: `api/tests/fixtures/graphify/legacy-filter-a/{rows.json,expected.json}`
+- Fixtures: `api/tests/fixtures/engram/legacy-filter-a/{rows.json,expected.json}`
 - Freezes: per-signal `z/m/p` membership; the 8 legacy keys per city; the
   A projection in **input order**; the `aggregate` ↔ `computeLegacySubsetCounts`
   parity; empty states. Deterministic corpus of 8 signals / 2 cities. It does NOT
@@ -173,7 +173,7 @@ golden (§4.2).
 ### 4.3 Transport golden (route → UI)
 - Tests: `api/src/routes/legacy-filter-a-transport-golden.test.ts` (emitter) and
   `ui/src/lib/signals/legacy-filter-a-transport.test.ts` (consumer).
-- Shared artifact: `api/tests/fixtures/graphify/legacy-filter-a/
+- Shared artifact: `api/tests/fixtures/engram/legacy-filter-a/
   route-transport.golden.json` — the payload `GET /api/graph-signals/:city`
   REALLY serializes for the `alpha` corpus (read back from the response bytes),
   plus its 404 payload. The UI test reads that same file across workspaces (one
@@ -193,7 +193,7 @@ golden (§4.2).
   server golden `subsetCounts` (cross-layer parity).
 
 ### 4.4 Executable gate
-- `scripts/graphify-legacy-a-gate.sh` — runs the three A goldens (server,
+- `scripts/engram-legacy-a-gate.sh` — runs the three A goldens (server,
   transport, UI display) + the InputSet contract via the OFFICIAL `make test-api`
   / `make test-ui` targets (Make-only / Docker-first, no host `npx`);
   **exit ≠ 0** if any golden diverges. See the command header in the script.
@@ -203,7 +203,7 @@ golden (§4.2).
 ## 5. Scope and limits of this inventory
 
 - **Data-projection layer (Postgres):** the addendum requires a per-layer receipt
-  (Graphify / projection / UI). This inventory covers the server authority
+  (Engram / projection / UI). This inventory covers the server authority
   (deriving counters/membership from `graph_nodes`) and the UI. The graph→Postgres
   projection (`upsertGraphAtomic`, `project-graph-from-s3.ts`) is NOT re-covered
   here: it belongs to the materializer/cutover lots (out of foundation scope) and

@@ -5,14 +5,14 @@ Status: source oracle selected and original-PDF page 3 re-extracted on
 
 ## Frozen reusable inputs
 
-- Read-only run: `.lanes/conductor/tmp/graphify-cas/run-dryrun2-final-20260911T215911Z`
+- Read-only run: `.lanes/conductor/tmp/engram-cas/run-dryrun2-final-20260911T215911Z`
   under the repository root, not this worktree.
 - Manifest SHA-256: `6617d783442ce41b86e13f7be1b7546ef7357c626899db6a7ba2e1267e1f7607`.
 - The saved report records 139 verified documents, 40 city candidates and 330
   calls; zero published candidates. These are historical candidate results,
   not acceptance of this implementation or a scheduled refresh.
 - Preserve PR678 baseline merge and explicit exclusions from
-  `origin/feat/graphify-v23-cas-ingest` at `ab98ce5b` without rerunning its CLI.
+  `origin/feat/engram-v23-cas-ingest` at `ab98ce5b` without rerunning its CLI.
 
 ## Regulatory oracle
 

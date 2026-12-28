@@ -25,7 +25,7 @@ Replay:
 make -f docs/architecture/focus/Makefile tokens test build browser clipboard report-check ENV=test-architecture
 ```
 
-The effective transition claims only the supplied evidence: Graphify 0.18.0 and
+The effective transition claims only the supplied evidence: Engram 0.18.0 and
 Luna high selection, a first Kubernetes failure before LLM on an HTML input,
 and accepted preproduction RAW/DOCS OVH. DOCS parity is 59,017 objects /
 12,534,514,457 bytes, manifest `52646a7b…0425`, failed 0. MinIO workload,

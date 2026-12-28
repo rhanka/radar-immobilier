@@ -20,8 +20,8 @@ retained; Immo stays on `@sentropic/llm-mesh` 0.19.0 and no local fallback is au
   produce or publish an extraction.
 - Resume from hash-checked completed chunks and durable state on the next bounded invocation or
   scheduled cycle. No in-process retry of the interrupted provider call is required for T1.
-- Keep Graphify exactly at 0.18.0. No Graphify patch or downstream mesh-version bump is required.
-- A future retry evolution would require separate, prioritized llm-mesh and Graphify integration;
+- Keep Engram exactly at 0.18.0. No Engram patch or downstream mesh-version bump is required.
+- A future retry evolution would require separate, prioritized llm-mesh and Engram integration;
   it is not a refresh acceptance or deployment gate.
 
 Immo now binds its run signal to both the public mesh request and the public Codex transport fetch,

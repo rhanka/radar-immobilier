@@ -7,7 +7,7 @@ flowchart LR
       B_DRIVER["Run autonome in-cluster"]
       B_COLLECT["Étape 1 · collecte intégrée"]
       B_PARSE["Étape 2 · parse / exploit"]
-      B_GRAPHIFY["Étape 3 · Graphify 0.18.0"]
+      B_ENGRAM["Étape 3 · Engram 0.18.0"]
       B_MESH["llm-mesh 0.19.1 in-process"]
       B_VALIDATE["Validation Signal / PDF"]
       B_PROJECT["Étape 4 · projection atomique"]
@@ -32,9 +32,9 @@ flowchart LR
   B_CITY --> B_COLLECT
   B_COLLECT --> B_PARSE
   B_PARSE --> B_CORPUS
-  B_DRIVER --> B_GRAPHIFY
-  B_CORPUS -->|"lecture des preuves"| B_GRAPHIFY
-  B_GRAPHIFY --> B_MESH
+  B_DRIVER --> B_ENGRAM
+  B_CORPUS -->|"lecture des preuves"| B_ENGRAM
+  B_ENGRAM --> B_MESH
   B_KEYRING --> B_MESH
   B_MESH -->|"appels in-cluster"| B_PROVIDERS
   B_MESH --> B_VALIDATE

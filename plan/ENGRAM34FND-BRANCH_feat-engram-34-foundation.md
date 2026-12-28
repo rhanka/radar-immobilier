@@ -1,4 +1,4 @@
-# Feature: Graphify 3.4 foundation — Filter A goldens + InputSet contract + gate
+# Feature: Engram 3.4 foundation — Filter A goldens + InputSet contract + gate
 
 ## Objective
 Freeze the pre-3.4 HEAD behaviour of legacy Filter A (`z|m|p`) and land the
@@ -13,8 +13,8 @@ Make-driven gate.
 - One migration max in `api/drizzle/*.sql` (not used here).
 - Make-only workflow, no direct Docker/npm/npx commands.
 - Root workspace is reserved for user dev/UAT (`ENV=dev`) and must remain stable.
-- Branch development happens in repository-local `./tmp/graphify-3-4-foundation`.
-- Automated tests run on `ENV=test-graphify34foundation`, never on root `dev`.
+- Branch development happens in repository-local `./tmp/engram-3-4-foundation`.
+- Automated tests run on `ENV=test-engram34foundation`, never on root `dev`.
 - In every `make` command, `ENV=<env>` is passed as the last argument.
 - All new text in English. Discussions with the user may be in French.
 
@@ -24,13 +24,13 @@ Make-driven gate.
   - `api/src/services/graph/legacy-filter-a-golden.test.ts`
   - `api/src/routes/legacy-filter-a-transport-golden.test.ts` (route payload
     golden — a TEST file next to the route; the route itself stays forbidden)
-  - `api/tests/fixtures/graphify/legacy-filter-a/**`
+  - `api/tests/fixtures/engram/legacy-filter-a/**`
   - `ui/src/lib/signals/legacy-filter-a-golden.test.ts`
   - `ui/src/lib/signals/legacy-filter-a-transport.test.ts`
   - `ui/src/lib/signals/fixtures/legacy-filter-a-*.json`
-  - `scripts/graphify-legacy-a-gate.sh`
+  - `scripts/engram-legacy-a-gate.sh`
   - `docs/reports/consensus/**`, `docs/reports/geo-handoff/**`
-  - `plan/GRAPHIFY34FND-BRANCH_feat-graphify-34-foundation.md` (this file)
+  - `plan/ENGRAM34FND-BRANCH_feat-engram-34-foundation.md` (this file)
 - **Forbidden Paths (must not change in this branch)**:
   - `Makefile`
   - `docker-compose*.yml`
@@ -67,8 +67,8 @@ Make-driven gate.
 ## Plan / Todo (lot-based)
 - [x] **Lot 0 — Baseline & constraints**
   - [x] Read `rules/MASTER.md` and pointers.
-  - [x] Confirm isolated worktree `./tmp/graphify-3-4-foundation`.
-  - [x] Env mapping `test-graphify34foundation`; `ENV` passed last.
+  - [x] Confirm isolated worktree `./tmp/engram-3-4-foundation`.
+  - [x] Env mapping `test-engram34foundation`; `ENV` passed last.
   - [x] Confirm scope/guardrails.
 
 - [x] **Lot 1 — Exact HEAD inventory of legacy Filter A**
@@ -89,10 +89,10 @@ Make-driven gate.
         every authority field.
 
 - [x] **Lot 4 — Gate + discipline**
-  - [x] `scripts/graphify-legacy-a-gate.sh` runs via `make test-api`/`make test-ui`.
+  - [x] `scripts/engram-legacy-a-gate.sh` runs via `make test-api`/`make test-ui`.
   - [x] `git diff --check` clean; new docs in English; atomic commits ≤150 lines.
   - [x] Lot gate:
-    - [x] `bash scripts/graphify-legacy-a-gate.sh ENV=test-graphify34foundation`
+    - [x] `bash scripts/engram-legacy-a-gate.sh ENV=test-engram34foundation`
 
 - [x] **Lot 5 — Adversarial-review remediation (2nd round)**
   - [x] Bind `rawSha256` to `sourceManifestRef.sha256` (one digest, two notations)

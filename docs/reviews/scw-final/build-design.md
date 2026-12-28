@@ -54,8 +54,8 @@ TEM, Geo, MatchID, shared infrastructure and local developer volumes are exempt.
 - `deploy/k8s/32-graph-projection-only-job.yaml`
 - `deploy/k8s/33-scrape-job.yaml`, `deploy/k8s/33b-scrape-cities-job.yaml`
 - `deploy/k8s/36-db-migrate-job.yaml`
-- `deploy/k8s/37-graphify34-apply-job.yaml`
-- `deploy/k8s/38-graphify34-emit-candidates-job.yaml`
+- `deploy/k8s/37-engram34-apply-job.yaml`
+- `deploy/k8s/38-engram34-emit-candidates-job.yaml`
 - `deploy/k8s/39-export-graph-nodes-job.yaml`
 - `deploy/k8s/40-export-gt-designation-events-job.yaml`
 - `deploy/ci/check-object-storage-bindings.sh`

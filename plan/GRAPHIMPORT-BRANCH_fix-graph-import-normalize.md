@@ -1,7 +1,7 @@
 # Fix: Graph import normalization
 
 ## Objective
-Normalize manual graphify fan-out graph shapes during graph import so SCW
+Normalize manual engram fan-out graph shapes during graph import so SCW
 `graph/{city}/latest.json` snapshots can be projected without losing edge
 endpoints or free-form metadata.
 
@@ -28,7 +28,7 @@ endpoints or free-form metadata.
   - [x] Read `rules/MASTER.md` and `rules/workflow.md`.
   - [x] Confirm isolated repository-local worktree.
   - [x] Confirm Makefile targets for graph-store tests.
-- [ ] **Lot 1 — Normalize manual graphify imports**
+- [ ] **Lot 1 — Normalize manual engram imports**
   - [x] Accept `from`/`to` edge endpoints as `source`/`target`.
   - [x] Preserve node and edge `properties` in DB props.
   - [x] Import both `links` and `edges` when both are present.

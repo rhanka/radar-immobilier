@@ -6,7 +6,7 @@
   "providerCallPerformed": false,
   "validationMode": "local-mock-client-with-empty-grounded-extraction",
   "implementation": {
-    "graphifyVersion": "0.18.0",
+    "engramVersion": "0.18.0",
     "sourcePath": "api/src/services/graph/refresh-profile.ts",
     "sourceSha256": "3f563d9f036cde4ef571ff5009c5786be3fc75f11c06b295facc6917e2b12ea6"
   },

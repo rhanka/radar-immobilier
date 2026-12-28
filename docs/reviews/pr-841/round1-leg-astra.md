@@ -59,7 +59,7 @@ concurrency group, and `bascule.mjs:1105` creates a one-off Job with
 `--from=cronjob`, which bypasses suspension and is not the CronJob controller's
 owned scheduled Job. An already-active such Job survives this drain and trips
 G2. The offline probe reproduces that distinction. The other documented G2
-examples at `bascule.mjs:511` include scrape, graph projection/graphify, graph
+examples at `bascule.mjs:511` include scrape, graph projection/engram, graph
 export, populate-geo, geo-mapper, consistency-snapshot-once, and migration Jobs.
 Their actual presence at 04:00 is **unknown**. The repository has no additional
 scheduled preprod Job type demonstrated to escape the configured quiesce list.

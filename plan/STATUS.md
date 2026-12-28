@@ -15,7 +15,7 @@ environments).
 | F1 | **Proposition / démo client** (Phase 1 pricing leverage) | BR-05R, BR-11, BR-12 | 🟡 démarré | source-value screen (BR-05R UAT), puis storyboard démo (BR-11) + pack pricing (BR-12) |
 | F2 | **Sources : faisabilité, valeur & justification** | BR-05 ✅, BR-05R 🟡 | 🟡 en cours | corrections UAT round 1 (matrice tracée VISION, insights réels, FR, acronymes inline) |
 | F3 | **Socle technique** (API, UI, DS, CI, infra) | BR-00..03 ✅, CI-FIX/CI-FIX2 ✅, BR-04 🔄 | 🟢 quasi | merge BR-04 (k8s tenant, PR #8 + #12) |
-| F4 | **Pipeline radar end-to-end** (scrape→extract→score→opportunité) | BR-06, BR-07, BR-08 | ⏳ à venir | data-model (BR-06) → vertical slice avis publics (BR-07) → graphify (BR-08) |
+| F4 | **Pipeline radar end-to-end** (scrape→extract→score→opportunité) | BR-06, BR-07, BR-08 | ⏳ à venir | data-model (BR-06) → vertical slice avis publics (BR-07) → engram (BR-08) |
 | F5 | **Expérience produit** (auth, carte, chat) | BR-09, BR-10, BR-11 | ⏳ à venir | dépend de BR-07 |
 | F6 | **Orchestration & environnements** (UAT stable, multi-agent, reporting) | CONDUCTOR | 🟢 livré | merge de la branche chore |
 

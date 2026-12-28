@@ -68,7 +68,7 @@ flowchart LR
   A_SCRAPE -->|"corpus et graphe"| A_GRAPH_S3
   A_GRAPH_S3 --> A_PROJECT
   A_PROJECT -->|"étape 4 · upsert"| A_DB
-  A_WS -->|"étape 3 · Graphify local"| A_GRAPH_S3
+  A_WS -->|"étape 3 · Engram local"| A_GRAPH_S3
   A_API -->|"lecture PDF source"| A_DOCS_S3
   A_API <-->|"OIDC / JWKS"| A_SSO
   A_SSO -->|"sessions"| A_SSO_DB
@@ -128,7 +128,7 @@ flowchart LR
   A_SCRAPE -->|"corpus et graphe"| A_GRAPH_S3
   A_GRAPH_S3 --> A_PROJECT
   A_PROJECT -->|"étape 4 · upsert"| A_DB
-  A_WS -->|"étape 3 · Graphify local"| A_GRAPH_S3
+  A_WS -->|"étape 3 · Engram local"| A_GRAPH_S3
   A_API -->|"lecture PDF source"| A_DOCS_S3
   A_API <-->|"OIDC / JWKS"| A_SSO
   A_SSO -->|"sessions"| A_SSO_DB
@@ -238,7 +238,7 @@ flowchart LR
   subgraph B_WORKSTATION["Poste opérateur · hors cluster"]
     B_OPS["[WS-OPS] poste opérateur"]
     B_OPERATOR["Opérateur"]
-    B_EXTRACT["Étape 3 · Graphify 2.3 local"]
+    B_EXTRACT["Étape 3 · Engram 2.3 local"]
     B_KEYS["Clés LLM hors cluster"]
   end
   subgraph B_OVH["OVHcloud BHS · cluster poc-ca"]
@@ -281,7 +281,7 @@ flowchart LR
 
 Les quatre étapes ratifiées sont visibles : 1 collecte, 2 parse/exploit,
 3 extraction LLM, 4 projection. Le **poste opérateur** est un conteneur explicite
-`WS-OPS` : on y voit ce qui s'y exécutait — l'étape 3 avec Graphify 2.3 en local
+`WS-OPS` : on y voit ce qui s'y exécutait — l'étape 3 avec Engram 2.3 en local
 et les clés fournisseur du poste — et ce qu'il pilotait à la main dans le cluster,
 la collecte (étape 1) puis la projection (étape 4). L'orchestration manuelle
 empêchait toute automatisation autonome de bout en bout.
@@ -298,7 +298,7 @@ flowchart LR
       B_DRIVER["Run autonome in-cluster"]
       B_COLLECT["Étape 1 · collecte intégrée"]
       B_PARSE["Étape 2 · parse / exploit"]
-      B_GRAPHIFY["Étape 3 · Graphify 0.18.0"]
+      B_ENGRAM["Étape 3 · Engram 0.18.0"]
       B_MESH["llm-mesh 0.19.1 in-process"]
       B_VALIDATE["Validation Signal / PDF"]
       B_PROJECT["Étape 4 · projection atomique"]
@@ -323,9 +323,9 @@ flowchart LR
   B_CITY --> B_COLLECT
   B_COLLECT --> B_PARSE
   B_PARSE --> B_CORPUS
-  B_DRIVER --> B_GRAPHIFY
-  B_CORPUS -->|"lecture des preuves"| B_GRAPHIFY
-  B_GRAPHIFY --> B_MESH
+  B_DRIVER --> B_ENGRAM
+  B_CORPUS -->|"lecture des preuves"| B_ENGRAM
+  B_ENGRAM --> B_MESH
   B_KEYRING --> B_MESH
   B_MESH -->|"appels in-cluster"| B_PROVIDERS
   B_MESH --> B_VALIDATE
@@ -341,7 +341,7 @@ flowchart LR
 ```
 
 Les mêmes quatre étapes sont désormais **toutes in-cluster** : le CronJob
-autonome `radar-refresh-pv` est accepté en préproduction, Graphify est consommé
+autonome `radar-refresh-pv` est accepté en préproduction, Engram est consommé
 comme bibliothèque, llm-mesh s'exécute dans le processus et le keyring est
 chiffré côté radar. La production reste **dormante** jusqu'à promotion de la
 PR #682.
@@ -472,7 +472,7 @@ flowchart TB
   PR_DOCS_SCW[("[PR-DOCS-SCW] canonical docs-pocs source<br/>SCW · 59,017 objects / 12,534,514,457 B")]
   PP_GEO_S3[("[PP-GEO-S3] sentropic-geo-preprod<br/>OVH S3 · normalized/ serving copy")]
   GEO_S3[("[GEO-S3] sentropic-geo<br/>OVH S3 · raw corpus + normalized/ products")]
-  WS_IMMO["[WS-IMMO] Immo Graphify / grounding<br/>Operator workstation · LLM stage 3"]
+  WS_IMMO["[WS-IMMO] Immo Engram / grounding<br/>Operator workstation · LLM stage 3"]
   WS_IMMO -.->|"Run-selected corpus READ / validated graph WRITE"| PP_GRAPH
   PP_SCRAPE -->|"WRITE raw/ parsed/ ontology/ runs/"| PP_GRAPH
   PP_PROJECT -->|"READ graph/"| PP_GRAPH
@@ -490,7 +490,7 @@ Authentication is application-level OIDC authorization code + PKCE. After the br
 
 ## 2. Immo: the four stages from municipal minutes to signals
 
-The four-stage decomposition is **collect → parse/exploit → graphify/ground → project**. **All four stages belong to Immo**, including its workstation-run Graphify/grounding tools, corpus and graph stores. Kubernetes, the workstation and external S3 are execution/storage locations, not a transfer of ownership to Geo. The Geo API is a separate geographic input; it does not own this PV-to-signal chain.
+The four-stage decomposition is **collect → parse/exploit → engram/ground → project**. **All four stages belong to Immo**, including its workstation-run Engram/grounding tools, corpus and graph stores. Kubernetes, the workstation and external S3 are execution/storage locations, not a transfer of ownership to Geo. The Geo API is a separate geographic input; it does not own this PV-to-signal chain.
 
 This is the **as-is** view, not the full-auto target. The older refresh study explains the four-stage baseline; the September 5 consolidated design describes its evolution (mapping below). Current code/manifests and live reads take precedence for deployed wiring.
 
@@ -511,7 +511,7 @@ flowchart LR
       PP_DOCS_LEGACY[("[PP-DOCS-LEGACY] radar-immobilier-docs-preprod<br/>MinIO · 144,193 objects / 28.34 GB later inventoried")]
     end
   end
-  WS_IMMO["[WS-IMMO] Immo Graphify / grounding<br/>Operator workstation · LLM stage 3"]
+  WS_IMMO["[WS-IMMO] Immo Engram / grounding<br/>Operator workstation · LLM stage 3"]
   PP_GRAPH[("[PP-GRAPH] radar-immobilier-graph-preprod<br/>OVH S3 · corpus AND canonical graph")]
   end
   PP_GEO["[PP-GEO] geo-api · geo-preprod<br/>api.preprod.geo.sent-tech.ca"]
@@ -535,25 +535,25 @@ flowchart LR
   class WS_IMMO local;
 ```
 
-**Exact zoom:** `PP-DB` is the same database as in diagram 1, not a new Graphify database. `PP-GRAPH` is **one physical bucket**: `raw/`, `parsed/`, `ontology/`, `runs/` and `graph/` are prefixes, not five S3 services. `PP-RAW` is the live API store; `PP-DOCS` is the empty derived fallback. The distinct `PP-DOCS-LEGACY` bucket contains useful replay/history but is not a live API binding. Stages 1 and 2 run in **one scrape worker**, not separate services. Workstation arrows are configurable run contracts, **not proof of a recent publication into PP-GRAPH**. No active stage-3 publisher was established by this inventory. Legacy Job 41 is excluded, not assumed to bridge the gap.
+**Exact zoom:** `PP-DB` is the same database as in diagram 1, not a new Engram database. `PP-GRAPH` is **one physical bucket**: `raw/`, `parsed/`, `ontology/`, `runs/` and `graph/` are prefixes, not five S3 services. `PP-RAW` is the live API store; `PP-DOCS` is the empty derived fallback. The distinct `PP-DOCS-LEGACY` bucket contains useful replay/history but is not a live API binding. Stages 1 and 2 run in **one scrape worker**, not separate services. Workstation arrows are configurable run contracts, **not proof of a recent publication into PP-GRAPH**. No active stage-3 publisher was established by this inventory. Legacy Job 41 is excluded, not assumed to bridge the gap.
 
 | Stage | Actual implementation | Output / boundary | Execution today |
 | --- | --- | --- | --- |
 | 1. Collect | `worker-live.ts`, `recueil.ts`, municipal adapters | Content-addressed raw documents, sidecar metadata, run manifests | In-cluster Job / scrape CronJob |
 | 2. Parse/exploit | `exploit-scrape.ts`, `pdftotext`, deterministic zoning detection, `exploitation.ts` | `parsed/` and `ontology/`; optional **direct additive PG feed** via `projectStateToGraph → upsertGraph`, distinct from the canonical graph path | Same scrape worker with `LIVE_SCRAPE_EXPLOIT=1`; DB feed when explicitly wired |
-| 3. Graphify/ground | `tools/graphify-v23/`, `tools/grounding/`, ontology contracts | Versioned graph with Signal/DesignationEvent nodes, stage/date, source/page/citation; staged candidates for publish-only path | Workstation agent/CLI, with provider access; not a nightly in-cluster LLM service |
+| 3. Engram/ground | `tools/engram-v23/`, `tools/grounding/`, ontology contracts | Versioned graph with Signal/DesignationEvent nodes, stage/date, source/page/citation; staged candidates for publish-only path | Workstation agent/CLI, with provider access; not a nightly in-cluster LLM service |
 | 4. Project | `project-graph-from-s3.ts` and `upsertGraphAtomic` | Canonical graph → PostgreSQL, with per-city replacement and non-regression gates | Projection Job / CronJob; does not execute stages 1–3 |
 
 **Two PG paths, but only one feeds served Signals:** deterministic exploitation writes **lowercase types** (`nodeType → toLowerCase`). The signal routes select the exact capitalized types **`Signal` / `DesignationEvent`**. The direct scrape feed therefore **does not produce visible Signals by itself**. Live `LIVE_SCRAPE_EXPLOIT=1` and a DB Secret reference establish wiring, not a successful run or a bridge between these type contracts. Canonical projection and the workstation extraction/grounding path remain essential; a nightly scrape followed by projection does not prove fresh visible signals.
 
-**Implemented post-projection processing, not an observed active CronJob:** Immo's **Graphify 3.4 Phase A** first reads PG for **EMIT PASS-1** (candidate/control outputs), then **APPLY PASS-2 recalculates from PG**, archives/publishes the canonical S3 graph through the guarded writer and atomically reprojections PG. APPLY does **not** read EMIT's candidate files; neither step performs new PV extraction or LLM inference. These on-demand tools exist on main, but no such Job was present in this preprod inventory. The API then computes vivier B dynamically; the UI applies display/date filters. There is no separate B database and no service filter requiring `graphify_pass=3.4`. Historical cohort counts are not today's runtime counts.
+**Implemented post-projection processing, not an observed active CronJob:** Immo's **Engram 3.4 Phase A** first reads PG for **EMIT PASS-1** (candidate/control outputs), then **APPLY PASS-2 recalculates from PG**, archives/publishes the canonical S3 graph through the guarded writer and atomically reprojections PG. APPLY does **not** read EMIT's candidate files; neither step performs new PV extraction or LLM inference. These on-demand tools exist on main, but no such Job was present in this preprod inventory. The API then computes vivier B dynamically; the UI applies display/date filters. There is no separate B database and no service filter requiring `graphify_pass=3.4`. Historical cohort counts are not today's runtime counts.
 
 **As-is versus the documented refactoring target** ([consolidated design, September 5](https://github.com/rhanka/radar-immobilier/blob/6296396fed804cf9a3d4a6e031c452af57313357/docs/design/PIPELINE_FULLAUTO_CLUSTER_MESH.md), §§3/5/8/10):
 
 | Four-stage baseline, owned by Immo | Full-auto target, not a deployed-state claim |
 | --- | --- |
 | 1 Collect + 2 Parse/exploit | **E1** deterministic acquisition produces a detection layer on S3 |
-| 3 Graphify/ground on workstation | **E2** LLM detection + **E3** grounding produce separate contributions, with operated LLM execution replacing the workstation dependency |
+| 3 Engram/ground on workstation | **E2** LLM detection + **E3** grounding produce separate contributions, with operated LLM execution replacing the workstation dependency |
 | Several current canonical publishers | **E4** deterministic merge of detection + grounding + geographic contributions, through the guarded canonical writer |
 | 4 Canonical projection + separate direct PG feed | **E5** `upsertGraphAtomic` becomes the sole PG writer; the interim direct feed is retired only after the validated cutover |
 
@@ -561,7 +561,7 @@ The target is explicitly an **Immo chain E1–E5 with Geo integration branches**
 
 **Proposed change, not ratified: [geo ADR-0035](https://github.com/rhanka/geo/pull/427), status `proposed` (2026-10-31).** The paragraph above is the September 5 target. ADR-0035 proposes, in line with Geo ADR-0023, that **PV detection moves to Geo**: detect, capture, text, extraction, removal-only verification, reconcile into the served PV events, signal detection (the `signals.ts` rules ported unchanged) and the lot/zone/role join run in Geo as a `@sentropic/s3-dag` DAG, one run per city. **Immo consumes the contract `pv-signals/v1`** (`s3://sentropic-geo/exports/immo/pv-signals/v1/latest.json` → `snapshots/<sha256>.json` → immutable per-city objects) through a `radar-pv-consume` Job with no scraping and no LLM. It joins on `event_id`, maps it to its `::` node ids, and keeps canonical merge (`upsertGraphAtomic`, sole writer), facets, scoring and the app; a Geo signal that does not land in the canonical graph stays `needs_review`. The PV ontology profile becomes one versioned artifact co-owned by Immo and Geo, with a digest. Geo still never writes Immo `graph_nodes`. Until the owner ratifies ADR-0035 and the migration lots L0–L8 pass their gates, `radar-refresh-pv` remains the running PV chain. Study: [`spec/reports/etude-geo-dag/`](spec/reports/etude-geo-dag/README.md).
 
-Graphify extraction, evidence and grounding work remains relevant. **Its publication integration is not unchanged:** the full-auto design folds current direct canonical publishers into layer producers plus one merge/writer. Current Immo [#678](https://github.com/rhanka/radar-immobilier/pull/678), `ab98ce5b`, is an **open draft** adding CAS ingestion, bounded extraction and candidate gates. Its author reports 139/139 documents processed in a second dry run with zero uploads; this is not publication, projection or deployment evidence. See the [current continuation audit](architecture/continuation-audit.md), which supersedes the older local branch snapshot.
+Engram extraction, evidence and grounding work remains relevant. **Its publication integration is not unchanged:** the full-auto design folds current direct canonical publishers into layer producers plus one merge/writer. Current Immo [#678](https://github.com/rhanka/radar-immobilier/pull/678), `ab98ce5b`, is an **open draft** adding CAS ingestion, bounded extraction and candidate gates. Its author reports 139/139 documents processed in a second dry run with zero uploads; this is not publication, projection or deployment evidence. See the [current continuation audit](architecture/continuation-audit.md), which supersedes the older local branch snapshot.
 
 Grounding is an enrichment of stage 3, not a replacement for graph generation. Its publish-only Kubernetes Job verifies the staged content hash, preserves history and publishes one city. The committed grounding README names Sonnet; newer job commentary names a Codex/llm-mesh run. A single current model cannot be inferred from those conflicting records, so the diagram identifies the runtime boundary rather than asserting one provider/model.
 
@@ -685,7 +685,7 @@ Environmental source adapters exist for BDZI, GRHQ and CPTAQ. Data presence and 
 | MinIO | In-cluster object store backed by PVC | LIVE in preprod: API uses `PP-RAW`, fallback `PP-DOCS` is empty, and separate `PP-DOCS-LEGACY` retains useful replay/history |
 | Mail delivery | Invitations/enrolment via Scaleway TEM HTTP API | DECLARED; Maildev is a development/optional scaffold, not evidence of production email delivery |
 | Maps / satellite | Geo basemap endpoint and browser-side map/tile requests; MapLibre rendering | Google basemap config exists in Geo overlays; current key activation is not established by the code flag alone |
-| Chat / LLM access | User-facing assistant capability, distinct from scheduled document processing | Does not demonstrate autonomous graphify or grounding inside Kubernetes |
+| Chat / LLM access | User-facing assistant capability, distinct from scheduled document processing | Does not demonstrate autonomous engram or grounding inside Kubernetes |
 | CI + image registry | Build versioned `radar-api`, `radar-ui`, Geo images in GHCR; deploy preprod; gated promotion to prod | DECLARED; a source commit and a live image need not be the same version |
 | Backups, PVCs, restore | Preserve business state and restore/copy environments | PostgreSQL and MinIO have persistence distinct from external S3; copy/sync is not a release or a new scrape |
 | DNS / TLS / tenant isolation | Cloudflare DNS, Traefik, cert-manager, namespace-specific RBAC and network policy | Platform responsibility in `poc-k8s`; shared physical cluster, separate logical tenants |
@@ -708,7 +708,7 @@ flowchart LR
 
 The September full-auto design selects `@sentropic/s3-dag` reconciliation with durable progress, quota control, provenance and retries; it also requires the E4 merge / E5 sole-writer transition described in §2. LLM execution moves off the workstation in that **PLANNED** architecture; no deployed LLM gateway or completed cutover is asserted here. The older June workspace-data/queue proposal is historical context, not the current target. Code promotion, data refresh and production-to-preprod copying are three different operations.
 
-**Latest continuation boundary:** the current design uses **Graphify with in-process mesh inside the Immo pod**, superseding the earlier hybrid/network-service assumption. Immo retains corpus/checkpoints/gates/canonical publication; Graphify supplies its library/provider lifecycle. Graphify remains pinned to exactly **0.18.0** and fail-closes correctly; `immo-pv-extraction-v3` is the internal PDF contract name, not a Graphify `0.18.3` version. Fable returned **BLOCK** at Immo `ac3a7150`; corrective commits `537b9e0c` and `3d9ed43c` now pass scoped **34/34**, integration **4/4** and typecheck, while Fable re-review remains in progress. Retain llm-mesh **0.19.0**: on rare nested `UND_ERR_SOCKET`, Graphify fails closed, the Job fails and the next cycle resumes from durable state. No corruption or in-process retry is claimed. The 0.19.1 need is judged probably false and not prioritized; cross-repository implementation is not authorized, PR #585 is closed and its branches are removed. Diagnosis is deferred to `s-conductor`, with no implementation request. T1 remains **BLOCKED** pending re-review, a five-PDF non-simulated benchmark, real-provider evidence and Kubernetes acceptance. No benchmark model has been selected, Cloud Code is not enrolled and no score exists. The [D5 target dossier](architecture/decision-dossier.md) and [sequential states](architecture/transitions-target.md) place architecture before billing. **SCW TEM remains until its replacement is validated.**
+**Latest continuation boundary:** the current design uses **Engram with in-process mesh inside the Immo pod**, superseding the earlier hybrid/network-service assumption. Immo retains corpus/checkpoints/gates/canonical publication; Engram supplies its library/provider lifecycle. Engram remains pinned to exactly **0.18.0** and fail-closes correctly; `immo-pv-extraction-v3` is the internal PDF contract name, not a Engram `0.18.3` version. Fable returned **BLOCK** at Immo `ac3a7150`; corrective commits `537b9e0c` and `3d9ed43c` now pass scoped **34/34**, integration **4/4** and typecheck, while Fable re-review remains in progress. Retain llm-mesh **0.19.0**: on rare nested `UND_ERR_SOCKET`, Engram fails closed, the Job fails and the next cycle resumes from durable state. No corruption or in-process retry is claimed. The 0.19.1 need is judged probably false and not prioritized; cross-repository implementation is not authorized, PR #585 is closed and its branches are removed. Diagnosis is deferred to `s-conductor`, with no implementation request. T1 remains **BLOCKED** pending re-review, a five-PDF non-simulated benchmark, real-provider evidence and Kubernetes acceptance. No benchmark model has been selected, Cloud Code is not enrolled and no score exists. The [D5 target dossier](architecture/decision-dossier.md) and [sequential states](architecture/transitions-target.md) place architecture before billing. **SCW TEM remains until its replacement is validated.**
 
 **Latest platform boundary:** the audited cluster still has three b3-8 nodes. One
 node offers 1,840m CPU / 5,907.82 Mi allocatable, while audited requests total
@@ -721,7 +721,7 @@ reconcile placement constraints, prove a two-node step, and only then test one n
 
 1. **Address:** should `preprod.sent-tech.ca` become an alias/portal, or was it shorthand for the observed `preprod.immo.sent-tech.ca`? This document retains the verified URLs until clarified.
 2. **Storage transition:** the recorded decision is **MIGRATE+RETAIN**. Remediation now reaches `ee84ae29`, `f2ac3825`, `c30467ca` and `cef6d7ed`; the checkpoint mechanism at `aaf0cbf7` / `91242223` is still under construction. Complete review and recovery gates before migrating preprod, then production, while retaining `PP-DOCS-LEGACY` until complete parity and recovery. No object copy has begun. TEM remains retained.
-3. **Automation scope:** should the future worker own only Immo graphify/grounding, or also Geo's remaining assisted regulation/grid extraction? Both dependencies are relevant, but no new architecture decision is assumed here.
+3. **Automation scope:** should the future worker own only Immo engram/grounding, or also Geo's remaining assisted regulation/grid extraction? Both dependencies are relevant, but no new architecture decision is assumed here.
 
 ## 7. Evidence and reproducibility
 
@@ -733,8 +733,8 @@ reconcile placement constraints, prove a two-node step, and only then test one n
 | `i-cond` | Local `.lanes/conductor/docs/PLAN_PIPELINE_DONNEES_PREPROD.md`, dated 2026-09-03 | Operational context, workstation requirement and publish-only boundary; historical status superseded where live evidence exists |
 | `i-cond` latest refresh study | Local `.remote/PIPELINE_PV_SIGNAUX_E2E.md` and `.remote/REFRESH_E2E_CONCEPTION.md`, September 11 | Case-sensitive served-node boundary and 3.4 EMIT/APPLY checked against current main; older storage/repoint claims superseded by this live audit; conception is not implementation |
 | Immo full-auto design | `6296396fed804cf9a3d4a6e031c452af57313357` (`origin/design/fullauto-pipeline-consolidated`, September 5) | Follow-up ownership/transition audit: E1–E5, geographic seam, interim feed and future sole writer; design, not deployed state |
-| Immo Graphify CAS work | `73172214a369ebfba0aab530dadde873341baa4a` (`feat/graphify-v23-cas-ingest`, September 11) | Follow-up branch inspection against its pre-change parent `8e18f01b`; changes remain in Immo tools and plan; qualification not inferred |
-| Immo refresh continuation | Fable BLOCK at `ac3a7150`; corrective commits `537b9e0c` + `3d9ed43c` | Exact Graphify 0.18.0 remains; scoped 34/34, integration 4/4 and typecheck pass; Fable re-review, five-PDF benchmark, provider Signal and K8s acceptance remain open |
+| Immo Engram CAS work | `73172214a369ebfba0aab530dadde873341baa4a` (`feat/engram-v23-cas-ingest`, September 11) | Follow-up branch inspection against its pre-change parent `8e18f01b`; changes remain in Immo tools and plan; qualification not inferred |
+| Immo refresh continuation | Fable BLOCK at `ac3a7150`; corrective commits `537b9e0c` + `3d9ed43c` | Exact Engram 0.18.0 remains; scoped 34/34, integration 4/4 and typecheck pass; Fable re-review, five-PDF benchmark, provider Signal and K8s acceptance remain open |
 | Extraction benchmark gate | Historical/manual baseline plus v1/v2/v3, same five PDFs | Non-simulated runs required before real extraction; model unselected, Cloud Code not enrolled, no scores claimed |
 | T2 storage follow-up | September 13 live MinIO inventory; remediation `ee84ae29` / `f2ac3825` / `c30467ca` / `cef6d7ed`; checkpoint work `aaf0cbf7` / `91242223` | Separates the empty fallback from useful legacy history; checkpoint mechanism remains under construction and no object copy has started |
 | Kubernetes capacity follow-up | September 13 live workload/request/PVC/affinity audit | Three b3-8; 1,840m/5,907.82 Mi allocatable on one; requests 4,095m/8,442 Mi; pods 5,273 Mi; 16 PVC/15 Cinder RWO; required anti-affinity makes T3 NO-GO today |

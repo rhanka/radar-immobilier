@@ -106,7 +106,7 @@ Each file in the table below was raw-compared with `cmp` and normalized offline 
 | Prod apply path | Files with raw and normalized `cmp` exit 0 |
 | --- | --- |
 | `k8s-apply-mcp.yaml`; file 40 also in prod deploy/promote | `deploy/k8s/30-api.yaml`, `40-immo-mcp-http-deploy.yaml`, `41-immo-mcp-ingress.yaml`, `70-networkpolicy.yaml` |
-| `run-job.yaml` prod selections | `deploy/k8s/35-run-geo-mapper-job.yaml`, `42-graph-city-key-repair-job.yaml`, `35-consistency-snapshot-job.yaml`, `32-graph-projection-only-job.yaml`, `37-graphify34-apply-job.yaml`, `37-graphify34-slugs-configmap.yaml`, `38-graphify34-emit-candidates-job.yaml`, `38-graphify34-set167-configmap.yaml`, `33b-scrape-cities-job.yaml`, `33-scrape-chunk-loop-configmap.yaml`, `39-export-graph-nodes-job.yaml`, `40-export-gt-designation-events-job.yaml`, `41-document-date-recovery-job.yaml` |
+| `run-job.yaml` prod selections | `deploy/k8s/35-run-geo-mapper-job.yaml`, `42-graph-city-key-repair-job.yaml`, `35-consistency-snapshot-job.yaml`, `32-graph-projection-only-job.yaml`, `37-engram34-apply-job.yaml`, `37-engram34-slugs-configmap.yaml`, `38-engram34-emit-candidates-job.yaml`, `38-engram34-set167-configmap.yaml`, `33b-scrape-cities-job.yaml`, `33-scrape-chunk-loop-configmap.yaml`, `39-export-graph-nodes-job.yaml`, `40-export-gt-designation-events-job.yaml`, `41-document-date-recovery-job.yaml` |
 | `bascule-bundle-cd.yml` prod bundle | `deploy/ci/bascule-preprod/radar-db-ro-prod-sealed.yaml`, `radar-pra-admin-prod-sealed.yaml`, `db-ro-role-provision.yaml`, `cronjob-db-backup-prod.yaml`, `vap-ci-trigger-suspend-only.yaml`, `rbac-ci-trigger-prod.yaml` |
 | `bascule-bundle-cd.yml` prod backup | `deploy/ci/backup/cronjob-backup-daily.yaml`, `cronjob-backup-freshness.yaml` |
 

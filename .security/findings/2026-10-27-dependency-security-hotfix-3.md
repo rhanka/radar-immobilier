@@ -29,7 +29,7 @@ The real HIGH/CRITICAL gate passes with zero covered or uncovered findings.
 | Focus KaTeX | 0.16.47 | 0.18.2; Mermaid remains 11.17.2 |
 | Root KaTeX | 0.18.2 | 0.18.2 |
 | Zod, five workspace consumers | 3.25.76 | ^4.6.6, one physical 4.6.7 copy |
-| Graphify/Ollama/provider-utils 2.x | Graphify 0.18.0 | Engram 0.21.2; affected chain absent |
+| Engram/Ollama/provider-utils 2.x | Engram 0.18.0 | Engram 0.21.2; affected chain absent |
 | TypeScript, seven compiler pins | 5.4.5 | 5.9.3 |
 | csv-parse | 7.0.3 | 7.0.3, existing override retained under Engram |
 

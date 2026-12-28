@@ -42,7 +42,7 @@ test('every scene keeps the codex-13-sept baseline containers and components', (
 test('pair B stays provider-neutral and production remains dormant', () => {
   const before = graph('pipeline-before-20260810'), after = graph('pipeline-after-20260913');
   assert.equal(before.groups.find(node => node.id === 'B_WORKSTATION').metadata.runtimeState, 'manual');
-  assert.match(before.nodes.find(node => node.id === 'B_EXTRACT').label, /Graphify 2\.3/);
+  assert.match(before.nodes.find(node => node.id === 'B_EXTRACT').label, /Engram 2\.3/);
   assert.equal(after.groups.find(node => node.id === 'B_PREPROD').metadata.runtimeState, 'active');
   assert.equal(after.groups.find(node => node.id === 'B_PROD').metadata.runtimeState, 'dormant');
   assert.equal(after.nodes.find(node => node.id === 'B_PROD_CRON').metadata.runtimeState, 'dormant');

@@ -1,4 +1,4 @@
-# Feature: Complete the existing Graphify 0.18 Kubernetes refresh
+# Feature: Complete the existing Engram 0.18 Kubernetes refresh
 
 ## Objective
 - [ ] Deliver autonomous PV-to-typed-Signal refresh with exact PDF evidence, reusing i-cond's existing work.
@@ -8,16 +8,16 @@
 - [x] Make-only, Docker-first; preserve root UAT and all existing lanes.
 - [x] Test environment `test-refresh-018`; API_PORT=8881 UI_PORT=5381 MAILDEV_UI_PORT=1181. Check port ownership before starting services; no root dev services.
 - [x] No credentials in reports, prompts, logs or Git; no production writes by delegates.
-- [x] Graphify 0.18.0 is published; direct Immo chat mesh migration and a new network mesh service are out of scope.
+- [x] Engram 0.18.0 is published; direct Immo chat mesh migration and a new network mesh service are out of scope.
 
 ## Branch Scope Boundaries (MANDATORY)
 - [x] Allowed: `plan/R018-BRANCH_feat-refresh-018.md`, `docs/spec/SPEC_EVOL_REFRESH_018.md`, `docs/reviews/refresh-018/**`.
 - [x] R018-EX1 — owner-requested build released after Fable GO_WITH_CHANGES; exact C01–C14 paths below. Impact: isolated application/dependency/tests only; rollback: revert branch commits; no deployed state changes.
-- [x] R018-EX2 — owner-approved single 2,157-line generated dependency-pair exception for Graphify 0.18.0 plus the refresh mesh 0.19.0 alias, preserving chat mesh 0.1.2; rollback: revert `api/package.json` and `package-lock.json` together.
+- [x] R018-EX2 — owner-approved single 2,157-line generated dependency-pair exception for Engram 0.18.0 plus the refresh mesh 0.19.0 alias, preserving chat mesh 0.1.2; rollback: revert `api/package.json` and `package-lock.json` together.
 - [x] Allowed C01–C14: `api/package.json`, `package-lock.json`; `api/src/services/graph/refresh-{mesh,corpus,profile,v23,state,run}.ts`; `api/src/services/graph/refresh-{mesh,corpus,profile,v23,state,run}.test.ts`; `api/tests/fixtures/refresh-018/oracle.json`; `api/tests/integration/refresh-018.spec.ts`; `api/src/scripts/refresh-pv.ts`. Braces enumerate exact filenames, not open globs.
 - [x] Forbidden: root `Makefile`, `docker-compose*.yml`, `rules/**`, agent entrypoints, `.track/**`, other branch plans, other repositories.
-- [x] R018-EX3 — owner-authorized urgent preprod completion releases C15–C19 and C25 plus `deploy/k8s/refresh-cronjobs/{refresh-018.mk,keyring-summary.mjs,enroll-cloud-code.mjs,oauth-consent.mjs}` for make-only enrollment/consent/inspect/apply/trigger/observe. Impact: one isolated Graphify refresh CronJob, durable keyring PVC/bootstrap references and one controlled preprod Job; rollback: suspend/delete only `radar-refresh-pv` and retain the last complete S3/PG graph. Production, sentropic, geo and poc-k8s remain untouched.
-- [x] R018-EX4 — owner-authorized refresh completion releases `api/src/services/sources/{recueil,live-scrape}.ts` and `api/src/services/sources/recueil.test.ts` to filter the emitted HTML index before the one-document limit and apply the mandatory two-second source pacing. Impact: the optional hooks are used only by the Graphify refresh; rollback: remove the hooks and retain the prior fail-closed acquisition.
+- [x] R018-EX3 — owner-authorized urgent preprod completion releases C15–C19 and C25 plus `deploy/k8s/refresh-cronjobs/{refresh-018.mk,keyring-summary.mjs,enroll-cloud-code.mjs,oauth-consent.mjs}` for make-only enrollment/consent/inspect/apply/trigger/observe. Impact: one isolated Engram refresh CronJob, durable keyring PVC/bootstrap references and one controlled preprod Job; rollback: suspend/delete only `radar-refresh-pv` and retain the last complete S3/PG graph. Production, sentropic, geo and poc-k8s remain untouched.
+- [x] R018-EX4 — owner-authorized refresh completion releases `api/src/services/sources/{recueil,live-scrape}.ts` and `api/src/services/sources/recueil.test.ts` to filter the emitted HTML index before the one-document limit and apply the mandatory two-second source pacing. Impact: the optional hooks are used only by the Engram refresh; rollback: remove the hooks and retain the prior fail-closed acquisition.
 - [x] R018-EX5 — final review remediation releases `api/src/services/exploitation/{reconcile.ts,reconcile.test.ts}`, `api/src/services/graph/{refresh-run.ts,refresh-run.test.ts}`, `deploy/k8s/refresh-cronjobs-prod/kustomization.yaml` and the offline `render-prod` target in `deploy/k8s/refresh-cronjobs/refresh-018.mk`. Impact: preserve Radar's exact reconciliation contract, source pacing jitter and production-dormant `radar-refresh-pv`; rollback: revert these adapter/overlay changes without touching preprod state.
 - [x] Released C15–C19/C25 paths: `api/Dockerfile`; `deploy/k8s/34-refresh-keyring-pvc.yaml`; `deploy/k8s/34-refresh-cronjob.yaml`; `deploy/k8s/refresh-cronjobs/kustomization.yaml`; `deploy/k8s/refresh-cronjobs/refresh-018.mk`; `deploy/k8s/refresh-cronjobs/keyring-summary.mjs`; `deploy/k8s/refresh-cronjobs/enroll-cloud-code.mjs`; `deploy/k8s/refresh-cronjobs/oauth-consent.mjs`; `docs/reviews/refresh-018/acceptance.md`.
 - [x] Conditional: C20–C24 remain unreleased. Existing canonical writer, graph store and enrichment are read-only reuse unless a precise amendment is recorded.
@@ -28,7 +28,7 @@
 - [x] Fable F1–F4 accepted: public prep composition instead of unexported runConfiguredDataprep; cross-instance mesh probe; published schema-forwarding probe; explicit projection abort/refusal propagation. No new architecture or producer wait.
 - [x] Native Sol developer `/root/t1_build` replaces failed h2a developer launch (missing runtime package); Fable review remains a distinct Claude-hosted leg. Do not stage reviewer files from the build worker.
 - [x] Disjoint secondary Sol owns C06–C07 profile source/test/oracle only, with no Git, plan or shared-service operations; `/root/t1_build` retains integration and index ownership.
-- [x] Owner decision: accept mesh 0.19.0 fail-closed abrupt-stream behavior and resume durable state on the next cycle; no mesh 0.19.1 or Graphify patch gates T1. Retry evolution is deferred to `s-conductor` and would require both integrations.
+- [x] Owner decision: accept mesh 0.19.0 fail-closed abrupt-stream behavior and resume durable state on the next cycle; no mesh 0.19.1 or Engram patch gates T1. Retry evolution is deferred to `s-conductor` and would require both integrations.
 - [x] Report to `codex:radar-immobilier:98cef8dfc274`, loop `loop:immo-transitions-2026-09-13`; do not mark the overall loop done.
 
 ## Orchestration Mode (AI-selected)
@@ -47,7 +47,7 @@
 - [x] Preserve the review's detailed verification appendix and the original-PDF page-3 oracle, with immutable source hashes.
 - [x] Record the failed Gemini leg, authorized Fable replacement and refreshed Immo preprod read-only evidence; no deployment inferred.
 - [x] Lot 3: Sol builds the released scope with isolated tests and atomic commits.
-- [x] C02: compose the public owner-scoped Graphify mesh with explicit refresh adapters, model and run abort signal.
+- [x] C02: compose the public owner-scoped Engram mesh with explicit refresh adapters, model and run abort signal.
 - [x] C03: prove schema/token forwarding, three-copy mesh interop, owner isolation, classified failure, abort propagation and log silence.
 - [x] C03b: forward runtime-configured reasoning effort through the public mesh request.
 - [x] C04a: define strict immutable-manifest, original-page and bounded UTF-8 corpus chunk contracts.
@@ -75,10 +75,10 @@
 - [x] C13a: prove real S3 publication and real PG resume without repeating model extraction.
 - [x] C13b: prove guarded conflict, PG provenance regression and selected-city failure.
 - [x] C14: add a bounded, redacted refresh command with deterministic saved-PDF smoke input.
-- [x] C07d: state the public Graphify node file-type and edge-confidence enums after the first live response exposed an under-specified contract.
+- [x] C07d: state the public Engram node file-type and edge-confidence enums after the first live response exposed an under-specified contract.
 - [x] C07e: version the strict PDF identity, nested citation, evidence-ref and relation-signature contract while preserving linked empty findings.
 - [x] C07f: freeze the provider-free Waterloo v2 contract receipt without relabeling benchmark v1 outputs.
-- [x] C07g: name the strict internal contract `immo-pv-extraction-v3` and enforce exact physical-page marker boundaries; Graphify remains 0.18.0.
+- [x] C07g: name the strict internal contract `immo-pv-extraction-v3` and enforce exact physical-page marker boundaries; Engram remains 0.18.0.
 - [x] C07h: freeze the provider-free Waterloo `immo-pv-extraction-v3` receipt with exact source, schema and prompt hashes; preserve v1/v2 evidence unchanged.
 - [x] C07i: keep the strict legacy-excerpt-alias regression type-safe without weakening runtime rejection.
 - [x] C07j: freeze the five-PDF manual baseline and version-comparison protocol before any further model call.

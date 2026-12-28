@@ -1,8 +1,8 @@
-# Graphify 3.4 replayable materializer — independent adversarial consensus #2
+# Engram 3.4 replayable materializer — independent adversarial consensus #2
 
 **Date:** 2026-07-22
-**Review baseline:** `HEAD` `0fd8908`, `feat/graphify-3-4-replayable` `d58eb53`,
-`tools/graphify-v23`, S3/projection conventions, and the current immo/GEO boundary.
+**Review baseline:** `HEAD` `0fd8908`, `feat/engram-3-4-replayable` `d58eb53`,
+`tools/engram-v23`, S3/projection conventions, and the current immo/GEO boundary.
 **Scope:** recommendation only. No production code, living specification, plan, Track, or
 other-agent file was changed. Earlier consensus reports were deliberately not read.
 
@@ -31,21 +31,21 @@ InputSet. It is never a transformation of `latest.json` and never a second graph
 ## Evidence that rejects the v2.3 path
 
 - The v2.3 worker copies a graph baseline and transforms it before it makes an
-  extraction; its raw directories are created empty. The later Graphify ontology output
+  extraction; its raw directories are created empty. The later Engram ontology output
   is not the value serialized into the candidate. It therefore cannot prove
   `raw -> graph` cumulatively or compare a full run with an incremental run
-  (`tools/graphify-v23/worker.sh:32-48,80-124`).
+  (`tools/engram-v23/worker.sh:32-48,80-124`).
 - Its transform infers `etape` from prose/category, substitutes an event date for an
   `etape_date`, creates `generated://` citations, and silently drops incompatible
-  edges (`tools/graphify-v23/graphify_to_extraction_v23.js:129-152,186-198,233-240,
+  edges (`tools/engram-v23/engram_to_extraction_v23.js:129-152,186-198,233-240,
   266-275`). Those are unacceptable mutations or losses in a replay proof.
 - Its final graph contains a wall-clock `generated_at`
-  (`tools/graphify-v23/extraction_to_v23_graph.js:93-100`). A 3.4 comparison may
+  (`tools/engram-v23/extraction_to_v23_graph.js:93-100`). A 3.4 comparison may
   exclude only an explicitly declared volatile metadata set; it must never exclude
   business dates, IDs, topology, classifications, citations, or provenance.
 - The existing v2.3 gate only protects Signal and DesignationEvent counts, then
   overwrites `graph/<city>/latest.json` after a backup
-  (`tools/graphify-v23/gate.sh:68-113,153-179`). It neither compares the protected
+  (`tools/engram-v23/gate.sh:68-113,153-179`). It neither compares the protected
   business keys nor conditionally swaps a selection.
 - `ObjectStore.put` is unconditional and its `ObjectInfo` exposes no ETag
   (`api/src/storage/object-store.ts:1-27`, `api/src/storage/s3-object-store.ts:25-62`).
@@ -214,13 +214,13 @@ The protected manifest must compare, by stable business key and fingerprint rath
 than counts, IDs, node types, endpoint triples, classification/filter/scoring facts,
 stage/history, citations, `rawRef`, source hash, and proof. This strengthens the
 existing v2.3 protected-set direction
-(`radar/ontology/graphify-output-contract.md:834-873`).
+(`radar/ontology/engram-output-contract.md:834-873`).
 
 Candidate classifications remain three-state. Missing source evidence, absent GEO
 history, category `null`, and partial GEO proof do not become a positive opportunity
 or `densifie`; they stay explicit unknown/zero-value states. The feature branch's
 Vivier contract already models `effet_densifiant: inconnu` as the default
-(`feat/graphify-3-4-replayable:packages/radar-domain/src/vivier/vivier-v2.ts:3-12,
+(`feat/engram-3-4-replayable:packages/radar-domain/src/vivier/vivier-v2.ts:3-12,
 59-69`); the 3.4 materializer must preserve that guard.
 
 ## Files to authorize for a later implementation
@@ -229,16 +229,16 @@ This report changes none of these files. The smallest coherent implementation se
 
 | Concern | Recommended files | Scope note |
 |---|---|---|
-| Strict graph/InputSet/manifest/comparator/resolver | New focused modules under `api/src/services/{graph,sources}/**`; `radar/ontology/{graphify-output-contract.md,regraphify-directive.md,ontology-profile.yaml}` | Allowed by the branch plan once consensus is recorded. |
+| Strict graph/InputSet/manifest/comparator/resolver | New focused modules under `api/src/services/{graph,sources}/**`; `radar/ontology/{engram-output-contract.md,reengram-directive.md,ontology-profile.yaml}` | Allowed by the branch plan once consensus is recorded. |
 | Conditional pointer store | `api/src/storage/{object-store,s3-object-store}*` | Add ETag/conditional-write capability and fake-MinIO coverage. |
-| Materialization and consumers | `api/src/scripts/{graphify-current,project-graph-from-s3,filet-auto-link-pv}*`; `api/src/services/graph/graph-store.ts` | Inventory all readers/writers before changing `latest.json` semantics. |
+| Materialization and consumers | `api/src/scripts/{engram-current,project-graph-from-s3,filet-auto-link-pv}*`; `api/src/services/graph/graph-store.ts` | Inventory all readers/writers before changing `latest.json` semantics. |
 | Raw/graph replay coverage | `api/src/services/sources/{run-manifest,rebuild-from-s3,projection-repo}*` | A strict selected-graph replay must not inherit their current malformed-input skips. |
 | GEO proof schema | New `api/src/services/geo/feature-proof.ts` and test, or an equivalent domain-owned schema | Requires a recorded scope exception: `api/src/services/geo/**` is not in the branch allowed paths. |
-| Golden fixtures and tests | `api/tests/fixtures/graphify/**` plus colocated unit/integration tests | Include full-PV, annex, negative, missing-evidence, legacy-baseline, and partial-GEO cases. |
+| Golden fixtures and tests | `api/tests/fixtures/engram/**` plus colocated unit/integration tests | Include full-PV, annex, negative, missing-evidence, legacy-baseline, and partial-GEO cases. |
 | Guarded operation targets | `Makefile` | Requires the plan's BR34-EX1 approval for replay/cutover/rollback targets. |
 | Deployment readers | Exact job/deploy files only after inventory | Requires BR34-EX3; no broad deployment change. |
 
-`tools/graphify-v23/**` must lose its direct publication role when 3.4 is adopted.
+`tools/engram-v23/**` must lose its direct publication role when 3.4 is adopted.
 Keeping it as a second writer or a payload fallback would negate the single-selection
 protocol.
 
@@ -261,7 +261,7 @@ protocol.
 | S3 reconstruction | MinIO fixture rebuild resolves selected immutable graphs and reproduces the same projection state from object storage. | CI / release. |
 
 Run unit and integration gates only through the branch-isolated Make environment,
-for example the plan's scoped `make test-api ... ENV=test-graphify-34`, followed by
+for example the plan's scoped `make test-api ... ENV=test-engram-34`, followed by
 the full isolated suite and the MinIO replay/cutover/rollback integration target once
 BR34-EX1 is authorized. No test was run for this read-only consensus.
 

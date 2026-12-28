@@ -1,4 +1,4 @@
-# Feature: Graphify 3.4 deterministic delta enrichment
+# Feature: Engram 3.4 deterministic delta enrichment
 
 ## Objective
 
@@ -32,15 +32,15 @@ large-scale LLM work and document its cumulative-input gap.
 - `api/src/services/graph/graph-store.ts`
 - `api/src/services/graph/graph-store.test.ts`
 - `api/src/services/graph/vivier-v2.ts`
-- `api/src/services/graph/graphify-34-*.ts`
-- `api/src/services/graph/graphify-34-*.test.ts`
-- `api/src/scripts/graphify-34-*.ts`
-- `api/tests/fixtures/graphify/graphify-34/**`
-- `radar/ontology/graphify-output-contract.md`
+- `api/src/services/graph/engram-34-*.ts`
+- `api/src/services/graph/engram-34-*.test.ts`
+- `api/src/scripts/engram-34-*.ts`
+- `api/tests/fixtures/engram/engram-34/**`
+- `radar/ontology/engram-output-contract.md`
 - `radar/ontology/ontology-profile.yaml`
 - `docs/spec/SPEC_EVOL_FILTRAGE_VIVIER_v2.md`
-- `docs/reports/graphify-34-*.md`
-- `plan/G34D-BRANCH_feat-graphify-34-deltas-enrichment.md`
+- `docs/reports/engram-34-*.md`
+- `plan/G34D-BRANCH_feat-engram-34-deltas-enrichment.md`
 
 ### Forbidden Paths
 
@@ -53,8 +53,8 @@ large-scale LLM work and document its cumulative-input gap.
 - `packages/radar-sources/**`
 - `packages/radar-domain/**`
 - `deploy/k8s/**`
-- `tools/graphify-v23/**`
-- `../poc-k8s/**`, `../sentropic/**`, `../graphify/**`
+- `tools/engram-v23/**`
+- `../poc-k8s/**`, `../sentropic/**`, `../engram/**`
 - `plan/*-BRANCH_*.md` other than this file
 
 ### Conditional Paths

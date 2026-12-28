@@ -27,18 +27,18 @@ execution; it is not a request to vote again on those three objectives.
 
 | Transition | Existing work retained | Remaining acceptance | Current status |
 | --- | --- | --- | --- |
-| T1 — autonomous PV → Signal cron | Graphify 0.18.0 integrated; Luna high selected; K8s validation launched | Re-run with an actual PDF; prove provider completion, typed Signal + exact PDF, idempotent replay and unattended schedule | **IN VALIDATION**: first K8s run failed before the LLM because the supplied object was `.html`, not PDF; no T1 acceptance yet |
+| T1 — autonomous PV → Signal cron | Engram 0.18.0 integrated; Luna high selected; K8s validation launched | Re-run with an actual PDF; prove provider completion, typed Signal + exact PDF, idempotent replay and unattended schedule | **IN VALIDATION**: first K8s run failed before the LLM because the supplied object was `.html`, not PDF; no T1 acceptance yet |
 | T2 — remove MinIO and remaining SCW dependencies | Preprod RAW rebind plus canonical DOCS parity accepted: 59,017 objects / 12,534,514,457 B, manifest `52646a7b…0425`, failed 0; MinIO workload/service/data PVC and six NetworkPolicies removed; checkpoint PVC retained | Complete the independently gated production copy, parity/recovery, rebind and MinIO removal; TEM excluded | **PREPROD ACCEPTED / PRODUCTION IN PROGRESS** |
 | T3 — one OVH b3-8 | Preprod cleanup reduced storage quota use from 4 PVC/47 Gi to 3 PVC/7 Gi; API/MCP/UI remain 1/1 | Finish production T2; remeasure requests and placement; prove controlled two-node operation; only then test one-node preprod before production | **GATED**: no node reduction before T2 production acceptance and a fresh capacity proof |
 
-[FACT] Graphify producer confirms **0.18.0 published**, tag `v0.18.0`, merge
+[FACT] Engram producer confirms **0.18.0 published**, tag `v0.18.0`, merge
 `1a723695d8a23ffe5e13f1988c52ded056f85c96`; exact-version installation and ESM/CJS
 contract tests passed on the producer side. H2A envelope
-`env:graphify-018-final:1789306808055`, 13:40 UTC. This closes the publication
+`env:engram-018-final:1789306808055`, 13:40 UTC. This closes the publication
 dependency, not the Immo consumer acceptance. Earlier open-PR references are dated
 history, not current release status.
 
-[FACT] Graphify remains exactly 0.18.0 and `immo-pv-extraction-v3` remains an
+[FACT] Engram remains exactly 0.18.0 and `immo-pv-extraction-v3` remains an
 internal contract name. Luna high is the selected model. A first Kubernetes run
 was executed, but the selected object was `.html` while the contract requires a
 PDF; execution therefore failed **before the LLM was called**. This proves the

@@ -9,10 +9,10 @@ model recommendation is asserted yet.
 | Name used below | Runtime and contract | Comparable status |
 |---|---|---|
 | Workstation CAS baseline | Immutable run `run-dryrun2-final-20260911T215911Z`; custom four-step CAS pipeline; `claude-sonnet-4-6 --effort low` | Historical context, scored separately |
-| September 11 CLI campaign (`bench/v2` folder) | Global Graphify 0.17.1, repository Graphify 0.10.0; 40 calls | Strict output unusable; mechanical `node_type` bridge is diagnostic only |
-| Mesh pilot v1 | Graphify 0.18.0; frozen five-PDF campaign on branch `feat/refresh-benchmark` | Immutable and not rankable: no output passed the then-underspecified strict citation contract |
+| September 11 CLI campaign (`bench/v2` folder) | Global Engram 0.17.1, repository Engram 0.10.0; 40 calls | Strict output unusable; mechanical `node_type` bridge is diagnostic only |
+| Mesh pilot v1 | Engram 0.18.0; frozen five-PDF campaign on branch `feat/refresh-benchmark` | Immutable and not rankable: no output passed the then-underspecified strict citation contract |
 | T1 contract `refresh-pv-018.2` | Receipt `contract-v2-receipt.json`, commit `99dbb89e` | Provider calls: 0; superseded |
-| T1 contract `immo-pv-extraction-v3` | Receipt `immo-pv-extraction-v3-receipt.json`, Graphify 0.18.0 | Provider calls: 0; current semantic target, not a successful extraction |
+| T1 contract `immo-pv-extraction-v3` | Receipt `immo-pv-extraction-v3-receipt.json`, Engram 0.18.0 | Provider calls: 0; current semantic target, not a successful extraction |
 
 The CAS pipeline is local corpus -> semantic JSON -> deterministic v2.3
 conversion/merge -> candidate graph. The preserved run contains 139 documents,

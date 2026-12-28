@@ -44,7 +44,7 @@ des raisons de **construction du corpus** (côté conducteur immo, pas côté mo
 ## Reversement geo/immo (post-décision de frontière du 2026-07-17)
 
 L'analyse a tourné **avant** la décision de frontière geo/immo ; elle étiquetait tout en
-« graphify 3.4 ». Reversement corrigé (validé par la revue adverse) :
+« engram 3.4 ». Reversement corrigé (validé par la revue adverse) :
 
 | Élément | Attribution |
 |---|---|
@@ -57,7 +57,7 @@ L'analyse a tourné **avant** la décision de frontière geo/immo ; elle étique
 ## 3 trous du contrat servi (à combler avant de figer `qc-zoning-events`)
 
 1. **Périmètre source fermé** (décision principal) : geo détecte AUSSI le **CPTAQ** et le
-   **YouTube** (transcription via graphify), pas seulement avis-publics + PV. immo garde le
+   **YouTube** (transcription via engram), pas seulement avis-publics + PV. immo garde le
    filtrage de pertinence Steve.
 2. **Identité + révision** : `reglement_number` ne suffit pas comme clé. Chaque événement servi
    doit porter `event_id` canonique + `version`/`supersedes` + `state` (active|corrected|

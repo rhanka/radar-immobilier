@@ -31,7 +31,7 @@ const sharedNodes = {
   PR_RAW_OVH: immo('s3', 'OVH Object Storage · S3', 'Target API raw role · binding TBD', 'transitions-target.md:T2'),
   PR_DOCS_OVH: immo('s3', 'OVH Object Storage · S3', 'Target canonical DOCS role · acceptance state qualified per view', 'transitions-target.md:DOCS convergence'),
   PR_DOCS_SCW: immo('s3', 'Scaleway Object Storage · S3', 'Production DOCS migration source · inventory reference', 'transitions-target.md:effective DOCS inventory'),
-  WS_IMMO: immo('workstation', 'Poste de travail · LLM', 'Outils Immo · bibliothèque Graphify', 'radar-immobilier:tools/graphify-v23/; tools/grounding/'),
+  WS_IMMO: immo('workstation', 'Poste de travail · LLM', 'Outils Immo · bibliothèque Engram', 'radar-immobilier:tools/engram-v23/; tools/grounding/'),
   ppminio: immo('s3', 'MinIO · StatefulSet + PVC', 'Manifests du store S3 compatible'),
 };
 const targetCommon = {
@@ -119,10 +119,10 @@ const views = {
   'detail-1': {
     municipal: external('document', 'Sources municipales'),
     immo_target: immo('cronjob', 'Job Immo proposé', 'Cible non déployée'),
-    llm_target: immo('llm', 'Interprétation / grounding', 'Intégration Immo de la bibliothèque Graphify'),
+    llm_target: immo('llm', 'Interprétation / grounding', 'Intégration Immo de la bibliothèque Engram'),
     acquire: immo('document', 'Collecte / parsing', 'Proposition · manifest du corpus'),
     materialize: immo('s3', 'Matérialisation S3', 'Traitement Immo · pas un nouveau bucket'),
-    graphify: make('llm', 'Bibliothèque Graphify', ['graphify'], 'Intégration : radar-immobilier · cible proposée', 'graphify:PR #330; continuation-audit.md'),
+    engram: make('llm', 'Bibliothèque Engram', ['engram'], 'Intégration : radar-immobilier · cible proposée', 'engram:PR #330; continuation-audit.md'),
     evidence: immo('check', 'Gates de preuves', 'Proposition · schéma / citation / source'),
     candidate: immo('graph', 'Candidat frais préservé', 'Manifest/hash + baseline complet'),
     publish: immo('graph', 'Publication canonique', 'Proposition · writer exclusif'),

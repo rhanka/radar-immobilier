@@ -300,7 +300,7 @@
     },
     {
       "id": "B_EXTRACT",
-      "label": "Étape 3 · Graphify 2.3 local",
+      "label": "Étape 3 · Engram 2.3 local",
       "parentId": "B_WORKSTATION",
       "kind": "process",
       "repo": [
@@ -325,7 +325,7 @@
       "icon": "llm",
       "code": "WS-EXTRACT",
       "role": "Étape 3 · extraction",
-      "name": "Graphify 2.3 local",
+      "name": "Engram 2.3 local",
       "detail": "appels LLM du poste",
       "store": false
     },
@@ -449,7 +449,7 @@
       "icon": "workstation",
       "code": "WS-OPS",
       "role": "Poste · manuel",
-      "name": "Graphify 2.3 en local",
+      "name": "Engram 2.3 en local",
       "detail": "collecte · extraction · projection",
       "store": false
     },

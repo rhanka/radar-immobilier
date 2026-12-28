@@ -44,7 +44,7 @@
 - [x] Lot 3b: Fable GO_WITH_CHANGES reconciled (F1 required complete bindings; F2 defer armed refresh-diag; F3/F4 remaining-client visibility); amended first slice released to Sol.
 - [x] Lot 3c: remove unused object-storage credentials from PostgreSQL migration containers.
 - [x] Lot 3d1: require complete graph bindings in projection Jobs.
-- [x] Lot 3d2: require complete graph bindings in graphify and export Jobs.
+- [x] Lot 3d2: require complete graph bindings in engram and export Jobs.
 - [x] Lot 3d3: require complete scrape bindings in manual Jobs.
 - [x] Lot 3e1: retire uncalled SCW mount executables.
 - [x] Lot 3e2: correct active object-storage deployment guidance.
@@ -119,7 +119,7 @@
     - [x] PREPROD final live gate: MinIO resources and consumers absent; API and refresh bindings resolve only to dedicated OVH coordinates and credentials; TEM retained.
   - [x] PREPROD MinIO StatefulSet, Service, 40Gi PVC and six ingress policies are absent; its non-secret before/after receipt remains on the checkpoint PVC.
   - [x] PROD MinIO resources are absent; the 1Gi checkpoint PVC and canonical recovery evidence remain available.
-- [x] Lot 5: retire nine environment-specific migration Job manifests, fail-close their ten Make launch targets and eight direct legacy graphify/grounding tools, unship their tool ConfigMaps, and enforce non-restoration in the binding gate.
+- [x] Lot 5: retire nine environment-specific migration Job manifests, fail-close their ten Make launch targets and eight direct legacy engram/grounding tools, unship their tool ConfigMaps, and enforce non-restoration in the binding gate.
 
 Audit checkpoint: inventory, file map, and acceptance gates are recorded in
 `docs/architecture/scw-final-sweep.md`. Strengthened PROD Job `vz8kd` records

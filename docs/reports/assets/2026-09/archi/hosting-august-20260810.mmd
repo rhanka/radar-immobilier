@@ -36,7 +36,7 @@ flowchart LR
   A_SCRAPE -->|"corpus et graphe"| A_GRAPH_S3
   A_GRAPH_S3 --> A_PROJECT
   A_PROJECT -->|"étape 4 · upsert"| A_DB
-  A_WS -->|"étape 3 · Graphify local"| A_GRAPH_S3
+  A_WS -->|"étape 3 · Engram local"| A_GRAPH_S3
   A_API -->|"lecture PDF source"| A_DOCS_S3
   A_API <-->|"OIDC / JWKS"| A_SSO
   A_SSO -->|"sessions"| A_SSO_DB

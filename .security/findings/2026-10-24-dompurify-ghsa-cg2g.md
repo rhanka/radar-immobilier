@@ -49,7 +49,7 @@ The root audit exits 1: 0 critical, 4 high, 2 moderate, 1 low package entries. I
 | `ollama-ai-provider` | high | Zod/provider-utils propagation |
 | `fast-uri` | moderate | [GHSA-w74x-v6f9-j3xg](https://github.com/advisories/GHSA-w74x-v6f9-j3xg), [GHSA-wjr9-j795-jxcr](https://github.com/advisories/GHSA-wjr9-j795-jxcr); low [GHSA-xhq7-xmqj-769h](https://github.com/advisories/GHSA-xhq7-xmqj-769h), [GHSA-333x-w4r6-6crp](https://github.com/advisories/GHSA-333x-w4r6-6crp) |
 | `ip-address` | moderate | [GHSA-rxp7-6hxx-x8q5](https://github.com/advisories/GHSA-rxp7-6hxx-x8q5) |
-| `@sentropic/graphify` | low | Ollama dependency-chain finding |
+| `@sentropic/engram` | low | Ollama dependency-chain finding |
 
 Focus exits 1 with 0 critical/high/moderate and 2 low package entries: `katex` ([GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7)) and its dependent `mermaid`.
 

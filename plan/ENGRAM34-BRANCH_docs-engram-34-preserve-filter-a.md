@@ -1,13 +1,13 @@
-# Docs: Make Legacy Filter A Preservation Blocking in Graphify 3.4
+# Docs: Make Legacy Filter A Preservation Blocking in Engram 3.4
 
 ## Objective
 
-Record the Graphify 3.4 release gate that preserves the legacy Filter A (`z|m|p`) contract, and bring the documentation PR into repository-policy compliance.
+Record the Engram 3.4 release gate that preserves the legacy Filter A (`z|m|p`) contract, and bring the documentation PR into repository-policy compliance.
 
 ## Scope / Guardrails
 
-- Product scope is limited to the Graphify 3.4 consensus addendum; this branch does not change application behavior.
-- Worktree: `tmp/graphify34-pr`; branch stack mapping: `API_PORT=8816`, `UI_PORT=5316`, `MAILDEV_UI_PORT=1116`, `ENV=test-graphify-34` last.
+- Product scope is limited to the Engram 3.4 consensus addendum; this branch does not change application behavior.
+- Worktree: `tmp/engram34-pr`; branch stack mapping: `API_PORT=8816`, `UI_PORT=5316`, `MAILDEV_UI_PORT=1116`, `ENV=test-engram-34` last.
 - No branch stack or UAT is needed for the documentation-only change; root `ENV=dev` remains untouched.
 - Make-only workflow, selective staging, atomic commits, and merge commits only.
 - All new text is English.
@@ -15,8 +15,8 @@ Record the Graphify 3.4 release gate that preserves the legacy Filter A (`z|m|p`
 ## Branch Scope Boundaries (MANDATORY)
 
 - **Allowed Paths (implementation scope)**:
-  - `docs/reports/consensus/graphify-3.4-legacy-filter-a-addendum.md`
-  - `plan/GRAPHIFY34-BRANCH_docs-graphify-34-preserve-filter-a.md`
+  - `docs/reports/consensus/engram-3.4-legacy-filter-a-addendum.md`
+  - `plan/ENGRAM34-BRANCH_docs-engram-34-preserve-filter-a.md`
 - **Forbidden Paths (must not change in this branch)**:
   - `Makefile`
   - `docker-compose*.yml`
@@ -29,16 +29,16 @@ Record the Graphify 3.4 release gate that preserves the legacy Filter A (`z|m|p`
 - **Conditional Paths (allowed only with explicit exception)**:
   - `api/drizzle/*.sql`
   - `.github/workflows/**`
-  - `../poc-k8s/**`, `../sentropic/**`, `../graphify/**`
+  - `../poc-k8s/**`, `../sentropic/**`, `../engram/**`
 - **Exception process**:
-  - Declare `BRGRAPHIFY34-EXn` in `## Feedback Loop` before touching a conditional or forbidden path.
+  - Declare `BRENGRAM34-EXn` in `## Feedback Loop` before touching a conditional or forbidden path.
   - Include reason, impact, and rollback strategy.
 
 ## Feedback Loop
 
 - [x] `review` — addendum claims were checked against `SPEC_EVOL_FILTRAGE_VIVIER_v2.md`: the two modes, shadow projection, atomic cutover, replay gap, and 3.x/v2.x numbering gap are accurately represented.
 - [x] `policy` — PR #406 audit at `88d189be61da04b227c94fd602d20f53046eb5cb` identified this missing branch plan and a French PR title; this plan is the first correction and the title is handled in Lot 2.
-- [x] `BRGRAPHIFY34-EX1` — Reason: make the Filter A preservation gate a canonical Graphify 3.4 merge gate; impact: add a normative reference only in `docs/spec/SPEC_EVOL_FILTRAGE_VIVIER_v2.md`; rollback: remove that reference while retaining the consensus addendum.
+- [x] `BRENGRAM34-EX1` — Reason: make the Filter A preservation gate a canonical Engram 3.4 merge gate; impact: add a normative reference only in `docs/spec/SPEC_EVOL_FILTRAGE_VIVIER_v2.md`; rollback: remove that reference while retaining the consensus addendum.
 
 ## Orchestration Mode (AI-selected)
 
@@ -54,7 +54,7 @@ Record the Graphify 3.4 release gate that preserves the legacy Filter A (`z|m|p`
 
 - [x] **Lot 0 — Baseline & constraints**
   - [x] Read `rules/MASTER.md`, `rules/workflow.md`, Harness planning/review guidance, and GitHub PR guidance.
-  - [x] Confirm isolated worktree `tmp/graphify34-pr`, branch `docs/graphify-34-preserve-filter-a`, and clean status at `88d189be61da04b227c94fd602d20f53046eb5cb`.
+  - [x] Confirm isolated worktree `tmp/engram34-pr`, branch `docs/engram-34-preserve-filter-a`, and clean status at `88d189be61da04b227c94fd602d20f53046eb5cb`.
   - [x] Define the supplied isolated branch-stack mapping; no Make target is required for the documentation-only diff.
   - [x] Confirm the sole product-document path and default forbidden/conditional boundaries.
 
@@ -66,11 +66,11 @@ Record the Graphify 3.4 release gate that preserves the legacy Filter A (`z|m|p`
   - [x] Confirm PR #406 originally changed only the consensus addendum (+67/-0) and has no comments, reviews, or review threads.
   - [x] Confirm CI run `30005229974` and Branch policy run `30005229866` succeeded on `88d189be61da04b227c94fd602d20f53046eb5cb`.
   - [x] Add this branch plan to satisfy the mandatory scoped-plan policy.
-  - [x] Declare `BRGRAPHIFY34-EX1` before adding the canonical normative reference to the Filter A addendum.
-  - [x] Link the canonical Graphify 3.4 section to the addendum and prohibit cutover until its Filter A gate is green.
+  - [x] Declare `BRENGRAM34-EX1` before adding the canonical normative reference to the Filter A addendum.
+  - [x] Link the canonical Engram 3.4 section to the addendum and prohibit cutover until its Filter A gate is green.
   - [x] Commit and push this plan through the existing branch as `4bddac0702d4b52fb970569eec347bad52bdefd2`.
-  - [x] Retitle PR #406 in English: `docs(graphify): make legacy A preservation blocking in 3.4`.
-  - [x] Bound the Graphify invariant to the unfiltered legacy presentation and explicitly allow the post-projection design-system temporal lens in both A and B.
+  - [x] Retitle PR #406 in English: `docs(engram): make legacy A preservation blocking in 3.4`.
+  - [x] Bound the Engram invariant to the unfiltered legacy presentation and explicitly allow the post-projection design-system temporal lens in both A and B.
   - [ ] Recheck the new-SHA CI, branch-policy result, and required approval before merge.
 
 - [ ] **Lot 3 — Merge & close**

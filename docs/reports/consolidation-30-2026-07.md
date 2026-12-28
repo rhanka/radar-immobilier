@@ -4,7 +4,7 @@ Le **focus** du produit est l'ensemble des villes qui portent les **signaux
 prioritaires** : l'intersection **multifamilial 4+ ∩ zonage ∩ étape précoce**
 (z∩m∩p) — l'axe de reporting « **30 villes / 33 signaux précoces** ». L'ensemble
 est data-driven : sa taille suit la donnée (~30 villes) et bouge avec les
-re-scrapes / re-graphify.
+re-scrapes / re-engram.
 
 Ce rapport vérifie, **ville par ville**, que ce périmètre dispose à la fois de
 ses **procès-verbaux archivés** (preuve PDF) et de ses **signaux projetés**.

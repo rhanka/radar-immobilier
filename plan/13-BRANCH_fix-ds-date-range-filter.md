@@ -21,7 +21,7 @@ Finish the date-range filter migration to native design-system controls without 
   - `docker-compose*.yml`
   - `rules/**`
   - `docs/reports/consensus/**`
-  - `api/**`, `packages/**`, `.graphify/**`
+  - `api/**`, `packages/**`, `.engram/**`
 - **Conditional Paths**: none.
 
 ## Feedback Loop

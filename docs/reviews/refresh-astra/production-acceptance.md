@@ -9,7 +9,7 @@ deployment receipt: i-cond reviews and commits; the release lane deploys only wh
 Primary: `openai / gpt-6-astra / medium` through `CodexRuntimeClient`. Fallback and verification:
 `gemini / gemini-3.8-flash / low` through Cloud Code. `@sentropic/llm-mesh-refresh` stays pinned
 to 0.19.2; Codex omits `max_output_tokens`, with a boundary test for that behavior. Gemini
-retains the 32768-token cap. `REFRESH_MAXIMUM_ATTEMPTS=1` prevents hidden Graphify route retries.
+retains the 32768-token cap. `REFRESH_MAXIMUM_ATTEMPTS=1` prevents hidden Engram route retries.
 
 `REFRESH_TIMEOUT_MS=900000` is a separate deadline per extraction or verification attempt.
 The Job deadline remains 2100 seconds: it does not cover four worst-case attempt windows.

@@ -250,7 +250,7 @@ littéraux (D5).
 **Allowed** : `api/src/services/graph/vivier-v2.ts`, `api/src/services/graph/vivier-v2.test.ts`,
 `plan/BPLEXOCC-BRANCH_*`.
 **Forbidden** : `api/src/services/graph/graph-store.ts`,
-`api/src/services/graph/graphify-34-*.ts`, `api/src/storage/s3-object-store.ts`
+`api/src/services/graph/engram-34-*.ts`, `api/src/storage/s3-object-store.ts`
 (autre agent), `packages/**`, `ui/**`, `Makefile`, `docker-compose*.yml`,
 `rules/**`, `.track/**`, `.github/**`.
 

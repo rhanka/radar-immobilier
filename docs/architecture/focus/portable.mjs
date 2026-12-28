@@ -40,7 +40,7 @@ const evidence = {
     joinEvidence: 'preceding report is located at historical revision 72b966664523801ea00cfcb704e0285ee765c136 without claiming main ancestry', externalInvoiceIdentityVerified: true,
     tokenCaptureCutoff: tokenAudit.generatedAt, september13TokensAfterCutoffIncluded: true },
   transitionState: {
-    refresh: { graphify: '0.18.0', llmMesh: '0.19.1', cronUtc: '05:17', preproduction: 'accepted',
+    refresh: { engram: '0.18.0', llmMesh: '0.19.1', cronUtc: '05:17', preproduction: 'accepted',
       production: 'dormant-pending-PR-682-promotion', selectedProductionModel: null },
     hosting: { july: 'Scaleway-only before OVH decision', august10: 'approximately 90 percent migrated to OVH with MinIO retained',
       september13: 'OVH preproduction and production without MinIO' },

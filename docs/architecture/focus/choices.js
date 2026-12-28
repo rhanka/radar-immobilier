@@ -4,7 +4,7 @@ export const fixedInstructions = {
   retainScwTemUntilValidatedReplacement: true,
   transitionEvidence: {
     asOfDate: '2026-09-13',
-    t1: { graphify: '0.18.0', acceptanceModelTrial: 'Luna high', preproduction: 'accepted',
+    t1: { engram: '0.18.0', acceptanceModelTrial: 'Luna high', preproduction: 'accepted',
       production: 'dormant-pending-promotion', selectedProductionModel: null },
     t2: {
       decision: 'MIGRATE+RETAIN', rawParity: true, rawOvhRebind: true,
@@ -56,7 +56,7 @@ export const questions = [
     question: 'Le périmètre futur d’automatisation doit-il rester limité à Immo ou inclure les extractions Geo assistées ?',
     context: 'Cette question ne rouvre pas la propriété ratifiée du pipeline PV Immo.',
     options: [
-      { key: 'IMMO_ONLY', title: 'Automatisation Immo seulement', detail: 'Le worker couvre Graphify/grounding Immo; Geo garde ses traitements séparés.' },
+      { key: 'IMMO_ONLY', title: 'Automatisation Immo seulement', detail: 'Le worker couvre Engram/grounding Immo; Geo garde ses traitements séparés.' },
       { key: 'IMMO_AND_GEO', title: 'Étendre aux extractions Geo', detail: 'Concevoir un périmètre coordonné pour règlements et grilles, sans transférer la propriété du pipeline PV.' },
       { key: 'DEFER', title: 'Différer', detail: 'Attendre les preuves T1/T2 avant de définir cette extension.' },
     ] },

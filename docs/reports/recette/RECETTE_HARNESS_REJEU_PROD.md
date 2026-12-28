@@ -45,10 +45,10 @@ baseline figée. Sinon le pipeline est faux — arrêt.
 
 ### Dérive SCW ≠ prod PG (piège documenté)
 
-Les projections graphify vivent aussi sur **SCW** (`graph/<slug>/latest.json`,
+Les projections engram vivent aussi sur **SCW** (`graph/<slug>/latest.json`,
 1007 graphes). Un rejeu sur **SCW live** donne **7 205 / 723 / 6 764 / 719**
 (−16 nœuds, −1 ville). Deux causes :
-- SCW est **en avance** sur la dernière ingestion prod PG (graphify écrit en continu).
+- SCW est **en avance** sur la dernière ingestion prod PG (engram écrit en continu).
 - **`graph_nodes.id` est PK GLOBALE** : un id partagé entre plusieurs slugs
   (cas Hemmingford ×3, Notre-Dame ×2) compte **1×** en PG, mais 1×/slug en SCW.
 

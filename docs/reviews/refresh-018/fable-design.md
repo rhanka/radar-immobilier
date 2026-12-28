@@ -55,16 +55,16 @@ ephemeral run directory. `buildProfileChunkPrompt` needs only
 parallel, the conductor may escalate a producer 0.18.x export of
 `runConfiguredDataprep` as a contract gap; that escalation must not block C06.
 
-### F2 — MEDIUM: "Lock Graphify's mesh resolution to the same 0.19.0 contract" has no npm mechanism; three mesh copies will coexist and must be interop-probed at runtime
+### F2 — MEDIUM: "Lock Engram's mesh resolution to the same 0.19.0 contract" has no npm mechanism; three mesh copies will coexist and must be interop-probed at runtime
 
 After C01 the installed tree necessarily contains three `@sentropic/llm-mesh`
 copies: root `0.1.2` (chat), the alias folder `@sentropic/llm-mesh-refresh`
-(0.19.0), and a copy nested under `@sentropic/graphify` (its own `^0.19.0`
+(0.19.0), and a copy nested under `@sentropic/engram` (its own `^0.19.0`
 dependency — root 0.1.2 prevents hoisting, and `dist/llm-mesh.js` imports
 `@sentropic/llm-mesh` at runtime, resolving the nested copy). No `overrides`
 configuration can make the alias and the nested copy a single module instance.
 Consumer-built objects (adapters, planner, routingSubject) will therefore cross
-an instance boundary into graphify's mesh. Mitigating evidence: every crossing
+an instance boundary into engram's mesh. Mitigating evidence: every crossing
 contract I inspected is a structural interface, and abort/failure classification
 is shape-based, not `instanceof` (verified above) — so this is expected to work,
 but the spec's "lock … resolution" wording implies a guarantee npm cannot give,
@@ -73,7 +73,7 @@ and acceptance level 1 currently checks only declaration/type compatibility.
 **Smallest fix:** reword decision 2 from "lock resolution" to "verify
 cross-instance interop", and extend the C03 transport-mock test plus the
 acceptance-1 installed-image smoke with one runtime probe that drives an
-alias-built adapter and planner through `createGraphifyMesh` →
+alias-built adapter and planner through `createEngramMesh` →
 `generateValidated`, covering the abort path and one classified route failure.
 No dependency-graph change.
 
@@ -90,7 +90,7 @@ burns real provider budget at acceptance level 3 with no code error.
 
 **Smallest fix:** add to the C01 gate (before any provider call, in the clean
 Docker install): assert the installed
-`node_modules/@sentropic/graphify/dist/llm-mesh.js` contains the
+`node_modules/@sentropic/engram/dist/llm-mesh.js` contains the
 `Schema: ${input.schema}` user-message forwarding (a grep-level check), failing
 the install gate loudly if absent and escalating a producer republish.
 
@@ -100,7 +100,7 @@ the install gate loudly if absent and escalating a producer republish.
 its internal completeness-regression abort — it returns `{aborted: true,
 reason}` so sibling cities continue. C12's "explicit selected-city failure
 propagation" and decision 5's "including abort checks" are satisfiable only if
-the `applyGraphify34Snapshots` project-callback wrapper (a) checks the run's
+the `applyEngram34Snapshots` project-callback wrapper (a) checks the run's
 AbortSignal before and after the upsert and (b) maps `{aborted: true}` to a
 selected-city failure (nonzero exit per decision 6). One sentence in C12's
 deliverable making both explicit prevents a silent exit-zero on a refused city.

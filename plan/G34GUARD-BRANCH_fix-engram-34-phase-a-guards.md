@@ -1,4 +1,4 @@
-# Feature: Graphify 3.4 Phase A safety guards
+# Feature: Engram 3.4 Phase A safety guards
 
 ## Objective
 
@@ -15,15 +15,15 @@ application, while retaining the existing dry-run default.
 ## Branch Scope Boundaries (MANDATORY)
 
 - **Allowed Paths (implementation scope)**:
-  - `api/src/services/graph/graphify-34-enrichment.ts`
-  - `api/src/services/graph/graphify-34-enrichment.test.ts`
-  - `api/src/services/graph/graphify-34-enrichment.integration.test.ts`
-  - `api/src/services/graph/graphify-34-snapshot.ts`
-  - `api/src/services/graph/graphify-34-snapshot.test.ts`
+  - `api/src/services/graph/engram-34-enrichment.ts`
+  - `api/src/services/graph/engram-34-enrichment.test.ts`
+  - `api/src/services/graph/engram-34-enrichment.integration.test.ts`
+  - `api/src/services/graph/engram-34-snapshot.ts`
+  - `api/src/services/graph/engram-34-snapshot.test.ts`
   - `api/src/services/graph/graph-store.ts`
   - `api/src/services/graph/graph-store.test.ts`
-  - `api/src/scripts/graphify-34-enrich.ts`
-  - `plan/G34GUARD-BRANCH_fix-graphify-34-phase-a-guards.md`
+  - `api/src/scripts/engram-34-enrich.ts`
+  - `plan/G34GUARD-BRANCH_fix-engram-34-phase-a-guards.md`
   - **G34GUARD-EX1** (review round 2 — the guard must be carried by the write
     path, not by one caller; see Lot 4):
     - `api/src/services/graph/canonical-graph-writer.ts` (new)
@@ -32,7 +32,7 @@ application, while retaining the existing dry-run default.
     - `api/src/storage/object-store.ts`, `api/src/storage/s3-object-store.ts`,
       `api/src/storage/s3-object-store.test.ts` (new)
     - `api/src/scripts/filet-auto-link-pv.ts` (second writer of the same key)
-    - `tools/graphify-v23/gate.sh`, `tools/grounding/publish-citation-grounding.sh`
+    - `tools/engram-v23/gate.sh`, `tools/grounding/publish-citation-grounding.sh`
       (fail-closed backup probe only)
 - **Forbidden Paths (must not change in this branch)**:
   - `Makefile`
@@ -53,7 +53,7 @@ application, while retaining the existing dry-run default.
 ## Plan / Todo (lot-based)
 
 - [x] **Lot 0 — Baseline & constraints**
-  - [x] Created `fix/graphify-34-phase-a-guards` from `origin/main` in the existing worktree.
+  - [x] Created `fix/engram-34-phase-a-guards` from `origin/main` in the existing worktree.
   - [x] Read the project rules, workflow, test rules, and Phase A writer/configuration.
   - [x] Confirmed that no S3 or production operation will be run.
 
@@ -78,7 +78,7 @@ application, while retaining the existing dry-run default.
         ETag and sends a conditional PUT. A guard held by one caller protected
         nothing: `filet-auto-link-pv` wrote the same key with no archive at all.
   - [x] `filet-auto-link-pv` routed through the guarded writer.
-  - [x] **Declared limit**: the shell publishers (`tools/graphify-v23/gate.sh`,
+  - [x] **Declared limit**: the shell publishers (`tools/engram-v23/gate.sh`,
         `tools/grounding/publish-citation-grounding.sh`) use `s5cmd` and are NOT
         covered by the guard. Only their fail-open backup probe was fixed
         (`s5cmd ls` returns non-zero for "absent" AND for a network/authorization
@@ -162,5 +162,5 @@ application, while retaining the existing dry-run default.
         restoration path, the two self-referencing resume commands,
         `putCanonicalGraph()` public without archive, no `If-Match` preflight on
         Scaleway, `archiveDigest` over-promising, streaming → batch, unbounded
-        archive cost, `graphify-34-snapshot.test.ts:42`'s name exceeding its
+        archive cost, `engram-34-snapshot.test.ts:42`'s name exceeding its
         assertions.

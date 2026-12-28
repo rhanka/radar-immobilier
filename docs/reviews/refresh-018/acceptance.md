@@ -1,10 +1,10 @@
-# Graphify 0.18 preproduction acceptance — 2026-09-13
+# Engram 0.18 preproduction acceptance — 2026-09-13
 
 ## Exact release
 
 - Branch commit: `45659f33780ab0302e3008f379428419d6ff5c16`.
 - Image: `ghcr.io/rhanka/radar-api@sha256:d4a46b5615a7510fd5bf3384f65dea8b881cb75ae3226a3dc3751a7f9271119e`.
-- Package: `@sentropic/graphify@0.18.0`.
+- Package: `@sentropic/engram@0.18.0`.
 - Runtime route: enrolled Codex account through llm-mesh, provider `openai`, model `gpt-5.6-luna`, effort `high`; no per-token API key.
 
 ## Automated gates

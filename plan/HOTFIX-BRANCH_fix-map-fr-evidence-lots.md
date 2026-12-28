@@ -47,7 +47,7 @@ Fix the production regression observed on the Signaux map: French labels must be
   - [x] Preserve right-panel description/citation/PDF card behavior.
 
 - [x] **Lot 2 — Evidence reference parsing**
-  - [x] Accept graphify refs stored as `file`, `ref`, `sourceUrl`, `citation`, `quote`, or top-level evidence props, not only `docSha`.
+  - [x] Accept engram refs stored as `file`, `ref`, `sourceUrl`, `citation`, `quote`, or top-level evidence props, not only `docSha`.
   - [x] Update focused unit tests.
 
 - [x] **Lot 3 — Live geo collections**

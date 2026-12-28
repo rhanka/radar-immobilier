@@ -25,7 +25,7 @@ or cluster storage classes. Production access was not inferred from these reads.
 | `radar-refresh-projection` | Unsuspended; `30 4 * * *`; last successful time `2026-09-11T04:30:13Z`; API image `8e18f01` |
 | `radar-consistency-snapshot` | Suspended; `45 4 * * *`; no last-success value; API tag `latest` |
 
-These are the existing workloads, not the new Graphify 0.18 implementation.
+These are the existing workloads, not the new Engram 0.18 implementation.
 Their success timestamps do not establish fresh typed-Signal/PDF delivery.
 
 ## Accepted non-blocking limitation
@@ -33,7 +33,7 @@ Their success timestamps do not establish fresh typed-Signal/PDF delivery.
 The installed refresh mesh remains 0.19.0. If its provider stream terminates abruptly, the refresh
 fails closed with no accepted extraction or publication; the next bounded invocation or scheduled
 cycle resumes from hash-checked durable state. In-process retry normalization, mesh 0.19.1 and a
-Graphify patch are explicitly outside T1 and are not preproduction activation gates. Graphify stays
+Engram patch are explicitly outside T1 and are not preproduction activation gates. Engram stays
 at 0.18.0. The retained incident evidence is in `upstream-llm-mesh-blocker.md`.
 
 ## Still required before activation

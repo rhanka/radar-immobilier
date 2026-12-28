@@ -1,4 +1,4 @@
-# Graphify 3.4 delta enrichment checkpoint
+# Engram 3.4 delta enrichment checkpoint
 
 ## Decision and compatibility mapping
 
@@ -42,7 +42,7 @@ For `Signal` and `DesignationEvent` nodes it:
 - leaves `effet_densifiant` absent when missing (equivalent to `"inconnu"` via
   the Vivier default) and does not write a placeholder, because a present
   placeholder would block the guarded Geo writer
-  (`api/src/services/graph/graphify-34-enrichment.ts:79-81`); it does not
+  (`api/src/services/graph/engram-34-enrichment.ts:79-81`); it does not
   calculate a density delta and does not overwrite a Geo-provided value;
 - fills missing `etape` with the existing deterministic `deriveEtape`;
 - persists `instrument` through the exact shared `instrumentFromSignal`
@@ -72,8 +72,8 @@ or Postgres writes. It writes `graph/<city>/latest.json` and
 Phase B is deliberately not started. The repository evidence confirms the
 remaining design gap:
 
-1. There is no `graphify run` executable in this checkout.
-2. `tools/graphify-v23` transforms an existing baseline into another baseline;
+1. There is no `engram run` executable in this checkout.
+2. `tools/engram-v23` transforms an existing baseline into another baseline;
    it does not provide a cumulative raw-to-current-schema producer.
 3. The `InputSet` replay contract identifies inputs and manifests, but it is not
    the missing raw-to-schema producer.
