@@ -1,0 +1,37 @@
+# CodeQL weekly scan — javascript-typescript only, build-mode none.
+#
+# Approved by the owner on 2026-12-28: scheduled once a week only,
+# never on push/pull_request. Svelte is extracted as JavaScript/TypeScript
+# by CodeQL, so no separate language is declared.
+name: "CodeQL weekly"
+
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze javascript-typescript
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      security-events: write
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          build-mode: none
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:javascript-typescript"
