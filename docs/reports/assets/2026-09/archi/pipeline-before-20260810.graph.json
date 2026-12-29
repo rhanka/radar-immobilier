@@ -4,7 +4,7 @@
   "title": "Série B · pipeline AVANT",
   "pair": "B",
   "date": "2026-08-10",
-  "sceneHash": "11da8420eb070a55d8c3598b970f24a5d807c8f4a61024299ef42d50ed4dffd6",
+  "sceneHash": "63759e26d1bb82c8f0907ae1940d54767f3934b278585a510ac13c04a4456ef0",
   "source": {
     "file": "docs/architecture.md",
     "block": "### `pipeline-before-20260810`",

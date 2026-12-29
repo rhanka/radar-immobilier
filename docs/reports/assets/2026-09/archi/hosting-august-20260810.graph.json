@@ -4,7 +4,7 @@
   "title": "Série A · hébergement AU 10 AOÛT",
   "pair": "A",
   "date": "2026-08-10",
-  "sceneHash": "cab0c5ed3bbd90531f28735880e3cef399fb31294a7d8bb244b2077b6ab406d4",
+  "sceneHash": "df488d0e4cc38fe3ae56783a91b41503075d0bdda8740d85ff77f7a6b58f6434",
   "source": {
     "file": "docs/architecture.md",
     "block": "### `hosting-august-20260810`",
@@ -1088,7 +1088,7 @@
       "labelPosition": null
     },
     {
-      "id": "A_WS__A_GRAPH_S3__ccdcfe6ec99d",
+      "id": "A_WS__A_GRAPH_S3__84c510ecef88",
       "source": "A_WS",
       "target": "A_GRAPH_S3",
       "label": "étape 3 · Engram local",
