@@ -4,7 +4,7 @@
   "title": "Série B · pipeline APRÈS",
   "pair": "B",
   "date": "2026-09-13",
-  "sceneHash": "9be9460fd6030f306148c2eb392aa56cd26021dc83047f94ed9d859b4fbdd2a7",
+  "sceneHash": "9b54796549200140d9e988c610aa27861d9109818d6bfebb39714316adafe023",
   "source": {
     "file": "docs/architecture.md",
     "block": "### `pipeline-after-20260913`",
@@ -361,37 +361,6 @@
       "store": false
     },
     {
-      "id": "B_GRAPH",
-      "label": "Graphe canonique publié",
-      "parentId": null,
-      "kind": "store",
-      "repo": [
-        "radar-immobilier"
-      ],
-      "evidenceClass": "observed",
-      "runtimeState": "active",
-      "mermaidLine": 25,
-      "size": {
-        "width": 460,
-        "height": 200
-      },
-      "position": {
-        "x": 4448,
-        "y": 650
-      },
-      "absolutePosition": {
-        "x": 4448,
-        "y": 650
-      },
-      "card": "A",
-      "icon": "graph",
-      "code": "GRAPH",
-      "role": "Artefact · graphe",
-      "name": "Graphe canonique",
-      "detail": "publié après contrôle",
-      "store": true
-    },
-    {
       "id": "B_ENGRAM",
       "label": "Étape 3 · Engram 0.18.0",
       "parentId": "B_PREPROD",
@@ -421,6 +390,37 @@
       "name": "Engram 0.18.0",
       "detail": "bibliothèque in-process",
       "store": false
+    },
+    {
+      "id": "B_GRAPH",
+      "label": "Graphe canonique publié",
+      "parentId": null,
+      "kind": "store",
+      "repo": [
+        "radar-immobilier"
+      ],
+      "evidenceClass": "observed",
+      "runtimeState": "active",
+      "mermaidLine": 25,
+      "size": {
+        "width": 460,
+        "height": 200
+      },
+      "position": {
+        "x": 4448,
+        "y": 650
+      },
+      "absolutePosition": {
+        "x": 4448,
+        "y": 650
+      },
+      "card": "A",
+      "icon": "graph",
+      "code": "GRAPH",
+      "role": "Artefact · graphe",
+      "name": "Graphe canonique",
+      "detail": "publié après contrôle",
+      "store": true
     },
     {
       "id": "B_KEYRING",
@@ -908,18 +908,6 @@
       "labelPosition": null
     },
     {
-      "id": "B_GRAPH__B_PROJECT__e3b0c44298fc",
-      "source": "B_GRAPH",
-      "target": "B_PROJECT",
-      "label": "",
-      "dashed": false,
-      "bidirectional": false,
-      "evidenceClass": "observed",
-      "runtimeState": "active",
-      "mermaidLine": 42,
-      "labelPosition": null
-    },
-    {
       "id": "B_ENGRAM__B_MESH__e3b0c44298fc",
       "source": "B_ENGRAM",
       "target": "B_MESH",
@@ -929,6 +917,18 @@
       "evidenceClass": "observed",
       "runtimeState": "active",
       "mermaidLine": 37,
+      "labelPosition": null
+    },
+    {
+      "id": "B_GRAPH__B_PROJECT__e3b0c44298fc",
+      "source": "B_GRAPH",
+      "target": "B_PROJECT",
+      "label": "",
+      "dashed": false,
+      "bidirectional": false,
+      "evidenceClass": "observed",
+      "runtimeState": "active",
+      "mermaidLine": 42,
       "labelPosition": null
     },
     {

@@ -4,7 +4,7 @@
   "title": "Série A · hébergement JUILLET",
   "pair": "A",
   "date": "2026-07",
-  "sceneHash": "107d9cb7d741e54901aa14aa0aa4042b6cb069b4beae16e1ab8e1d4654a552e9",
+  "sceneHash": "f4ceded6ecc359408d6ddfbc28ca4a67d5e57de2851d2147a2f09a86de44d258",
   "source": {
     "file": "docs/architecture.md",
     "block": "### `hosting-july-2026`",
@@ -1088,7 +1088,7 @@
       "labelPosition": null
     },
     {
-      "id": "A_WS__A_GRAPH_S3__ccdcfe6ec99d",
+      "id": "A_WS__A_GRAPH_S3__84c510ecef88",
       "source": "A_WS",
       "target": "A_GRAPH_S3",
       "label": "étape 3 · Engram local",
