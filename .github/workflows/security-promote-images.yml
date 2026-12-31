@@ -14,6 +14,16 @@ name: Security promote images
 # Merging this file on main deploys nothing: the sole trigger is
 # workflow_dispatch (no push, no tag, no schedule).
 #
+# Production dispatch ref: the lightweight tag `vsec-20261231`, placed on
+# the main commit containing this file. The name is deliberately outside
+# the `v[0-9]*` pattern so it never triggers build-push-images.yml (its
+# promote-prod job fires on every `v*` tag when PROMOTE_PROD_ENABLED=true);
+# the production Environment authorizes only `v*` tags.
+#
+# Rollback note: radar-immo-mcp shares API_IMAGE; the previous refs printed
+# in the summary must have mcp == api for an exact rollback (verified on
+# prod and preprod on 2026-12-30).
+#
 # Frozen launch values (approved launches, owner YES 2026-12-30):
 #   Forward — preprod trial, then production Thu 2026-12-31 11:30:
 #     api_image=ghcr.io/rhanka/radar-api@sha256:cf15d6832316428a7deb74d6a6b231e23b1b5ecb9e0c7a1632a50eeb812745ed
@@ -125,6 +135,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Same guard as rollback.yml: a tag dispatch must sit on main
+      # history. The script takes no args and needs only GITHUB_REF /
+      # GITHUB_SHA, which Actions sets; it runs right after checkout,
+      # before any secret is read or lock acquired.
+      - name: Refuse a tag outside main history
+        if: github.ref_type == 'tag'
+        run: bash deploy/ci/require-main-ancestry.sh
+
       - name: Install kubectl
         uses: azure/setup-kubectl@v4
         with:
@@ -179,7 +197,11 @@ jobs:
           echo "pre-flight OK — ${expected} / namespace ${NAMESPACE}"
 
       # Rollback proof: record the images currently served BEFORE promoting,
-      # so a rollback is a re-dispatch with exactly these references.
+      # so a rollback is a re-dispatch with exactly these references. The
+      # pre-flight already proved all three Deployments exist (fail-closed
+      # there if radar-immo-mcp is absent), so every read below — MCP
+      # included — is unconditional; a transient API error must never be
+      # swallowed here as a silently-skipped Deployment.
       - name: Record current images (rollback proof)
         id: previous
         env:
@@ -191,11 +213,9 @@ jobs:
           }
           prev_api="$(image_of radar-api api)"
           prev_ui="$(image_of radar-ui ui)"
-          if kubectl -n "$NAMESPACE" get deploy radar-immo-mcp >/dev/null 2>&1; then
-            prev_mcp="$(image_of radar-immo-mcp mcp)"
-          else
-            prev_mcp="<absent>"
-          fi
+          # Unconditional (see above): pre-flight guarantees the
+          # radar-immo-mcp Deployment exists, fail-closed if absent.
+          prev_mcp="$(image_of radar-immo-mcp mcp)"
           prev_api="${prev_api:-<none>}"; prev_ui="${prev_ui:-<none>}"; prev_mcp="${prev_mcp:-<none>}"
           echo "api_image=${prev_api}" >> "$GITHUB_OUTPUT"
           echo "ui_image=${prev_ui}" >> "$GITHUB_OUTPUT"
@@ -214,6 +234,13 @@ jobs:
       # Record a GitHub Deployment only AFTER the pre-flight passes, so a
       # wrong-cluster refusal never leaves a phantom deployment. Status is
       # set at the end of the job (success/failure steps below).
+      # Two rules: (1) pass the SHORT ref name, never the raw SHA — the
+      # production Environment authorizes only `v*` tags, so a SHA would be
+      # refused (HTTP 422) BEFORE the change lock below is acquired;
+      # (2) this manual record must NEVER block the promotion — any error
+      # degrades to id='' (warning only, same as the 202 path below),
+      # because the job-level `environment:` above already creates a
+      # deployment record. The status steps below guard on id != ''.
       - name: Create GitHub deployment
         id: deployment
         uses: actions/github-script@v7
@@ -223,25 +250,35 @@ jobs:
         with:
           script: |
             const environment = process.env.TARGET_ENVIRONMENT;
-            const dep = await github.rest.repos.createDeployment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              ref: context.sha,
-              environment,
-              required_contexts: [],
-              auto_merge: false,
-              transient_environment: environment !== 'production',
-              production_environment: environment === 'production',
-              description: `security-promote-images -> ${process.env.NAMESPACE}`,
-            });
-            // A 202 response carries a message, not a deployment object —
-            // degrade gracefully so the promote is never blocked by the
-            // notification bookkeeping.
-            if (!dep.data || dep.data.id === undefined) {
-              core.warning(`createDeployment returned no id: ${dep.data && dep.data.message ? dep.data.message : 'unknown'}`);
+            try {
+              // Short ref name: strip the refs/heads/ or refs/tags/ prefix.
+              const shortRef = (context.ref || '').replace(/^refs\/(?:heads|tags)\//, '');
+              const dep = await github.rest.repos.createDeployment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                ref: shortRef,
+                environment,
+                required_contexts: [],
+                auto_merge: false,
+                transient_environment: environment !== 'production',
+                production_environment: environment === 'production',
+                description: `security-promote-images -> ${process.env.NAMESPACE}`,
+              });
+              // A 202 response carries a message, not a deployment object —
+              // degrade gracefully so the promote is never blocked by the
+              // notification bookkeeping.
+              if (!dep.data || dep.data.id === undefined) {
+                core.warning(`createDeployment returned no id: ${dep.data && dep.data.message ? dep.data.message : 'unknown'}`);
+                core.setOutput('id', '');
+              } else {
+                core.setOutput('id', String(dep.data.id));
+              }
+            } catch (error) {
+              // Manual recording must NEVER block the promotion: warn and
+              // degrade to id='' like the 202 path above; the job-level
+              // environment already created a deployment record.
+              core.warning(`createDeployment failed (degrading gracefully): ${error.message}`);
               core.setOutput('id', '');
-            } else {
-              core.setOutput('id', String(dep.data.id));
             }
 
       # Namespace change lock (local composite action). Verified interface:
@@ -272,13 +309,11 @@ jobs:
           kubectl -n "$NAMESPACE" set image deploy/radar-api api="$API_IMAGE"
           kubectl -n "$NAMESPACE" set image deploy/radar-ui ui="$UI_IMAGE"
           # radar-immo-mcp runs the SAME radar-api image (container mcp).
-          # Guarded: if the Deployment is absent, skip cleanly rather than
-          # fail the api/ui promote.
-          if kubectl -n "$NAMESPACE" get deploy radar-immo-mcp >/dev/null 2>&1; then
-            kubectl -n "$NAMESPACE" set image deploy/radar-immo-mcp mcp="$API_IMAGE"
-          else
-            echo "radar-immo-mcp Deployment absent — skipping mcp set-image"
-          fi
+          # Unconditional: the pre-flight already requires the Deployment
+          # (fail-closed there if absent), so no existence guard here — a
+          # transient API error must never leave MCP silently on the old
+          # image while api/ui are promoted.
+          kubectl -n "$NAMESPACE" set image deploy/radar-immo-mcp mcp="$API_IMAGE"
 
       - name: Wait for rollouts
         env:
@@ -287,14 +322,12 @@ jobs:
           set -euo pipefail
           kubectl -n "$NAMESPACE" rollout status deploy/radar-api --timeout=180s
           kubectl -n "$NAMESPACE" rollout status deploy/radar-ui --timeout=180s
-          # radar-immo-mcp is FATAL here if it exists — assumed divergence
-          # from the legacy deploy job, where it was only a warning: this
-          # promote must prove the corrected image also serves MCP.
-          if kubectl -n "$NAMESPACE" get deploy radar-immo-mcp >/dev/null 2>&1; then
-            kubectl -n "$NAMESPACE" rollout status deploy/radar-immo-mcp --timeout=120s
-          else
-            echo "radar-immo-mcp Deployment absent — skipping mcp rollout wait"
-          fi
+          # radar-immo-mcp is FATAL here — assumed divergence from the
+          # legacy deploy job, where it was only a warning: this promote
+          # must prove the corrected image also serves MCP. Unconditional,
+          # like the set-image above: the pre-flight already proved the
+          # Deployment exists (fail-closed there if absent).
+          kubectl -n "$NAMESPACE" rollout status deploy/radar-immo-mcp --timeout=180s
 
       # Post-deploy proof (TLS serial, copied-adapted from the deploy jobs):
       # the public endpoint must be served by the same cluster/LB this run
