@@ -11,8 +11,12 @@ name: Security promote images
 # Contract: IMAGES ONLY. This workflow never applies a manifest and never
 # runs a declared-bindings script either (outside the images contract). The
 # only cluster mutations are image updates on the three Deployments.
-# Merging this file on main deploys nothing: the sole trigger is
-# workflow_dispatch (no push, no tag, no schedule).
+# This workflow itself deploys nothing on merge (workflow_dispatch only),
+# BUT merging on main triggers build-push-images.yml (push to main, no
+# paths filter, PREPROD_CD_ENABLED=true), which rebuilds main and
+# redeploys PREPRODUCTION: wait for that run to finish and re-read the
+# images served in preproduction before the preprod trial. No production
+# impact (legacy deploy disarmed, promote-prod fires on v* tags only).
 #
 # Production dispatch ref: the lightweight tag `vsec-20261231`, placed on
 # the main commit containing this file. The name is deliberately outside
@@ -35,11 +39,12 @@ name: Security promote images
 #     ui_image=ghcr.io/rhanka/radar-ui@sha256:81b8027b4f6d63a81f3f38d3d143edb34057627aa31da3c4f5c06f2cfb429671
 #     api_sha=f6e8f4a2322c21977e4ae47af2813a58bafa6bbf
 #     ui_sha=f6e8f4a
-#   Preprod trial rollback:
-#     api_image=ghcr.io/rhanka/radar-api:3a839c1
-#     ui_image=ghcr.io/rhanka/radar-ui:3a839c1
-#     api_sha=3a839c1d04b87eeca24170aadff4a6a524551f0f
-#     ui_sha=3a839c1
+#   Preprod trial rollback (procedure — no frozen values, they go stale
+#   at the merge redeploy): after the merge, preprod serves the merge sha
+#   (build-push-images.yml rebuilt main and redeployed preprod). Re-read
+#   the served deployment images and shas (/health, /build.json) and use
+#   THOSE refs/shas for the return dispatch of the trial; the forward
+#   trial's own summary prints the previous refs it recorded.
 #
 # Dispatch inputs are always passed to steps via env:, never interpolated
 # inside a run block (shell injection; hardened precedent on main).
@@ -65,11 +70,11 @@ on:
           - preprod
           - production
       api_image:
-        description: 'Complete api image ref: ghcr.io/rhanka/radar-api@sha256:<64 lowercase hex> or ghcr.io/rhanka/radar-api:<tag>'
+        description: 'Complete api image ref: ghcr.io/rhanka/radar-api@sha256:<64 lowercase hex> (production: digest required) or ghcr.io/rhanka/radar-api:<tag> (preprod only)'
         required: true
         type: string
       ui_image:
-        description: 'Complete ui image ref: ghcr.io/rhanka/radar-ui@sha256:<64 lowercase hex> or ghcr.io/rhanka/radar-ui:<tag>'
+        description: 'Complete ui image ref: ghcr.io/rhanka/radar-ui@sha256:<64 lowercase hex> (production: digest required) or ghcr.io/rhanka/radar-ui:<tag> (preprod only)'
         required: true
         type: string
       api_sha:
@@ -99,7 +104,9 @@ jobs:
     steps:
       # Step 1 — validate every input (regexes + pairing) before anything
       # exists in the runner. Failure here means nothing was mutated.
-      # Inputs reach this script only via env: (see file header).
+      # Production requires digest-pinned image refs (@sha256:<64 hex>
+      # only, tags refused); preprod keeps digest-or-tag. Inputs reach
+      # this script only via env: (see file header).
       - name: Validate inputs (fail closed, before any kubectl)
         env:
           NAMESPACE: ${{ inputs.namespace }}
@@ -120,11 +127,18 @@ jobs:
               ;;
             *) fail "environment must be preprod or production (got '${TARGET_ENVIRONMENT}')." ;;
           esac
-          if ! [[ $API_IMAGE =~ ^ghcr\.io/rhanka/radar-api(@sha256:[0-9a-f]{64}|:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})$ ]]; then
-            fail "api_image must be ghcr.io/rhanka/radar-api@sha256:<64 lowercase hex> or ghcr.io/rhanka/radar-api:<tag>."
-          fi
-          if ! [[ $UI_IMAGE =~ ^ghcr\.io/rhanka/radar-ui(@sha256:[0-9a-f]{64}|:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})$ ]]; then
-            fail "ui_image must be ghcr.io/rhanka/radar-ui@sha256:<64 lowercase hex> or ghcr.io/rhanka/radar-ui:<tag>."
+          if [ "$TARGET_ENVIRONMENT" = "production" ]; then
+            # Production: digest-pinned refs only — a tag-named ref can be
+            # re-pointed between dispatch and rollout, so refuse it here.
+            [[ $API_IMAGE =~ ^ghcr\.io/rhanka/radar-api@sha256:[0-9a-f]{64}$ ]] || fail "api_image in production must be ghcr.io/rhanka/radar-api@sha256:<64 lowercase hex> (production requires digest-pinned refs; tag-named refs are refused)."
+            [[ $UI_IMAGE =~ ^ghcr\.io/rhanka/radar-ui@sha256:[0-9a-f]{64}$ ]] || fail "ui_image in production must be ghcr.io/rhanka/radar-ui@sha256:<64 lowercase hex> (production requires digest-pinned refs; tag-named refs are refused)."
+          else
+            if ! [[ $API_IMAGE =~ ^ghcr\.io/rhanka/radar-api(@sha256:[0-9a-f]{64}|:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})$ ]]; then
+              fail "api_image must be ghcr.io/rhanka/radar-api@sha256:<64 lowercase hex> or ghcr.io/rhanka/radar-api:<tag>."
+            fi
+            if ! [[ $UI_IMAGE =~ ^ghcr\.io/rhanka/radar-ui(@sha256:[0-9a-f]{64}|:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})$ ]]; then
+              fail "ui_image must be ghcr.io/rhanka/radar-ui@sha256:<64 lowercase hex> or ghcr.io/rhanka/radar-ui:<tag>."
+            fi
           fi
           [[ $API_SHA =~ ^[0-9a-f]{40}$ ]] || fail "api_sha must be 40 lowercase hex characters (expected GET /health .sha)."
           [[ $UI_SHA =~ ^[0-9a-f]{7,40}$ ]] || fail "ui_sha must be 7-40 lowercase hex characters (expected GET /build.json .sha)."
@@ -217,6 +231,17 @@ jobs:
           # radar-immo-mcp Deployment exists, fail-closed if absent.
           prev_mcp="$(image_of radar-immo-mcp mcp)"
           prev_api="${prev_api:-<none>}"; prev_ui="${prev_ui:-<none>}"; prev_mcp="${prev_mcp:-<none>}"
+          # Production guard: an unreadable current image (empty read, masked
+          # as <none> just above) must abort BEFORE any output/summary records
+          # it as rollback proof — a false rollback proof (a <none> previous
+          # ref) would make an exact rollback impossible, so promotion is
+          # refused in production. Preprod keeps the degraded <none> summary.
+          if [ "$NAMESPACE" = "radar-immobilier" ]; then
+            if [ -z "$prev_api" ] || [ "$prev_api" = "<none>" ] || [ -z "$prev_ui" ] || [ "$prev_ui" = "<none>" ] || [ -z "$prev_mcp" ] || [ "$prev_mcp" = "<none>" ]; then
+              echo "::error title=Record current images — unreadable image in production::could not read a current image in namespace radar-immobilier (radar-api='${prev_api}' radar-ui='${prev_ui}' radar-immo-mcp='${prev_mcp}'). Promotion refused: no valid rollback proof can be recorded with an unreadable image. Nothing was mutated." >&2
+              exit 1
+            fi
+          fi
           echo "api_image=${prev_api}" >> "$GITHUB_OUTPUT"
           echo "ui_image=${prev_ui}" >> "$GITHUB_OUTPUT"
           echo "mcp_image=${prev_mcp}" >> "$GITHUB_OUTPUT"
