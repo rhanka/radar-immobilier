@@ -89,6 +89,11 @@ on:
 jobs:
   promote:
     name: Promote images by digest
+    # Intended dispatch refs only: main (preprod trial) and the lightweight
+    # vsec-* tag (production, Environment policy); fail closed on every
+    # other ref (incl. artifact/**). The require-main-ancestry guard for
+    # tags stays in place below.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Job-level environment from the dispatch input, as specified; the
