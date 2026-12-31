@@ -109,7 +109,7 @@ Stats par ville (calculées sur les données réelles) : voir
 
 ```js
 // carte.html l.444-495 — config EN CLAIR dans la page publique
-FIREBASE_CONFIG = { apiKey: "AIzaSyCXcffXVz4pQzLHGBjheJm...", projectId: "plateforme-quebec", ... }
+FIREBASE_CONFIG = { apiKey: "REDACTED...", projectId: "plateforme-quebec", ... }
 cityDoc = db.collection('plateforme').doc(villeSlug);
 syncSave(field, data)  // localStorage + cityDoc.set({field: data}, {merge: true})
 initSync()             // onSnapshot → met à jour marks/lot_notes/pastilles_v2/listings + restyle
