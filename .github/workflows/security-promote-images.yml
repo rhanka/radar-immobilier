@@ -30,10 +30,10 @@ name: Security promote images
 #
 # Frozen launch values (approved launches, owner YES 2026-12-30):
 #   Forward — preprod trial, then production Thu 2026-12-31 11:30:
-#     api_image=ghcr.io/rhanka/radar-api@sha256:cf15d6832316428a7deb74d6a6b231e23b1b5ecb9e0c7a1632a50eeb812745ed
-#     ui_image=ghcr.io/rhanka/radar-ui@sha256:09d2de3643db08f7af80d0b8cefa474cdf5fe365af7c0d969773efb1af120893
-#     api_sha=455445f237735a165b1f28b3252f8c204f0fb685
-#     ui_sha=455445f
+#     api_image=ghcr.io/rhanka/radar-api@sha256:c136dab9515806912e2578fe71be6929df9437a25c5537ae368d04d1821e860f
+#     ui_image=ghcr.io/rhanka/radar-ui@sha256:60b2d2459a203c77aa322f2427b97a73685bda3153ea61a4d20887b99829a175
+#     api_sha=85b756aad1aa5b457f1468fe84db79f61e8e8868
+#     ui_sha=85b756a
 #   Production rollback:
 #     api_image=ghcr.io/rhanka/radar-api@sha256:7ff47082063f9c27dd9697d4afa0b7cad51815e196cc4405ea69e2e2be7d65c9
 #     ui_image=ghcr.io/rhanka/radar-ui@sha256:81b8027b4f6d63a81f3f38d3d143edb34057627aa31da3c4f5c06f2cfb429671
