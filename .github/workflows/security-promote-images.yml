@@ -1,0 +1,524 @@
+name: Security promote images
+
+# Security promote — images-only promotion circuit (owner YES, 2026-12-30).
+#
+# Purpose: replace ONLY the images of the three deployments radar-api,
+# radar-ui and radar-immo-mcp by references frozen at dispatch time, WITHOUT
+# ever applying a manifest. The same workflow serves the forward promotion
+# and the rollback: rollback is a new dispatch carrying the previous
+# references (see frozen values below).
+#
+# Contract: IMAGES ONLY. This workflow never applies a manifest and never
+# runs a declared-bindings script either (outside the images contract). The
+# only cluster mutations are image updates on the three Deployments.
+# This workflow itself deploys nothing on merge (workflow_dispatch only),
+# BUT merging on main triggers build-push-images.yml (push to main, no
+# paths filter, PREPROD_CD_ENABLED=true), which rebuilds main and
+# redeploys PREPRODUCTION: wait for that run to finish and re-read the
+# images served in preproduction before the preprod trial. No production
+# impact (legacy deploy disarmed, promote-prod fires on v* tags only).
+#
+# Production dispatch ref: the lightweight tag `vsec-20261231`, placed on
+# the main commit containing this file. The name is deliberately outside
+# the `v[0-9]*` pattern so it never triggers build-push-images.yml (its
+# promote-prod job fires on every `v*` tag when PROMOTE_PROD_ENABLED=true);
+# the production Environment authorizes only `v*` tags.
+#
+# Rollback note: radar-immo-mcp shares API_IMAGE; the previous refs printed
+# in the summary must have mcp == api for an exact rollback (verified on
+# prod and preprod on 2026-12-30).
+#
+# Frozen launch values (approved launches, owner YES 2026-12-30):
+#   Forward — preprod trial, then production Thu 2026-12-31 11:30:
+#     api_image=ghcr.io/rhanka/radar-api@sha256:c136dab9515806912e2578fe71be6929df9437a25c5537ae368d04d1821e860f
+#     ui_image=ghcr.io/rhanka/radar-ui@sha256:60b2d2459a203c77aa322f2427b97a73685bda3153ea61a4d20887b99829a175
+#     api_sha=85b756aad1aa5b457f1468fe84db79f61e8e8868
+#     ui_sha=85b756a
+#   Production rollback:
+#     api_image=ghcr.io/rhanka/radar-api@sha256:7ff47082063f9c27dd9697d4afa0b7cad51815e196cc4405ea69e2e2be7d65c9
+#     ui_image=ghcr.io/rhanka/radar-ui@sha256:81b8027b4f6d63a81f3f38d3d143edb34057627aa31da3c4f5c06f2cfb429671
+#     api_sha=f6e8f4a2322c21977e4ae47af2813a58bafa6bbf
+#     ui_sha=f6e8f4a
+#   Preprod trial rollback (procedure — no frozen values, they go stale
+#   at the merge redeploy): after the merge, preprod serves the merge sha
+#   (build-push-images.yml rebuilt main and redeployed preprod). Re-read
+#   the served deployment images and shas (/health, /build.json) and use
+#   THOSE refs/shas for the return dispatch of the trial; the forward
+#   trial's own summary prints the previous refs it recorded.
+#
+# Dispatch inputs are always passed to steps via env:, never interpolated
+# inside a run block (shell injection; hardened precedent on main).
+# Motifs are copied-adapted from build-push-images.yml (jobs deploy and
+# deploy-preprod): cluster pre-flight, namespace lock, TLS-serial proof,
+# served-sha assert and the MCP search-capability gate (production only).
+
+on:
+  workflow_dispatch:
+    inputs:
+      namespace:
+        description: Target namespace (paired with environment, re-validated in step 1)
+        required: true
+        type: choice
+        options:
+          - radar-immobilier-preprod
+          - radar-immobilier
+      environment:
+        description: GitHub Environment (paired with namespace, re-validated in step 1)
+        required: true
+        type: choice
+        options:
+          - preprod
+          - production
+      api_image:
+        description: 'Complete api image ref: ghcr.io/rhanka/radar-api@sha256:<64 lowercase hex> (production: digest required) or ghcr.io/rhanka/radar-api:<tag> (preprod only)'
+        required: true
+        type: string
+      ui_image:
+        description: 'Complete ui image ref: ghcr.io/rhanka/radar-ui@sha256:<64 lowercase hex> (production: digest required) or ghcr.io/rhanka/radar-ui:<tag> (preprod only)'
+        required: true
+        type: string
+      api_sha:
+        description: 'Expected GET /health .sha (40 lowercase hex)'
+        required: true
+        type: string
+      ui_sha:
+        description: 'Expected GET /build.json .sha (7-40 lowercase hex)'
+        required: true
+        type: string
+
+jobs:
+  promote:
+    name: Promote images by digest
+    # Intended dispatch refs only: main (preprod trial) and the lightweight
+    # vsec-* tag (production, Environment policy); fail closed on every
+    # other ref (incl. artifact/**). The require-main-ancestry guard for
+    # tags stays in place below.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Job-level environment from the dispatch input, as specified; the
+    # namespace/environment pairing is re-validated fail-closed in step 1,
+    # before any cluster access.
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      deployments: write
+    concurrency:
+      group: security-promote-${{ inputs.namespace }}
+      cancel-in-progress: false
+    steps:
+      # Step 1 — validate every input (regexes + pairing) before anything
+      # exists in the runner. Failure here means nothing was mutated.
+      # Production requires digest-pinned image refs (@sha256:<64 hex>
+      # only, tags refused); preprod keeps digest-or-tag. Inputs reach
+      # this script only via env: (see file header).
+      - name: Validate inputs (fail closed, before any kubectl)
+        env:
+          NAMESPACE: ${{ inputs.namespace }}
+          TARGET_ENVIRONMENT: ${{ inputs.environment }}
+          API_IMAGE: ${{ inputs.api_image }}
+          UI_IMAGE: ${{ inputs.ui_image }}
+          API_SHA: ${{ inputs.api_sha }}
+          UI_SHA: ${{ inputs.ui_sha }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error title=Invalid promote inputs::$1 Nothing was mutated." >&2; exit 1; }
+          case "$TARGET_ENVIRONMENT" in
+            production)
+              [ "$NAMESPACE" = "radar-immobilier" ] || fail "environment=production requires namespace=radar-immobilier (got namespace=${NAMESPACE})."
+              ;;
+            preprod)
+              [ "$NAMESPACE" = "radar-immobilier-preprod" ] || fail "environment=preprod requires namespace=radar-immobilier-preprod (got namespace=${NAMESPACE})."
+              ;;
+            *) fail "environment must be preprod or production (got '${TARGET_ENVIRONMENT}')." ;;
+          esac
+          if [ "$TARGET_ENVIRONMENT" = "production" ]; then
+            # Production: digest-pinned refs only — a tag-named ref can be
+            # re-pointed between dispatch and rollout, so refuse it here.
+            [[ $API_IMAGE =~ ^ghcr\.io/rhanka/radar-api@sha256:[0-9a-f]{64}$ ]] || fail "api_image in production must be ghcr.io/rhanka/radar-api@sha256:<64 lowercase hex> (production requires digest-pinned refs; tag-named refs are refused)."
+            [[ $UI_IMAGE =~ ^ghcr\.io/rhanka/radar-ui@sha256:[0-9a-f]{64}$ ]] || fail "ui_image in production must be ghcr.io/rhanka/radar-ui@sha256:<64 lowercase hex> (production requires digest-pinned refs; tag-named refs are refused)."
+          else
+            if ! [[ $API_IMAGE =~ ^ghcr\.io/rhanka/radar-api(@sha256:[0-9a-f]{64}|:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})$ ]]; then
+              fail "api_image must be ghcr.io/rhanka/radar-api@sha256:<64 lowercase hex> or ghcr.io/rhanka/radar-api:<tag>."
+            fi
+            if ! [[ $UI_IMAGE =~ ^ghcr\.io/rhanka/radar-ui(@sha256:[0-9a-f]{64}|:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})$ ]]; then
+              fail "ui_image must be ghcr.io/rhanka/radar-ui@sha256:<64 lowercase hex> or ghcr.io/rhanka/radar-ui:<tag>."
+            fi
+          fi
+          [[ $API_SHA =~ ^[0-9a-f]{40}$ ]] || fail "api_sha must be 40 lowercase hex characters (expected GET /health .sha)."
+          [[ $UI_SHA =~ ^[0-9a-f]{7,40}$ ]] || fail "ui_sha must be 7-40 lowercase hex characters (expected GET /build.json .sha)."
+          echo "inputs OK — namespace=${NAMESPACE} environment=${TARGET_ENVIRONMENT} api_image=${API_IMAGE} ui_image=${UI_IMAGE} api_sha=${API_SHA} ui_sha=${UI_SHA}"
+
+      # Checkout is required from here on: the local lock action and the
+      # deploy/ci scripts below live in this repository.
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Same guard as rollback.yml: a tag dispatch must sit on main
+      # history. The script takes no args and needs only GITHUB_REF /
+      # GITHUB_SHA, which Actions sets; it runs right after checkout,
+      # before any secret is read or lock acquired.
+      - name: Refuse a tag outside main history
+        if: github.ref_type == 'tag'
+        run: bash deploy/ci/require-main-ancestry.sh
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: v1.31.0
+
+      - name: Configure kubeconfig (production)
+        if: inputs.namespace == 'radar-immobilier'
+        env:
+          KUBE_CONFIG_DATA: ${{ secrets.KUBE_CONFIG_DATA }}
+        run: |
+          mkdir -p "$HOME/.kube"
+          # Accept the secret in either raw YAML or base64-encoded form.
+          bash deploy/ci/write-kubeconfig.sh "$KUBE_CONFIG_DATA"
+          chmod 600 "$HOME/.kube/config"
+
+      - name: Configure kubeconfig (preprod)
+        if: inputs.namespace == 'radar-immobilier-preprod'
+        env:
+          KUBE_CONFIG_DATA_PREPROD: ${{ secrets.KUBE_CONFIG_DATA_PREPROD }}
+        run: |
+          mkdir -p "$HOME/.kube"
+          # Accept the secret in either raw YAML or base64-encoded form.
+          bash deploy/ci/write-kubeconfig.sh "$KUBE_CONFIG_DATA_PREPROD"
+          chmod 600 "$HOME/.kube/config"
+
+      # Pre-flight: positive cluster-identity check BEFORE any mutation
+      # (copied-adapted from the deploy jobs of build-push-images.yml).
+      - name: Pre-flight — assert target cluster
+        env:
+          NAMESPACE: ${{ inputs.namespace }}
+          EXPECTED_KUBE_APISERVER_HOST: ${{ vars.EXPECTED_KUBE_APISERVER_HOST }}
+        run: |
+          set -euo pipefail
+          DEFAULT_HOST='hlhedx.c1.bhs5.k8s.ovh.net'
+          expected="${EXPECTED_KUBE_APISERVER_HOST:-}"
+          if [ -z "$expected" ]; then
+            expected="$DEFAULT_HOST"
+            echo "::warning title=Pre-flight using built-in default::repo variable EXPECTED_KUBE_APISERVER_HOST is unset — falling back to ${DEFAULT_HOST}. Set it with: gh variable set EXPECTED_KUBE_APISERVER_HOST --body '<apiserver-host>'"
+          fi
+          # `kubectl config view` WITHOUT --raw redacts credentials. We read
+          # ONLY the host of the `server:` field — a cluster identifier,
+          # never a credential. The kubeconfig itself is never printed.
+          server="$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
+          host="${server#*://}"; host="${host%%/*}"; host="${host%%:*}"
+          echo "kubeconfig apiserver host : ${host:-<none>}"
+          echo "expected apiserver host   : ${expected}"
+          if [ "$host" != "$expected" ]; then
+            echo "::error title=Wrong cluster — promote refused::kubeconfig targets '${host:-<none>}' but this repo deploys to '${expected}'. Nothing was mutated. Rotate the KUBE_CONFIG_DATA* secret (or fix the EXPECTED_KUBE_APISERVER_HOST repo variable) before retrying."
+            exit 1
+          fi
+          kubectl -n "$NAMESPACE" get deploy radar-api radar-ui radar-immo-mcp -o name
+          echo "pre-flight OK — ${expected} / namespace ${NAMESPACE}"
+
+      # Rollback proof: record the images currently served BEFORE promoting,
+      # so a rollback is a re-dispatch with exactly these references. The
+      # pre-flight already proved all three Deployments exist (fail-closed
+      # there if radar-immo-mcp is absent), so every read below — MCP
+      # included — is unconditional; a transient API error must never be
+      # swallowed here as a silently-skipped Deployment.
+      - name: Record current images (rollback proof)
+        id: previous
+        env:
+          NAMESPACE: ${{ inputs.namespace }}
+        run: |
+          set -euo pipefail
+          image_of() {
+            kubectl -n "$NAMESPACE" get deploy "$1" -o jsonpath="{.spec.template.spec.containers[?(@.name=='$2')].image}" 2>/dev/null || true
+          }
+          prev_api="$(image_of radar-api api)"
+          prev_ui="$(image_of radar-ui ui)"
+          # Unconditional (see above): pre-flight guarantees the
+          # radar-immo-mcp Deployment exists, fail-closed if absent.
+          prev_mcp="$(image_of radar-immo-mcp mcp)"
+          prev_api="${prev_api:-<none>}"; prev_ui="${prev_ui:-<none>}"; prev_mcp="${prev_mcp:-<none>}"
+          # Production guard: an unreadable current image (empty read, masked
+          # as <none> just above) must abort BEFORE any output/summary records
+          # it as rollback proof — a false rollback proof (a <none> previous
+          # ref) would make an exact rollback impossible, so promotion is
+          # refused in production. Preprod keeps the degraded <none> summary.
+          if [ "$NAMESPACE" = "radar-immobilier" ]; then
+            if [ -z "$prev_api" ] || [ "$prev_api" = "<none>" ] || [ -z "$prev_ui" ] || [ "$prev_ui" = "<none>" ] || [ -z "$prev_mcp" ] || [ "$prev_mcp" = "<none>" ]; then
+              echo "::error title=Record current images — unreadable image in production::could not read a current image in namespace radar-immobilier (radar-api='${prev_api}' radar-ui='${prev_ui}' radar-immo-mcp='${prev_mcp}'). Promotion refused: no valid rollback proof can be recorded with an unreadable image. Nothing was mutated." >&2
+              exit 1
+            fi
+          fi
+          echo "api_image=${prev_api}" >> "$GITHUB_OUTPUT"
+          echo "ui_image=${prev_ui}" >> "$GITHUB_OUTPUT"
+          echo "mcp_image=${prev_mcp}" >> "$GITHUB_OUTPUT"
+          echo "current images in ${NAMESPACE}: radar-api=${prev_api} radar-ui=${prev_ui} radar-immo-mcp=${prev_mcp}"
+          {
+            echo "### Images before promote (\`${NAMESPACE}\`) — rollback values"
+            echo ""
+            echo '```'
+            echo "deploy/radar-api      -> ${prev_api}"
+            echo "deploy/radar-ui       -> ${prev_ui}"
+            echo "deploy/radar-immo-mcp -> ${prev_mcp}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Record a GitHub Deployment only AFTER the pre-flight passes, so a
+      # wrong-cluster refusal never leaves a phantom deployment. Status is
+      # set at the end of the job (success/failure steps below).
+      # Two rules: (1) pass the SHORT ref name, never the raw SHA — the
+      # production Environment authorizes only `v*` tags, so a SHA would be
+      # refused (HTTP 422) BEFORE the change lock below is acquired;
+      # (2) this manual record must NEVER block the promotion — any error
+      # degrades to id='' (warning only, same as the 202 path below),
+      # because the job-level `environment:` above already creates a
+      # deployment record. The status steps below guard on id != ''.
+      - name: Create GitHub deployment
+        id: deployment
+        uses: actions/github-script@v7
+        env:
+          NAMESPACE: ${{ inputs.namespace }}
+          TARGET_ENVIRONMENT: ${{ inputs.environment }}
+        with:
+          script: |
+            const environment = process.env.TARGET_ENVIRONMENT;
+            try {
+              // Short ref name: strip the refs/heads/ or refs/tags/ prefix.
+              const shortRef = (context.ref || '').replace(/^refs\/(?:heads|tags)\//, '');
+              const dep = await github.rest.repos.createDeployment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                ref: shortRef,
+                environment,
+                required_contexts: [],
+                auto_merge: false,
+                transient_environment: environment !== 'production',
+                production_environment: environment === 'production',
+                description: `security-promote-images -> ${process.env.NAMESPACE}`,
+              });
+              // A 202 response carries a message, not a deployment object —
+              // degrade gracefully so the promote is never blocked by the
+              // notification bookkeeping.
+              if (!dep.data || dep.data.id === undefined) {
+                core.warning(`createDeployment returned no id: ${dep.data && dep.data.message ? dep.data.message : 'unknown'}`);
+                core.setOutput('id', '');
+              } else {
+                core.setOutput('id', String(dep.data.id));
+              }
+            } catch (error) {
+              // Manual recording must NEVER block the promotion: warn and
+              // degrade to id='' like the 202 path above; the job-level
+              // environment already created a deployment record.
+              core.warning(`createDeployment failed (degrading gracefully): ${error.message}`);
+              core.setOutput('id', '');
+            }
+
+      # Namespace change lock (local composite action). Verified interface:
+      # inputs are `action` (lock|release-lock) and `environment`; the lock
+      # writes CUTOVER_LOCK_RUN to GITHUB_ENV, and the release step below
+      # reproduces the existing `always() && env.CUTOVER_LOCK_RUN != ''` motif.
+      # The lock expects ENV=preprod|prod (cutover_config in
+      # tools/make/cutover-release.sh), so production is translated to prod
+      # for the lock only — the job and GitHub Deployment environment above
+      # keep the dispatch value (production).
+      - name: Acquire namespace change lock
+        uses: ./deploy/cutover/lock-action
+        with:
+          action: lock
+          environment: ${{ inputs.environment == 'production' && 'prod' || 'preprod' }}
+
+      # IMAGES ONLY — this workflow never applies a manifest (owner
+      # contract); no declared-bindings script either (outside the images
+      # contract). The only mutations below are `kubectl set image` on the
+      # three Deployments, with references frozen at dispatch.
+      - name: Set images (api, ui, immo-mcp)
+        env:
+          NAMESPACE: ${{ inputs.namespace }}
+          API_IMAGE: ${{ inputs.api_image }}
+          UI_IMAGE: ${{ inputs.ui_image }}
+        run: |
+          set -euo pipefail
+          kubectl -n "$NAMESPACE" set image deploy/radar-api api="$API_IMAGE"
+          kubectl -n "$NAMESPACE" set image deploy/radar-ui ui="$UI_IMAGE"
+          # radar-immo-mcp runs the SAME radar-api image (container mcp).
+          # Unconditional: the pre-flight already requires the Deployment
+          # (fail-closed there if absent), so no existence guard here — a
+          # transient API error must never leave MCP silently on the old
+          # image while api/ui are promoted.
+          kubectl -n "$NAMESPACE" set image deploy/radar-immo-mcp mcp="$API_IMAGE"
+
+      - name: Wait for rollouts
+        env:
+          NAMESPACE: ${{ inputs.namespace }}
+        run: |
+          set -euo pipefail
+          kubectl -n "$NAMESPACE" rollout status deploy/radar-api --timeout=180s
+          kubectl -n "$NAMESPACE" rollout status deploy/radar-ui --timeout=180s
+          # radar-immo-mcp is FATAL here — assumed divergence from the
+          # legacy deploy job, where it was only a warning: this promote
+          # must prove the corrected image also serves MCP. Unconditional,
+          # like the set-image above: the pre-flight already proved the
+          # Deployment exists (fail-closed there if absent).
+          kubectl -n "$NAMESPACE" rollout status deploy/radar-immo-mcp --timeout=180s
+
+      # Post-deploy proof (TLS serial, copied-adapted from the deploy jobs):
+      # the public endpoint must be served by the same cluster/LB this run
+      # promoted to. Live-vs-live serial compare, renewal-robust; cert
+      # serials are public identifiers.
+      - name: Post-deploy — prove public endpoint serves the deployed cluster (TLS serial)
+        env:
+          TARGET_ENVIRONMENT: ${{ inputs.environment }}
+          PUBLIC_ENDPOINT_HOST: ${{ vars.PUBLIC_ENDPOINT_HOST }}
+          PREPROD_ENDPOINT_HOST: ${{ vars.PREPROD_ENDPOINT_HOST }}
+          EXPECTED_LB_IP: ${{ vars.EXPECTED_OVH_LB_IP }}
+        run: |
+          set -euo pipefail
+          if [ "$TARGET_ENVIRONMENT" = "production" ]; then
+            host="${PUBLIC_ENDPOINT_HOST:-immo.sent-tech.ca}"
+          else
+            host="${PREPROD_ENDPOINT_HOST:-preprod.immo.sent-tech.ca}"
+          fi
+          lb_ip="${EXPECTED_LB_IP:-51.79.100.177}"
+          if [ -z "${EXPECTED_LB_IP:-}" ] || { [ "$TARGET_ENVIRONMENT" = "production" ] && [ -z "${PUBLIC_ENDPOINT_HOST:-}" ]; } || { [ "$TARGET_ENVIRONMENT" != "production" ] && [ -z "${PREPROD_ENDPOINT_HOST:-}" ]; }; then
+            echo "::warning title=Post-deploy proof using built-in defaults::set repo variables PUBLIC_ENDPOINT_HOST / PREPROD_ENDPOINT_HOST / EXPECTED_OVH_LB_IP to make the public-path guard explicit (falling back to ${host} / ${lb_ip})."
+          fi
+          serial_of() {
+            echo | openssl s_client -connect "$1:443" -servername "$host" 2>/dev/null \
+              | openssl x509 -noout -serial 2>/dev/null | cut -d= -f2
+          }
+          sn_dns="$(serial_of "$host")"
+          sn_lb="$(serial_of "$lb_ip")"
+          echo "public host      : ${host}"
+          echo "target LB IP     : ${lb_ip}"
+          echo "serial via DNS   : ${sn_dns:-<none>}"
+          echo "serial via LB IP : ${sn_lb:-<none>}"
+          if [ -z "$sn_dns" ] || [ -z "$sn_lb" ]; then
+            echo "::error title=Post-deploy TLS proof — unreachable::could not read a cert serial (host=${host} lb=${lb_ip}). Rollouts succeeded but the PUBLIC path is UNVERIFIED — investigate before trusting this promote."
+            exit 1
+          fi
+          if [ "$sn_dns" != "$sn_lb" ]; then
+            echo "::error title=Post-deploy TLS proof FAILED — public path drifted::DNS for ${host} does NOT serve the target LB ${lb_ip} (serial ${sn_dns} vs ${sn_lb}). The endpoint users hit is NOT the cluster this run promoted to. Fix DNS/ingress before trusting this promote."
+            exit 1
+          fi
+          echo "post-deploy proof OK — ${host} is served by the deployed cluster (${lb_ip}); TLS serial ${sn_dns}"
+
+      # Assert the dispatched shas are actually SERVED, not just rolled:
+      # /health .sha must equal api_sha and /build.json .sha must equal
+      # ui_sha. Bodies are read whatever the HTTP status; retry <=180s.
+      - name: Assert served sha
+        env:
+          TARGET_ENVIRONMENT: ${{ inputs.environment }}
+          API_SHA: ${{ inputs.api_sha }}
+          UI_SHA: ${{ inputs.ui_sha }}
+          PUBLIC_ENDPOINT_HOST: ${{ vars.PUBLIC_ENDPOINT_HOST }}
+          PREPROD_ENDPOINT_HOST: ${{ vars.PREPROD_ENDPOINT_HOST }}
+        run: |
+          set -euo pipefail
+          if [ "$TARGET_ENVIRONMENT" = "production" ]; then
+            host="${PUBLIC_ENDPOINT_HOST:-immo.sent-tech.ca}"
+          else
+            host="${PREPROD_ENDPOINT_HOST:-preprod.immo.sent-tech.ca}"
+          fi
+          api_url="https://${host}/health"
+          ui_url="https://${host}/build.json"
+          echo "asserting API SHA ${API_SHA} at ${api_url}, UI SHA ${UI_SHA} at ${ui_url}"
+          fetch_sha() { curl -s --max-time 10 "$1" | jq -r '.sha // empty' 2>/dev/null || true; }
+          deadline=$(( $(date +%s) + 180 ))
+          while :; do
+            api_sha="$(fetch_sha "$api_url")"
+            ui_sha="$(fetch_sha "$ui_url")"
+            if [ "$api_sha" = "$API_SHA" ] && [ "$ui_sha" = "$UI_SHA" ]; then
+              echo "served sha OK: api=${api_sha} ui=${ui_sha} — dispatched shas are live at ${host}"
+              exit 0
+            fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error title=Served sha mismatch::${host} serves api='${api_sha:-<none>}' ui='${ui_sha:-<none>}' but this promote dispatched api_sha='${API_SHA}' ui_sha='${UI_SHA}'. Rollout went green but the PUBLIC endpoint is NOT serving the dispatched builds (stale/wrong cluster, ingress cache, or unready pod). Do not trust this promote."
+              exit 1
+            fi
+            sleep 10
+          done
+
+      # Live gate, production only: the served API must report the MCP
+      # signal-search capability the operator declared. Read-only script;
+      # it re-checks the apiserver host itself.
+      - name: Post-deploy — MCP search capability gate (production only)
+        if: inputs.environment == 'production'
+        env:
+          NAMESPACE: ${{ inputs.namespace }}
+          EXPECTED_KUBE_APISERVER_HOST_PROD: ${{ vars.EXPECTED_KUBE_APISERVER_HOST_PROD || vars.EXPECTED_KUBE_APISERVER_HOST }}
+          PUBLIC_HOST: ${{ vars.PUBLIC_ENDPOINT_HOST }}
+        run: bash deploy/ci/check-prod-mcp-search-capability.sh
+
+      - name: Deployment status — success
+        if: success() && steps.deployment.outputs.id != ''
+        uses: actions/github-script@v7
+        env:
+          DEPLOYMENT_ID: ${{ steps.deployment.outputs.id }}
+          TARGET_ENVIRONMENT: ${{ inputs.environment }}
+          API_SHA: ${{ inputs.api_sha }}
+          UI_SHA: ${{ inputs.ui_sha }}
+          PUBLIC_ENDPOINT_HOST: ${{ vars.PUBLIC_ENDPOINT_HOST }}
+          PREPROD_ENDPOINT_HOST: ${{ vars.PREPROD_ENDPOINT_HOST }}
+        with:
+          script: |
+            const host = process.env.TARGET_ENVIRONMENT === 'production'
+              ? (process.env.PUBLIC_ENDPOINT_HOST || 'immo.sent-tech.ca')
+              : (process.env.PREPROD_ENDPOINT_HOST || 'preprod.immo.sent-tech.ca');
+            await github.rest.repos.createDeploymentStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              deployment_id: Number(process.env.DEPLOYMENT_ID),
+              state: 'success',
+              environment_url: `https://${host}`,
+              description: `promoted images verified live (api sha ${process.env.API_SHA}, ui sha ${process.env.UI_SHA}; pre-flight + TLS serial + served-sha)`,
+            });
+
+      - name: Deployment status — failure
+        if: failure() && steps.deployment.outputs.id != ''
+        uses: actions/github-script@v7
+        env:
+          DEPLOYMENT_ID: ${{ steps.deployment.outputs.id }}
+          TARGET_ENVIRONMENT: ${{ inputs.environment }}
+          NAMESPACE: ${{ inputs.namespace }}
+        with:
+          script: |
+            await github.rest.repos.createDeploymentStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              deployment_id: Number(process.env.DEPLOYMENT_ID),
+              state: 'failure',
+              description: `promote to ${process.env.NAMESPACE} (${process.env.TARGET_ENVIRONMENT}) failed (rollout OR post-deploy proof) — public path unverified`,
+            });
+
+      - name: Release namespace change lock
+        if: always() && env.CUTOVER_LOCK_RUN != ''
+        uses: ./deploy/cutover/lock-action
+        with:
+          action: release-lock
+          environment: ${{ inputs.environment == 'production' && 'prod' || 'preprod' }}
+
+      - name: Summary
+        if: always()
+        env:
+          NAMESPACE: ${{ inputs.namespace }}
+          TARGET_ENVIRONMENT: ${{ inputs.environment }}
+          API_IMAGE: ${{ inputs.api_image }}
+          UI_IMAGE: ${{ inputs.ui_image }}
+          API_SHA: ${{ inputs.api_sha }}
+          UI_SHA: ${{ inputs.ui_sha }}
+          PREVIOUS_API_IMAGE: ${{ steps.previous.outputs.api_image }}
+          PREVIOUS_UI_IMAGE: ${{ steps.previous.outputs.ui_image }}
+          PREVIOUS_MCP_IMAGE: ${{ steps.previous.outputs.mcp_image }}
+        run: |
+          {
+            echo "### Promoted images in \`${NAMESPACE}\` (${TARGET_ENVIRONMENT})"
+            echo ""
+            echo '```'
+            echo "deploy/radar-api      -> ${API_IMAGE}"
+            echo "deploy/radar-ui       -> ${UI_IMAGE}"
+            echo "deploy/radar-immo-mcp -> ${API_IMAGE}"
+            echo "expected api_sha=${API_SHA} ui_sha=${UI_SHA}"
+            echo "previous deploy/radar-api      -> ${PREVIOUS_API_IMAGE:-<not recorded>}"
+            echo "previous deploy/radar-ui       -> ${PREVIOUS_UI_IMAGE:-<not recorded>}"
+            echo "previous deploy/radar-immo-mcp -> ${PREVIOUS_MCP_IMAGE:-<not recorded>}"
+            echo "rollback = re-dispatch with the previous refs above"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
